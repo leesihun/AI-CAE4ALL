@@ -144,7 +144,10 @@ latent stays the ball that the flow-matching prior integrates from. Two keys
 refine it:
 
 - `mmd_gather_ranks` (default true) gathers `z` across DDP ranks, so the
-  estimator sees the global batch.
+  estimator sees the global batch. Validation and the periodic test run on
+  rank 0 alone, so the DDP trainer switches the gather off for those calls
+  (`_rank0_only_eval`); before 2026-11-30 they deadlocked every multi-GPU run
+  at its first validation.
 - `mmd_cond_width > 0` conditions the MMD on a per-graph input summary.
 
 **Peak-to-valley term.** `_pv_loss` fits each realization's own
@@ -176,8 +179,11 @@ for spread modelling is `lambda_mmd ≈ 0.1` and `beta_aux ≈ 1.0`.
 - **Checkpointing:** a checkpoint is saved on every new best validation score
   under `best_by`, which is `recon` (default) or `crps`, the learned-prior
   CRPS. Use `crps` when the run exists to generate.
-- **Prior-only tail:** `prior_freeze_epoch` (single GPU) freezes the
-  simulator and trains only the prior for the remaining epochs.
+- **Prior-only tail:** `prior_freeze_epoch` freezes the simulator and trains
+  only the prior for the remaining epochs, on one GPU or under DDP (the
+  standardization is fitted on every rank's shard pooled, and the prior's
+  gradients are averaged over the ranks). `prior_moment_calibration_epochs`
+  stays single-GPU.
 - **Hierarchy variants:** `hierarchy_variants` rotates K seeded coarsening
   partitions across epochs. `hierarchy_seed` pins the FPS draw at inference.
 - **Seed:** `training_seed` seeds single-process training. DDP ignores it.

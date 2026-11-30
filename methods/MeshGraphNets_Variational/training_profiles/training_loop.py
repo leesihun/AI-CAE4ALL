@@ -706,6 +706,34 @@ def _bare(model):
     return getattr(m, 'module', m)
 
 
+def _dist_world():
+    """World size of an initialized process group, else 1 (single-process runs)."""
+    import torch.distributed as dist
+    if dist.is_available() and dist.is_initialized():
+        return dist.get_world_size()
+    return 1
+
+
+def _allreduce_mean_grads(params):
+    """Average .grad over ranks in one flat collective (missing grads count as zero).
+
+    The prior-only tail steps the bare prior, outside the DDP wrapper, so the
+    reducer hooks never fire there; without this the ranks' priors drift apart.
+    """
+    import torch.distributed as dist
+    params = [p for p in params if p.requires_grad]
+    if not params:
+        return
+    for p in params:
+        if p.grad is None:
+            p.grad = torch.zeros_like(p)
+    flat = torch._utils._flatten_dense_tensors([p.grad for p in params])
+    dist.all_reduce(flat)
+    flat /= dist.get_world_size()
+    for p, g in zip(params, torch._utils._unflatten_dense_tensors(flat, [p.grad for p in params])):
+        p.grad.copy_(g)
+
+
 @torch.no_grad()
 def freeze_for_prior_fit(model, ema_model, dataloader, device, config, remaining_epochs,
                          fit_standardization=True):
@@ -768,6 +796,18 @@ def freeze_for_prior_fit(model, ema_model, dataloader, device, config, remaining
             lvs.append(lmap(lambda t: t.float(), lv))
         if was_training:
             bare.train()
+        world = _dist_world()
+        if world > 1:
+            # Under DDP each rank saw only its DistributedSampler shard. Fit on
+            # the pooled training set so every rank gets the same buffers (and
+            # the same ones a single-GPU run over this set would fit).
+            import torch.distributed as dist
+            shards = [None] * world
+            dist.all_gather_object(shards, (
+                [lmap(lambda t: t.cpu(), m) for m in mus],
+                [lmap(lambda t: t.cpu(), v) for v in lvs]))
+            mus = [m for shard_mus, _ in shards for m in shard_mus]
+            lvs = [v for _, shard_lvs in shards for v in shard_lvs]
         if getattr(prior, 'use_conditional_moments', False):
             # The conditional moment head already supplies a graph-dependent
             # coordinate system. Changing a second, global affine transform at the
@@ -872,6 +912,7 @@ def train_prior_epoch(model, dataloader, optimizer, device, config, epoch, ema_m
         objective = 'moment' if epoch < freeze_epoch + calibration_epochs else 'flow'
     else:
         objective = 'all'
+    world = _dist_world()
     total = torch.zeros((), device=device, dtype=torch.float32)
     n_graphs = 0
     pbar = tqdm.tqdm(dataloader, desc=f'PriorFit {epoch}', disable=_progress_disabled())
@@ -886,6 +927,8 @@ def train_prior_epoch(model, dataloader, optimizer, device, config, epoch, ema_m
         )
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
+        if world > 1:
+            _allreduce_mean_grads(prior.parameters())
         torch.nn.utils.clip_grad_norm_(prior.parameters(), max_norm=3.0)
         optimizer.step()
         if ema_model is not None:

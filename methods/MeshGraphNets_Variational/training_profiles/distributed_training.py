@@ -1,3 +1,4 @@
+import contextlib
 import os
 import signal
 import threading
@@ -26,11 +27,14 @@ from training_profiles.setup import (
 )
 from training_profiles.ar_rollout import ar_rt_enabled
 from training_profiles.training_loop import (
+    bank_joint_checkpoint,
     evaluate_vae_learned_prior_epoch,
     evaluate_vae_posterior_epoch,
+    freeze_for_prior_fit,
     log_training_config,
     run_periodic_test,
     train_epoch,
+    train_prior_epoch,
     validate_epoch,
 )
 
@@ -51,6 +55,27 @@ def _signal_handler(signum, frame):
         os._exit(1)
     t = threading.Thread(target=_force_exit, daemon=True)
     t.start()
+
+@contextlib.contextmanager
+def _rank0_only_eval(module):
+    """Run a rank-0-only evaluation without the cross-rank MMD gather.
+
+    Validation and the periodic test run on rank 0 alone, but the posterior
+    forward reaches `_mmd` -> `gather_across_ranks`, an all_gather the other
+    ranks never join: rank 0 blocks in the collective and the rest in the
+    loss broadcast, forever. (Since `mmd_gather_ranks` defaulted to true, on
+    2026-11-18, every multi-GPU run with the MMD regularizer and validation
+    deadlocked at its first validation.) MMD is not part of the validation
+    metrics, so switching the gather off here changes no reported number.
+    """
+    inner = module.model            # MeshGraphNets wrapper -> EncoderProcessorDecoder
+    saved = inner.mmd_gather_ranks
+    inner.mmd_gather_ranks = False
+    try:
+        yield
+    finally:
+        inner.mmd_gather_ranks = saved
+
 
 def train_worker(rank, world_size, config, gpu_ids, config_filename='config.txt'):
     """Training worker for distributed training.
@@ -269,27 +294,53 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
     if use_vae and int(config.get('vae_valid_prior_samples', 8)) < 1:
         raise ValueError("vae_valid_prior_samples must be >= 1")
 
+    # prior_freeze_epoch > 0: the last epochs are a prior-only tail (simulator
+    # frozen, latent standardization fitted on the pooled training set, fresh
+    # cosine over the prior). The tail steps the bare prior, outside the DDP
+    # wrapper: train_prior_epoch averages its gradients over the ranks itself,
+    # and freeze_for_prior_fit gathers every rank's shard before fitting, so
+    # every rank holds the same prior throughout. See training_loop.
+    prior_freeze = int(config.get('prior_freeze_epoch', 0) or 0)
+    if prior_freeze and int(config.get('prior_moment_calibration_epochs', 0) or 0) > 0:
+        # The moment/residual split is not wired through the ranks. Preflight
+        # refuses this too; this is the last line of defence.
+        raise NotImplementedError(
+            'prior_moment_calibration_epochs is supported on a single GPU only; set '
+            'gpu_ids to one card or prior_moment_calibration_epochs 0')
+    if int(config.get('local_warmup_epochs', 0) or 0) > 0:
+        # The z_g snapshot is one full pass over the training set and the
+        # checkpoint selection restarts at the warmup's end; neither is
+        # wired through the DDP ranks. Preflight refuses this too.
+        raise NotImplementedError(
+            'local_warmup_epochs is supported on a single GPU only; set gpu_ids '
+            'to one card or local_warmup_epochs 0')
+    best_by = str(config.get('best_by', 'recon')).lower().strip()
+    val_interval = int(config.get('val_interval', 1))
+
     interrupted = False
     for epoch in range(config.get('training_epochs')):
         # Set epoch for distributed sampler (important for shuffling)
         train_sampler.set_epoch(epoch)
 
-        if int(config.get('prior_freeze_epoch', 0) or 0) > 0:
-            # The prior-only tail rebuilds the optimizer over a parameter subset
-            # and fits buffers from a full pass over the training set; neither
-            # is wired through the DDP ranks. Preflight refuses this too; this
-            # is the last line of defence.
-            raise NotImplementedError(
-                'prior_freeze_epoch is supported on a single GPU only (one arm per '
-                'card); set gpu_ids to one card or prior_freeze_epoch 0')
-        if int(config.get('local_warmup_epochs', 0) or 0) > 0:
-            # The z_g snapshot is one full pass over the training set and the
-            # checkpoint selection restarts at the warmup's end; neither is
-            # wired through the DDP ranks. Preflight refuses this too.
-            raise NotImplementedError(
-                'local_warmup_epochs is supported on a single GPU only; set gpu_ids '
-                'to one card or local_warmup_epochs 0')
-        train_metrics = train_epoch(ddp_model, train_loader, optimizer, device, config, epoch, ema_model=ema_model)
+        if prior_freeze and epoch == prior_freeze:
+            # Every rank: the gather inside is a collective. `model` is the
+            # module under ddp_model; the DDP wrapper is never called again.
+            optimizer, scheduler = freeze_for_prior_fit(
+                model, ema_model, train_loader, device, config,
+                remaining_epochs=total_epochs - epoch,
+            )
+            # Keep the joint-phase best beside the checkpoint and restart the
+            # selection, as the single-GPU trainer does (only rank 0 saves).
+            if rank == 0:
+                bank_joint_checkpoint(modelname, last_saved_epoch, best_valid_loss, best_by)
+            best_valid_loss = float('inf')
+            last_saved_epoch = -1
+            dist.barrier(device_ids=[gpu_id] if torch.cuda.is_available() else None)
+        in_prior_tail = bool(prior_freeze and epoch >= prior_freeze)
+        if in_prior_tail:
+            train_metrics = train_prior_epoch(model, train_loader, optimizer, device, config, epoch, ema_model=ema_model)
+        else:
+            train_metrics = train_epoch(ddp_model, train_loader, optimizer, device, config, epoch, ema_model=ema_model)
 
         # Synchronize stop decision across all ranks — if ANY rank wants to stop,
         # ALL ranks must stop together to avoid NCCL collective mismatches.
@@ -326,25 +377,29 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
             dist.all_reduce(total_tensor, op=dist.ReduceOp.SUM)
             train_metrics['total_mean'] = (total_tensor[0] / train_totals[1]).item()
 
-        if rank == 0:
-            eval_model = ema_model.module if ema_model is not None else model
-
-            if use_vae:
-                valid_metrics = evaluate_vae_posterior_epoch(
-                    eval_model, val_loader, device, config, epoch,
-                    progress_name='Valid'
-                )
-                # Inference-mirroring eval: z from the learned p(z|graph).
-                # Produces the CRPS score (and the [PriorDiag] spread
-                # diagnostic). None when the model has no learned prior.
-                valid_learned_prior_metrics = evaluate_vae_learned_prior_epoch(
-                    eval_model, val_loader, device, config, epoch,
-                    progress_name='CRPS'
-                )
-            else:
-                valid_metrics = validate_epoch(eval_model, val_loader, device, config, epoch)
-                valid_learned_prior_metrics = None
+        last_epoch = epoch == total_epochs - 1
+        do_val = (epoch % val_interval == 0) or last_epoch
+        eval_model = ema_model.module if ema_model is not None else model
+        valid_metrics, valid_learned_prior_metrics = {}, None
+        if rank == 0 and do_val:
+            with _rank0_only_eval(eval_model):
+                if use_vae:
+                    valid_metrics = evaluate_vae_posterior_epoch(
+                        eval_model, val_loader, device, config, epoch,
+                        progress_name='Valid'
+                    )
+                    # Inference-mirroring eval: z from the learned p(z|graph).
+                    # Produces the CRPS score (and the [PriorDiag] spread
+                    # diagnostic). None when the model has no learned prior.
+                    valid_learned_prior_metrics = evaluate_vae_learned_prior_epoch(
+                        eval_model, val_loader, device, config, epoch,
+                        progress_name='CRPS'
+                    )
+                else:
+                    valid_metrics = validate_epoch(eval_model, val_loader, device, config, epoch)
             valid_loss = valid_metrics['mean']
+        elif rank == 0:
+            valid_loss = last_valid_loss  # reuse last known for checkpoint metadata
         else:
             valid_loss = 0.0
         valid_loss_tensor = torch.tensor([valid_loss], device=device)
@@ -372,39 +427,51 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
         # far above peak means allocator fragmentation.
         vram_str = (f" | VRAM peak={train_metrics.get('peak_gb', 0.0):.2f}GB "
                     f"reserved={train_metrics.get('reserved_gb', 0.0):.2f}GB")
+        crps_str = ''
+        if valid_learned_prior_metrics is not None and 'crps' in valid_learned_prior_metrics:
+            crps_str = f" | CRPS  {valid_learned_prior_metrics['crps']:.2e}"
         if rank == 0:
-            if use_vae:
-                crps_str = ''
-                if (valid_learned_prior_metrics is not None
-                        and 'crps' in valid_learned_prior_metrics):
-                    crps_str = f" | CRPS  {valid_learned_prior_metrics['crps']:.2e}"
+            if in_prior_tail:
+                # Only the prior's flow-matching loss is optimised here; printing
+                # the joint slots as 0.00e+00 would read as a perfect fit.
+                val_str = f" | Valid  recon={valid_loss:.2e}" if do_val else ''
                 print(
-                    f"Epoch {epoch}/{config['training_epochs']} LR: {current_lr:.2e} | "
-                    f"Train  recon={train_loss:.2e} {reg_name}={train_metrics.get('reg_mean', 0.0):.2e} total={train_metrics.get('total_mean', train_loss):.2e} | "
-                    f"Valid  recon={valid_loss:.2e} {reg_name}={valid_metrics.get('reg_mean', 0.0):.2e} total={valid_metrics.get('total_mean', valid_loss):.2e}"
-                    f"{crps_str}{vram_str}"
+                    f"Epoch {epoch}/{total_epochs} LR: {current_lr:.2e} | "
+                    f"PRIOR-FIT  fm={train_metrics.get('prior_loss_mean', 0.0):.2e} "
+                    f"(simulator frozen)"
+                    f"{val_str}{crps_str}{vram_str}"
+                )
+            elif use_vae:
+                val_str = (
+                    f" | Valid  recon={valid_loss:.2e} {reg_name}={valid_metrics.get('reg_mean', 0.0):.2e} "
+                    f"total={valid_metrics.get('total_mean', valid_loss):.2e}"
+                ) if do_val else ''
+                print(
+                    f"Epoch {epoch}/{total_epochs} LR: {current_lr:.2e} | "
+                    f"Train  recon={train_loss:.2e} {reg_name}={train_metrics.get('reg_mean', 0.0):.2e} total={train_metrics.get('total_mean', train_loss):.2e}"
+                    f"{val_str}{crps_str}{vram_str}"
                 )
             else:
+                val_str = f"Valid: {valid_loss:.2e} " if do_val else ''
                 print(
-                    f"Epoch {epoch}/{config['training_epochs']} "
+                    f"Epoch {epoch}/{total_epochs} "
                     f"Train: {train_loss:.2e} "
-                    f"Valid: {valid_loss:.2e} "
+                    f"{val_str}"
                     f"LR: {current_lr:.2e}"
                     f"{vram_str}"
                 )
 
         # Only rank 0 saves checkpoints — only when validation improves or on last epoch.
         if rank == 0:
-            last_epoch = epoch == config.get('training_epochs') - 1
             # best_by crps: rank checkpoints by the inference-mirroring CRPS
-            # (z from the learned prior) instead of posterior reconstruction —
+            # (z from the learned prior) instead of posterior reconstruction --
             # recon can improve while the generative path degrades.
             select_loss = valid_loss
-            if (str(config.get('best_by', 'recon')).lower().strip() == 'crps'
+            if (best_by == 'crps'
                     and valid_learned_prior_metrics is not None
                     and 'crps' in valid_learned_prior_metrics):
                 select_loss = float(valid_learned_prior_metrics['crps'])
-            is_best = select_loss < best_valid_loss
+            is_best = do_val and select_loss < best_valid_loss
             # `modelname` holds ONE checkpoint, so saving unconditionally on the
             # final epoch overwrote the best one — which left `best_by` mattering
             # only for runs that were killed early. Keep the best; fall back to
@@ -412,7 +479,8 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
             if is_best or (last_epoch and last_saved_epoch < 0):
                 if is_best:
                     best_valid_loss = select_loss
-                last_valid_loss = valid_loss
+                if do_val:
+                    last_valid_loss = valid_loss
                 last_saved_epoch = epoch
                 save_checkpoint(
                     epoch, ddp_model.module, ema_model, optimizer, scheduler,
@@ -425,7 +493,7 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
                     reason.append("last epoch; no validated checkpoint existed")
                 print(f"  -> Model saved at epoch {epoch}: {', '.join(reason)}")
 
-        if log_file and rank == 0: 
+        if log_file and rank == 0:
             with open(log_file, 'a') as f:
                 if use_vae:
                     # The other train terms, for the loss plots (val has no aux/prior)
@@ -434,18 +502,24 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
                         for key, short in (('aux_mean', 'aux'), ('prior_loss_mean', 'prior'),
                                            ('kl_anchor_mean', 'kl_anchor'))
                         if key in train_metrics)
+                    val_str = (
+                        f"Valid recon={valid_loss:.4e} {reg_name}={valid_metrics.get('reg_mean', 0.0):.4e} "
+                        f"total={valid_metrics.get('total_mean', valid_loss):.4e}"
+                    ) if do_val else "Valid skipped"
+                    if valid_learned_prior_metrics is not None and 'crps' in valid_learned_prior_metrics:
+                        val_str += f" | CRPS {valid_learned_prior_metrics['crps']:.4e}"
                     f.write(
                         f"Elapsed: {time.time() - start_time:.2f}s "
                         f"Epoch {epoch} LR: {current_lr:.4e} | "
                         f"Train recon={train_loss:.4e} {reg_name}={train_metrics.get('reg_mean', 0.0):.4e} total={train_metrics.get('total_mean', train_loss):.4e}{train_extra} | "
-                        f"Valid recon={valid_loss:.4e} {reg_name}={valid_metrics.get('reg_mean', 0.0):.4e} total={valid_metrics.get('total_mean', valid_loss):.4e}"
-                        f"{crps_str}{vram_str}\n"
+                        f"{val_str}{vram_str}\n"
                     )
                 else:
+                    val_str = f"Valid {valid_loss:.4e}" if do_val else "Valid skipped"
                     f.write(
                         f"Elapsed: {time.time() - start_time:.2f}s "
                         f"Epoch {epoch} Train {train_loss:.4e} "
-                        f"Valid {valid_loss:.4e} LR: {current_lr:.4e}"
+                        f"{val_str} LR: {current_lr:.4e}"
                         f"{vram_str}\n"
                     )
 
@@ -454,11 +528,11 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
         # Barrier ensures all ranks wait so rank 1+ don't race into next epoch's
         # DDP forward/backward while rank 0 is still running test_model
         test_interval = int(config.get('test_interval', 10))
-        last_epoch = epoch == config.get('training_epochs') - 1
         if epoch % test_interval == 0 or last_epoch:
             if rank == 0:
-                run_periodic_test(eval_model, test_loader, device, config, epoch, train_dataset)
-            dist.barrier(device_ids=[gpu_id])
+                with _rank0_only_eval(eval_model):
+                    run_periodic_test(eval_model, test_loader, device, config, epoch, train_dataset)
+            dist.barrier(device_ids=[gpu_id] if torch.cuda.is_available() else None)
 
         if rank == 0:
             dump_memory_snapshot(epoch, mem_recording, config)

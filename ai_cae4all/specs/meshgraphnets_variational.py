@@ -286,7 +286,7 @@ def validate_variational(ctx: SpecValidationContext) -> None:
                     field_name="beta_aux",
                     hint="Use parallel_mode ddp, or set beta_aux 0.",
                 )
-        # prior_freeze_epoch: an epoch index inside the run, single card only.
+        # prior_freeze_epoch: an epoch index inside the run; single card or DDP.
         raw_freeze = values.get("prior_freeze_epoch", 0)
         try:
             freeze = int(float(raw_freeze or 0))
@@ -308,14 +308,24 @@ def validate_variational(ctx: SpecValidationContext) -> None:
                         field_name="prior_freeze_epoch")
             gpus = values.get("gpu_ids", 0)
             n_gpu = len(gpus) if isinstance(gpus, (list, tuple)) else 1
-            if n_gpu > 1:
+            split = str(values.get("parallel_mode", "ddp")).lower().strip() == "model_split"
+            if n_gpu > 1 and split:
                 ctx.add("MGNV-PRIOR-FREEZE-003", Severity.ERROR,
-                        "prior_freeze_epoch is implemented for a single GPU only: the "
-                        "prior-only tail rebuilds the optimizer over a parameter subset "
-                        "and fits buffers from a full training-set pass, neither of "
-                        "which is wired through DDP ranks.",
+                        "prior_freeze_epoch is wired through the single-GPU and DDP "
+                        "trainers only; parallel_mode model_split has no prior-only tail.",
+                        field_name="parallel_mode",
+                        hint="parallel_mode ddp, one card, or prior_freeze_epoch 0")
+            try:
+                calibration = int(float(values.get("prior_moment_calibration_epochs", 0) or 0))
+            except (TypeError, ValueError):
+                calibration = 0
+            if n_gpu > 1 and calibration > 0:
+                ctx.add("MGNV-PRIOR-FREEZE-004", Severity.ERROR,
+                        "prior_moment_calibration_epochs is implemented for a single GPU "
+                        "only: the moment/residual split of the prior-only tail is not "
+                        "wired through DDP ranks (prior_freeze_epoch alone is).",
                         field_name="gpu_ids",
-                        hint="one arm per card, or prior_freeze_epoch 0")
+                        hint="one card, or prior_moment_calibration_epochs 0")
         if grad_enc > 0.0:
             try:
                 beta_aux = float(values.get("beta_aux", 1.0) or 0)

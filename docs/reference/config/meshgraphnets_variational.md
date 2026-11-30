@@ -168,8 +168,8 @@ weight acts relative to `alpha_recon`.
 | `prior_tf_heads`, `prior_tf_dropout` | Transformer heads (default 4; must divide the width) and training dropout (default 0) |
 | `prior_fm_draws` | `(z0, t)` draws per posterior sample in the coarse prior loss (default 1) |
 | `prior_cond_noise` | Relative noise on the coarse prior's context in training (default 0) |
-| `prior_freeze_epoch` | From this epoch, freeze the simulator and train only the prior with a fresh cosine. The joint best is kept as `<stem>.joint.pth`. 0 = never; single GPU |
-| `prior_moment_calibration_epochs` | With `prior_fm_moments`: the first N prior-only epochs fit only the moment head |
+| `prior_freeze_epoch` | From this epoch, freeze the simulator and train only the prior with a fresh cosine. The joint best is kept as `<stem>.joint.pth`. 0 = never; one GPU or DDP (not `model_split`) |
+| `prior_moment_calibration_epochs` | With `prior_fm_moments`: the first N prior-only epochs fit only the moment head. Single GPU |
 | `prior_mixture_components` (50), `prior_min_std` (0.1), `prior_cov_rank` (0), `prior_kl_reg_weight` (0.02) | `gmm` only |
 
 ## Training and performance
