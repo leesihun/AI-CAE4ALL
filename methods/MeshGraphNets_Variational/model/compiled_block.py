@@ -33,9 +33,20 @@ so does any later exception raised inside the compiled forward (out-of-memory an
 checkpoint recomputation's own early stop excepted, which are re-raised). The
 fused and extras paths get their own self-test and fall back on their own: a
 failure there turns off only that path. Each case prints one line saying why.
+
+Under `use_checkpointing` a region's backward recomputes its forward, and the
+recompute must save the same tensors (torch.utils.checkpoint compares them).
+A fallback can turn a path off between the two: a later compiled call in the
+same step fails, or a recompute of a later region does. The recompute would
+then run eager where the forward ran compiled (CheckpointError, 2026-11-30, 3-GPU
+SAOI runs). So every checkpointed region goes through `pinned`: the entry
+points below record the path each call took in the region's forward, and the
+recompute replays it. A compiled call that fails inside a recompute cannot fall
+back (eager saves different tensors); it raises with the reason instead.
 """
 
 import os
+import threading
 import weakref
 
 import torch
@@ -177,6 +188,67 @@ def _fused_unavailable(device):
     return None
 
 
+# ----------------------------------------------------------------------------- checkpoint pinning
+
+# The region whose forward or recompute is running on this thread (the forward
+# runs on the caller's thread, the recompute on an autograd thread).
+_pin_tls = threading.local()
+
+
+class _Pin:
+    """Paths ('fused' / 'compiled' / 'eager') of one region's entry-point calls, in call order."""
+    __slots__ = ('paths', 'pos', 'replay')
+
+    def __init__(self):
+        self.paths, self.pos, self.replay = [], 0, False
+
+
+def pinned(fn):
+    """`fn` for torch.utils.checkpoint, with its recompute taking its forward's paths.
+
+    The first call is the forward and records; every later call (the recompute,
+    which non-reentrant checkpointing may stop early) replays from the start.
+    """
+    pin = _Pin()
+
+    def region(*args, **kwargs):
+        prev = getattr(_pin_tls, 'pin', None)
+        pin.pos = 0
+        _pin_tls.pin = pin
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _pin_tls.pin = prev
+            pin.replay = True
+    return region
+
+
+def _replayed():
+    """(pin, path): `path` is the forward's choice when this call is a recompute, else None."""
+    pin = getattr(_pin_tls, 'pin', None)
+    if pin is None or not pin.replay:
+        return pin, None
+    if pin.pos >= len(pin.paths):
+        raise RuntimeError('use_compile: a checkpoint recompute made more compiled-path calls '
+                           'than its forward did')
+    path = pin.paths[pin.pos]
+    pin.pos += 1
+    return pin, path
+
+
+def _record(pin, path):
+    if pin is not None:
+        pin.paths.append(path)
+
+
+def _replay_failed(what, path, exc):
+    return RuntimeError(
+        f'use_compile: the {path} {what} ran in the forward but failed in its checkpoint '
+        f'recompute ({_why(exc)}). An eager recompute would not save the tensors the '
+        f'forward saved, so the run cannot continue; set use_compile False (or '
+        f'use_checkpointing False) for it.')
+
+
 # ----------------------------------------------------------------------------- run
 
 def _csr(ei, n):
@@ -210,60 +282,87 @@ def run_fused(block, x, ea, ei):
 
 def run(block, x, ea, ei):
     """The compiled block's (x, edge_attr), or None when the caller should run eager."""
+    pin, path = _replayed()
+    if path is not None:
+        if path == 'eager':
+            return None
+        try:
+            return run_fused(block, x, ea, ei) if path == 'fused' else _compiled(*_args(block, x, ea, ei))
+        except Exception as exc:
+            if _passthrough(exc):
+                raise
+            raise _replay_failed('GnBlock', path, exc) from exc
+    out, path = _run_live(block, x, ea, ei)
+    _record(pin, path)
+    return out
+
+
+def _run_live(block, x, ea, ei):
     if _compiled is None or _disabled_reason is not None:
-        return None
+        return None, 'eager'
     if _fused_ok(x, ei):
         try:
-            return run_fused(block, x, ea, ei)
+            return run_fused(block, x, ea, ei), 'fused'
         except Exception as exc:   # kernel failure: the compiled function from here on
             if _passthrough(exc):
                 raise
             _disable_fused(_why(exc))
     try:
-        return _compiled(*_args(block, x, ea, ei))
+        return _compiled(*_args(block, x, ea, ei)), 'compiled'
     except Exception as exc:   # compile or kernel failure: eager from here on
         if _passthrough(exc):
             raise
         _disable(_why(exc))
-        return None
+        return None, 'eager'
 
 
 def _extras_ready(t):
     return _extras_off is None and _compiled is not None and _disabled_reason is None and t.is_cuda
 
 
+def _run_extra(what, ready, call):
+    """One extras call (`call()` the compiled function) with recompute pinning."""
+    pin, path = _replayed()
+    if path is not None:
+        if path == 'eager':
+            return None
+        try:
+            return call()
+        except Exception as exc:
+            if _passthrough(exc):
+                raise
+            raise _replay_failed(what, path, exc) from exc
+    out = None
+    if ready:
+        try:
+            out = call()
+        except Exception as exc:
+            if _passthrough(exc):
+                raise
+            _disable_extras(f'{what} {_why(exc)}')
+    _record(pin, 'eager' if out is None else 'compiled')
+    return out
+
+
 def run_mlp(seq, x):
     """The compiled build_mlp Sequential's output, or None for eager."""
     global _mlp_c
-    if not (_extras_ready(x) and _plain_mlp(seq)):
-        return None
-    if _mlp_c is None:
+    ready = _extras_ready(x) and _plain_mlp(seq)
+    if ready and _mlp_c is None:
         _mlp_c = torch.compile(mlp_tensors, dynamic=True)
-    try:
-        return _mlp_c(x, *_mlp_params(seq), *_ln_args(seq))
-    except Exception as exc:
-        if _passthrough(exc):
-            raise
-        _disable_extras(f'mlp {_why(exc)}')
-        return None
+    return _run_extra('mlp', ready, lambda: _mlp_c(x, *_mlp_params(seq), *_ln_args(seq)))
 
 
 def run_unpool(block, skip_proj, h_c, h_s, up_ei, rel_pos):
     """The compiled UnpoolBlock + skip merge, or None for eager."""
     global _unpool_c
-    if not (_extras_ready(h_c) and _plain_mlp(block.edge_mlp) and _plain_mlp(block.node_mlp)):
-        return None
-    if _unpool_c is None:
+    ready = _extras_ready(h_c) and _plain_mlp(block.edge_mlp) and _plain_mlp(block.node_mlp)
+    if ready and _unpool_c is None:
         _unpool_c = torch.compile(unpool_tensors, dynamic=True)
-    try:
-        return _unpool_c(h_c, h_s, up_ei[0], up_ei[1], rel_pos,
-                         *_mlp_params(block.edge_mlp), *_mlp_params(block.node_mlp),
-                         skip_proj.weight, skip_proj.bias, *_ln_args(block.node_mlp))
-    except Exception as exc:
-        if _passthrough(exc):
-            raise
-        _disable_extras(f'unpool {_why(exc)}')
-        return None
+    return _run_extra('unpool', ready, lambda: _unpool_c(
+        h_c, h_s, up_ei[0], up_ei[1], rel_pos,
+        *_mlp_params(block.edge_mlp), *_mlp_params(block.node_mlp),
+        skip_proj.weight, skip_proj.bias, *_ln_args(block.node_mlp)))
 
 
 # ----------------------------------------------------------------------------- self-tests

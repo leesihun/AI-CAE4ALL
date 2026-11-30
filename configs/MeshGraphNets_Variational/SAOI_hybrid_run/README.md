@@ -76,9 +76,21 @@ validation schedule did not work under DDP before this run:
   and `prior_moment_calibration_epochs > 0` with several cards.
 - Tests: `tests/test_prior_freeze_ddp.py` (2 gloo ranks).
 
-Not exercised locally: NCCL, `use_compile` / `use_checkpointing` under DDP, and
-batch 16 on 4096/256 per card for SAOI-sized meshes. If a 3-card arm dies on
-the first epochs, `brief.py` shows `F:train.<arm> <first error line>`.
+Not exercised locally: NCCL and batch 16 on 4096/256 per card for SAOI-sized
+meshes. If a 3-card arm dies on the first epochs, `brief.py` shows
+`F:train.<arm> <first error line>`.
+
+- **`use_checkpointing False` (2026-11-30).** The first 3-card launch died with
+  `CheckpointError: Recomputed values ... different metadata` (saved `[128]`,
+  recomputed `[19546, 8]`). A `use_compile` fallback fired between a region's
+  forward and its backward recompute, so the recompute ran eager and saved
+  different tensors. `model/compiled_block.py` now pins each checkpointed
+  region's recompute to the paths its forward took. That fix makes
+  checkpointing safe to turn back on, but the four train configs still run
+  without it (faster). Peak memory at batch 16 without checkpointing has not
+  been measured: on OOM, set it back to `True`. The `use_compile: ... OFF`
+  line printed before the error in `<arm>.stdout` names the failure that set
+  off the fallback.
 
 ## Reading the block
 

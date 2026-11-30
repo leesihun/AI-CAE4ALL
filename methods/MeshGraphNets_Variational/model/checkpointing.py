@@ -22,8 +22,13 @@ def checkpoint(fn, *args):
     checkpointed in this model samples, so stashing and restoring the CPU and
     CUDA RNG around every region only costs time. A region that samples
     (dropout, noise) must not go through here.
+
+    `compiled_block.pinned` makes the recompute take the compiled/eager paths
+    the forward took (`use_compile`), so the two save the same tensors.
     """
-    return _checkpoint(fn, *args, use_reentrant=False, preserve_rng_state=False)
+    from model import compiled_block
+    return _checkpoint(compiled_block.pinned(fn), *args, use_reentrant=False,
+                       preserve_rng_state=False)
 
 
 def checkpoint_gn_block(block, x, edge_attr, edge_index, world_edge_attr=None, world_edge_index=None):
