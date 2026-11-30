@@ -1,55 +1,90 @@
-# HI-MGN-hybrid SAOI
+# SAOI on the r15 base: 1 GPU per half vs 3 GPUs per half
 
-The same job as [../SAOI_run](../SAOI_run/README.md) — two board halves,
-train then infer on three evaluation sets — with the model swapped for the
-**HI-MGN-hybrid base** (`latent_type hybrid`) of the ex3 B300 rounds. Run it
-from the repository root:
+The r15 base (HI-MGN-hybrid, `latent_type hybrid`) trained on the SAOI bottom
+and top board halves, in two layouts at once on all 8 cards of B300 node 135.
+It replaces the earlier single-layout SAOI_hybrid_run configs and the separate
+`SAOI_gpu_compare` directory; both are gone, this is the one SAOI hybrid run.
+The base-model SAOI recipe is in `../SAOI_run/`.
+
+| arm | half | `gpu_ids` | layout |
+|---|---|---|---|
+| `bot_g1` | bot | 0 | 1 card |
+| `top_g1` | top | 1 | 1 card |
+| `bot_g3` | bot | 2, 3, 4 | DDP, 3 ranks |
+| `top_g3` | top | 5, 6, 7 | DDP, 3 ranks |
 
 ```bash
-bash configs/MeshGraphNets_Variational/SAOI_hybrid_run/run_all.sh
+mkdir -p output/meshgraphnets-v/saoi_hybrid_run
+nohup bash configs/MeshGraphNets_Variational/SAOI_hybrid_run/run_all.sh \
+    > output/meshgraphnets-v/saoi_hybrid_run/run.out 2>&1 &
+
+python configs/MeshGraphNets_Variational/SAOI_hybrid_run/brief.py   # any time; the block to type back
 ```
 
-Everything lands under:
+Each arm is its own chain (train, then inference on the three evaluation sets
+on the arm's first card) and never waits for another. Output:
 
 ```text
 output/meshgraphnets-v/saoi_hybrid_run/
-    bot.pth  top.pth         checkpoints
-    bot.log  top.log         training logs
-    infer/<half>/<eval set>/ rollout metrics, spread_values.npz, histogram PNG
-    run_logs/                per-stage launcher logs
+    <arm>.pth  <arm>.log  <arm>.stdout   checkpoint, epoch log, console
+    infer/<arm>/<eval set>/              spread_metrics.json, spread_values.npz, histogram PNG
+    mscache/                             hierarchy caches (kept; bot arms share one, top arms one)
+    run_logs/                            per-stage launcher logs
 ```
 
-`run_all.sh` is `../SAOI_run/run_all.sh` with the paths changed, and it calls
-`../SAOI_run/check_eval_inputs.py` for the infer/compare pairing check (the
-eval files are the same). Same overrides: `ARMS`, `INFER_TAGS`, `STAGGER`,
-`PYTHON`, `PREFLIGHT`, `STRICT_PREFLIGHT`, `EVAL_PREFLIGHT`, `TRAIN`, `INFER`.
+## What is the same, what is not
 
-**GPUs:** bot on 0, top on 1 — the same cards as `SAOI_run`. Change `gpu_ids`
-in the configs before running both at once.
+Every model and schedule key is the r15 base's on SAOI (batch 16, `lr 1e-4`,
+1000 epochs, `prior_freeze_epoch 700`, `best_by crps`, seeds, data contract).
+The only differences between the 1- and 3-card arms are `gpu_ids` and the paths.
+The four configs add `pin_memory False`, a shared `hierarchy_cache_dir` with
+`hierarchy_cache_keep True` and `hierarchy_cache_build_workers 48`. None sets
+`resume_training` (it is refused for multi-process runs).
 
-## What comes from where
+**The comparison is not hardware-only.** `batch_size` is per rank, so a 3-card
+arm trains at global batch 48 with the learning rate unscaled. At the same 1000
+epochs it takes **one third of the optimizer steps** of a 1-card arm, each on
+three times the samples. A difference in `crps` / w1 / sd between `_g1` and
+`_g3` therefore mixes "more cards" with "fewer, larger steps". Wall time is the
+other half of the answer: compare `s/epoch` and train hours in the block. If the
+g3 arms come out worse at equal epochs, the fair follow-up is a g3 run at
+`batch_size 5` or 6 (global batch ~16) or a rescaled lr, not a longer g1.
 
-| From | Keys |
-|---|---|
-| r10 `hybrid_base` (= r8 `hybrid_e360`, r9 `hybrid_base_s43`) | every model and training key except the schedule: batch 16, `voronoi_clusters 4096, 256`, `mp_per_level 4,6,8,6,4`, `latent_type hybrid`, `latent_ch 4`, `vae_latent_dim 32`, encoder 3 / local 2 layers, prior 3 × 128, MMD, `beta_aux 10`, `weight_decay 1e-4`, `std_noise 0`, `hierarchy_variants 2`, `hierarchy_seed 42`, `best_by crps` |
-| every MGN-V SAOI run (`SAOI_run`, `SAOI_sweep`, `SAOI_sweep3`, B300 `hyperparameter_sweep/SAOI`) | the schedule: `training_epochs 1000`, `prior_freeze_epoch 700` |
-| `SAOI_run` | the data contract and the run identity: dataset/eval paths, `cond_var 3`, `feature_loss_weights 0.1, 0.1, 1`, `use_node_types False`, `split_seed 42`, `training_seed 20260916`, `inference_samples 2000`, the spread statistic (native default, peak-to-valley) |
+**Do not expect 3x.** The MGN-V step is launch-bound, not compute-bound
+(an earlier DDP trial on this method already pointed that way), and DDP adds an
+all-reduce per step, so a sub-3x speed-up (possibly none) is the likely
+outcome; that is what this run measures. All 8 cards are used, so make sure
+nothing else is on node 135 (`nvidia-smi`) before starting.
 
-## Against SAOI_run
+## Trainer changes this run depends on
 
-| | SAOI_run | SAOI_hybrid_run |
-|---|---|---|
-| latent | global, `vae_latent_dim 16` | hybrid: z_g 32 + z_l 4 ch on 256 coarse nodes |
-| coarsening | 1000, 100; 4 variants | 4096, 256; 2 variants |
-| VAE encoder / prior | 5 layers / 5 × 256 | 3 layers / 3 × 128 |
-| schedule | 1000 epochs, freeze 700 | same |
-| input noise | `std_noise 0.01` | 0.0 |
-| inference hierarchy | `hierarchy_seed 0,1,2,3` (rotated) | 42 |
+DDP prior-only tails (`prior_freeze_epoch` with several `gpu_ids`) and the
+validation schedule did not work under DDP before this run:
 
-The schedule is the SAOI one, not the ex3 hybrid one (360 / 240), so the two
-SAOI runs differ only in the model.
+- **Validation deadlock (found by the CPU smoke).** Validation and the periodic
+  test run on rank 0 only, but the posterior forward all-gathers `z` for the MMD
+  (`mmd_gather_ranks`, default true since 2026-11-18). Rank 1+ never joined the
+  collective, so every multi-GPU MMD run hung at its first validation.
+  `distributed_training.py::_rank0_only_eval` now switches the gather off for
+  those rank-0 calls (MMD is not a reported validation metric).
+- **Prior tail under DDP.** `train_prior_epoch` averages the prior's gradients
+  over the ranks (the tail steps the bare prior outside the DDP wrapper) and
+  `freeze_for_prior_fit` fits the latent standardization on all ranks' shards
+  pooled. The DDP loop also honours `val_interval`, `best_by crps`, the
+  `<ckpt>.joint` bank, and the `Elapsed: Ns Epoch k` log line `brief.py` reads.
+  Launcher preflight (`MGNV-PRIOR-FREEZE-003/004`) still refuses `model_split`
+  and `prior_moment_calibration_epochs > 0` with several cards.
+- Tests: `tests/test_prior_freeze_ddp.py` (2 gloo ranks).
 
-The 4096/256 coarsening has not been run on SAOI. SAOI meshes are larger than
-ex3's, so the node count is not the limit, but batch 16 with this hierarchy on
-one card has not been measured; if it OOMs, lower `batch_size` before the
-coarsening, since the coarse grid is what the local latent lives on.
+Not exercised locally: NCCL, `use_compile` / `use_checkpointing` under DDP, and
+batch 16 on 4096/256 per card for SAOI-sized meshes. If a 3-card arm dies on
+the first epochs, `brief.py` shows `F:train.<arm> <first error line>`.
+
+## Reading the block
+
+`brief.py` prints a legend and a block to type back (numbers x100): per arm the
+seconds per epoch (joint phase / prior-only tail), train hours, `b` the epoch of
+the checkpoint inference used (the last "Model saved", i.e. the best by CRPS
+after the freeze), `c` its validation CRPS, then `m`, `s`, `l` = S26FE-MAIN,
+S26FE-SEC, SM-L345U-MAIN as `w1/sd/dmean` of the peak-to-valley spread (targets
+0 / 100 / 0). Each evaluation set is one part, so these are pooled spread scores.

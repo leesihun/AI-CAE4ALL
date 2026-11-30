@@ -1,25 +1,19 @@
-% SAOI warpage, HI-MGN-hybrid (latent_type hybrid) -- TOP board half (saoi_train_top.h5)
-%
-% Recipe: the hybrid base of the ex3 B300 rounds (r10 hybrid_base = r8 hybrid_e360 = r9
-% hybrid_base_s43): voronoi 4096/256, latent_ch 4,
-% vae_latent_dim 32, prior 3 x 128, MMD, best_by crps. Schedule = every MGN-V SAOI run (SAOI_run,
-% SAOI_sweep, B300 SAOI): 1000 epochs, prior-only from 700. Only the SAOI data contract (paths,
-% cond_var 3, feature weights 0.1/0.1/1, no node types) and the SAOI seeds come from ../SAOI_run.
-% The bot and top halves are separate datasets, one card each, run in parallel by run_all.sh.
-%
+% SAOI warpage, HI-MGN-hybrid, r15 base -- TOP half, train, 3 GPUs with DDP (cards 5, 6, 7; global batch 48, lr unscaled).
+% r15 base model, SAOI schedule (1000 epochs, prior-only from 700); the g1 / g3 arms differ only in
+% how many cards one half trains on. See README.md.
 % Fields: [0:3] x,y,z | state [3:6] dx,dy,dz | cond [6:9] stress, thickness, Part No.
 % dataset/SAOI/ is UPPERCASE; path keys keep their case (PATH_KEYS), and a stale lowercase twin
 % exists on disk holding a different vintage.
 model                            meshgraphnets-v
 mode                             train
-gpu_ids                          1
+gpu_ids                          5, 6, 7
 parallel_mode                    ddp
 split_seed                       42
 training_seed                    20260916
 dataset_dir                      ../../dataset/SAOI/saoi_train_top.h5
 infer_dataset                    ../../dataset/SAOI/saoi_train_top.h5
-modelpath                        ../../output/meshgraphnets-v/saoi_hybrid_run/top.pth
-log_file_dir                     ../../output/meshgraphnets-v/saoi_hybrid_run/top.log
+modelpath                        ../../output/meshgraphnets-v/saoi_hybrid_run/top_g3.pth
+log_file_dir                     ../../output/meshgraphnets-v/saoi_hybrid_run/top_g3.log
 infer_timesteps                  1
 inference_samples                16
 input_var                        3
@@ -92,3 +86,6 @@ prior_grad_to_encoder            0.0
 prior_fm_steps                   30
 prior_fm_solver                  heun
 prior_freeze_epoch               700
+pin_memory                       False
+hierarchy_cache_dir              ../../output/meshgraphnets-v/saoi_hybrid_run/mscache
+hierarchy_cache_build_workers    48

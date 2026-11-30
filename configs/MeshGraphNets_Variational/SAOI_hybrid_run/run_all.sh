@@ -1,43 +1,55 @@
 #!/usr/bin/env bash
-# HI-MGN-hybrid (MeshGraphNets-V, latent_type hybrid) SAOI: train, then infer.
+# SAOI on the r15 base, 1 GPU per board half versus 3 GPUs per half, all 8 cards of node 135.
 #
+#   mkdir -p output/meshgraphnets-v/saoi_hybrid_run
 #   nohup bash configs/MeshGraphNets_Variational/SAOI_hybrid_run/run_all.sh \
 #       > output/meshgraphnets-v/saoi_hybrid_run/run.out 2>&1 &
 #
-# One invocation validates every input, trains both board halves from scratch
-# and runs inference on each evaluation set.
+# Four trainings start together, each on its own cards (set by gpu_ids in its config):
 #
-# Inference is also what draws the figure: rollout.py writes the GT-vs-
-# generated spread histogram, spread_values.npz and the machine-readable
-# [SPREAD] log lines itself when make_histogram is on, which the infer configs
-# set. There is no separate figure, diagnostic or ranking stage.
+#   arm     half  cards
+#   bot_g1  bot   0
+#   top_g1  top   1
+#   bot_g3  bot   2 3 4   (DDP)
+#   top_g3  top   5 6 7   (DDP)
 #
-# The arms are the two board halves, bot and top. They are different datasets,
-# not variants of one recipe -- the recipe is fixed, and is the HI-MGN-hybrid
-# base of the ex3 B300 rounds (r10 hybrid_base; see README.md). Each half gets
-# its own GPU and the two halves run in parallel; the three evaluation sets of
-# one half run in series on that half's card. Same GPUs (0, 1) as ../SAOI_run,
-# so do not run both at once without editing gpu_ids.
+# Each arm is its own chain: train, then (as soon as ITS checkpoint is fresh) inference
+# on the three evaluation sets, in series, on the arm's first card. The arms never wait
+# for each other. The model and schedule are the r15 base on SAOI (1000 epochs,
+# prior-only from 700); see README.md for what differs between the 1- and 3-GPU arms.
+#
+# The bot_g1 / bot_g3 pair share one hierarchy cache (same dataset, same config digest),
+# as do top_g1 / top_g3: the first process to need it builds it under a lock file and the
+# others wait, so the 3-GPU arms may sit in "[mscache] ... polling" for a few minutes.
+#
+# Ends by printing brief.py's block ("==== TYPE THIS BACK ====").
 #
 # Useful overrides:
-#   PYTHON, ARMS, INFER_TAGS, STAGGER
+#   PYTHON, ARMS, INFER_TAGS, STAGGER, THREADS_PER_JOB
 #   PREFLIGHT=1, STRICT_PREFLIGHT=1, EVAL_PREFLIGHT=1, TRAIN=1, INFER=1
 set -uo pipefail
 
 PYTHON="${PYTHON:-python}"
 export PYTHONUNBUFFERED=1
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+# Four jobs and eight ranks share the node's CPUs; do not let each grab every core.
+THREADS_PER_JOB="${THREADS_PER_JOB:-4}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-$THREADS_PER_JOB}"
+export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+export TORCHINDUCTOR_COMPILE_THREADS="${TORCHINDUCTOR_COMPILE_THREADS:-$THREADS_PER_JOB}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 
 CFG_DIR="$SCRIPT_DIR"
-# The infer/compare pairing check is shared with ../SAOI_run (same eval files).
 CHECKER="$SCRIPT_DIR/../SAOI_run/check_eval_inputs.py"
 OUT_ROOT="output/meshgraphnets-v/saoi_hybrid_run"
 LOG_ROOT="${LOG_ROOT:-$OUT_ROOT/run_logs}"
 
-ARMS="${ARMS:-bot top}"
+ARMS="${ARMS:-bot_g1 top_g1 bot_g3 top_g3}"
 INFER_TAGS="${INFER_TAGS:-s26fe_main s26fe_sec sm_l345u_main}"
 PREFLIGHT="${PREFLIGHT:-1}"
 STRICT_PREFLIGHT="${STRICT_PREFLIGHT:-1}"
@@ -51,14 +63,18 @@ rc=0
 SKIPPED=""
 
 echo "=================================================================="
-echo " HI-MGN-hybrid SAOI: train -> infer -> histogram"
+echo " SAOI r15 base: 1 GPU vs 3 GPUs per half  (train -> infer)"
 echo "=================================================================="
 echo "  arms      : $ARMS"
 echo "  eval sets : $INFER_TAGS"
 echo "  output    : $OUT_ROOT"
+echo "  threads   : OMP $OMP_NUM_THREADS, BLAS $OPENBLAS_NUM_THREADS ($(nproc 2>/dev/null || echo ?) CPUs)"
+if command -v nvidia-smi >/dev/null 2>&1; then
+    timeout -k 5 60 nvidia-smi --query-gpu=index,name,memory.used,memory.total \
+        --format=csv,noheader | sed 's/^/      /' || echo "      (nvidia-smi did not answer)"
+fi
 
-# The _compare_ file must describe the same part as its _infer_ file, or the
-# histogram compares two different geometries and reads as a spread defect.
+# The _compare_ file must describe the same part as its _infer_ file.
 if [ "$EVAL_PREFLIGHT" = "1" ] && [ "$INFER" = "1" ]; then
     echo "---- same-condition data preflight ------------------------------"
     if ! "$PYTHON" "$CHECKER" --config-dir "$CFG_DIR" \
@@ -97,53 +113,31 @@ if [ "$PREFLIGHT" = "1" ] && [ "$TRAIN" = "1" ]; then
     [ -n "$ARMS" ] || { echo "Every arm failed preflight." >&2; exit 1; }
 fi
 
-if [ "$TRAIN" = "1" ]; then
-    echo "---- from-scratch training --------------------------------------"
-    pids=""
-    for arm in $ARMS; do
-        marker="$LOG_ROOT/${arm}.launch.marker"
+# One arm: train, then infer on its first card. Exit status 1 on any failure.
+run_arm() {
+    arm="$1"
+    marker="$LOG_ROOT/${arm}.launch.marker"
+    if [ "$TRAIN" = "1" ]; then
         : > "$marker"
         "$PYTHON" AI_CAE4ALL_main.py --config "$CFG_DIR/config_train_${arm}.txt" \
-            > "$OUT_ROOT/${arm}.log" 2>&1 &
-        pid=$!
-        pids="$pids $pid"
-        echo "  arm $arm launched (pid $pid)"
-        sleep "$STAGGER"
-    done
-    for pid in $pids; do
-        wait "$pid" || rc=1
-    done
-
-    # A stale or absent checkpoint must never flow into inference after a
-    # failed fresh run. The marker was created immediately before launch.
-    completed=""
-    for arm in $ARMS; do
+            > "$OUT_ROOT/${arm}.stdout" 2>&1
+        train_rc=$?
         checkpoint="$OUT_ROOT/${arm}.pth"
-        marker="$LOG_ROOT/${arm}.launch.marker"
-        if [ -f "$checkpoint" ] && [ "$checkpoint" -nt "$marker" ]; then
-            completed="$completed $arm"
-            echo "  arm $arm complete -> $checkpoint"
-        else
-            echo "  arm $arm FAILED to produce a fresh checkpoint"
-            SKIPPED="$SKIPPED $arm(train)"
-            rc=1
+        # A stale or absent checkpoint must never flow into inference after a failed run.
+        if [ "$train_rc" -ne 0 ] || [ ! -f "$checkpoint" ] || [ ! "$checkpoint" -nt "$marker" ]; then
+            echo "  arm $arm FAILED to train (rc=$train_rc) -- $OUT_ROOT/${arm}.stdout"
+            return 1
         fi
-    done
-    ARMS="$(echo "$completed" | xargs)"
-    [ -n "$ARMS" ] || { echo "No fresh checkpoint was produced." >&2; exit 1; }
-fi
-
-# Each inference run writes its own rollout metrics, spread_values.npz and the
-# GT-vs-generated histogram PNG under $OUT_ROOT/infer/<arm>/<eval set>.
-run_infer_arm() {
-    arm="$1"
+        echo "  arm $arm trained -> $checkpoint"
+    fi
+    [ "$INFER" = "1" ] || return 0
     [ -f "$OUT_ROOT/${arm}.pth" ] || return 1
     arm_rc=0
     for tag in $INFER_TAGS; do
         cfg="$CFG_DIR/config_infer_${arm}_${tag}.txt"
         if "$PYTHON" AI_CAE4ALL_main.py --config "$cfg" \
                 > "$LOG_ROOT/${arm}.infer_${tag}.log" 2>&1; then
-            echo "  arm $arm $tag done"
+            echo "  arm $arm $tag inferred"
         else
             echo "  arm $arm $tag FAILED -- $LOG_ROOT/${arm}.infer_${tag}.log"
             arm_rc=1
@@ -152,21 +146,23 @@ run_infer_arm() {
     return "$arm_rc"
 }
 
-if [ "$INFER" = "1" ]; then
-    echo "---- parallel inference + spread histograms ----------------------"
-    pids=""
-    for arm in $ARMS; do
-        run_infer_arm "$arm" &
-        pids="$pids $!"
-    done
-    for pid in $pids; do
-        wait "$pid" || rc=1
-    done
-    echo "  histograms under $OUT_ROOT/infer"
-fi
+echo "---- train + infer, all arms at once ----------------------------"
+pids=""
+for arm in $ARMS; do
+    run_arm "$arm" &
+    pid=$!
+    pids="$pids $pid"
+    echo "  arm $arm launched (pid $pid)"
+    sleep "$STAGGER"
+done
+for pid in $pids; do
+    wait "$pid" || rc=1
+done
 
 if [ -n "$SKIPPED" ]; then
     echo "SKIPPED -- campaign incomplete:$SKIPPED" >&2
 fi
 echo "Finished with rc=$rc"
+echo
+"$PYTHON" "$SCRIPT_DIR/brief.py" || true
 exit "$rc"

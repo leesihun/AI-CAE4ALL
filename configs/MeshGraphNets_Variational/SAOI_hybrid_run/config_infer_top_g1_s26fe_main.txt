@@ -1,21 +1,24 @@
-% SAOI warpage, HI-MGN-hybrid, r15 base -- TOP half, train, 1 GPU (card 1).
-% Same model and schedule as ../SAOI_hybrid_run (1000 epochs, prior-only from 700); this
-% directory only varies how many cards one half trains on. See README.md.
-% Fields: [0:3] x,y,z | state [3:6] dx,dy,dz | cond [6:9] stress, thickness, Part No.
-% dataset/SAOI/ is UPPERCASE; path keys keep their case (PATH_KEYS), and a stale lowercase twin
-% exists on disk holding a different vintage.
+% SAOI warpage inference, HI-MGN-hybrid, r15 base -- s26fe_main, TOP half, arm top_g1.
+% Checkpoint top_g1.pth from config_train_top_g1.txt; runs on card 1 alone.
+% The _infer_ file is ONE part geometry, the _compare_ file its real realizations;
+% rollout.py histograms the generated peak-to-valley spread against the real one.
 model                            meshgraphnets-v
-mode                             train
+mode                             inference
 gpu_ids                          1
 parallel_mode                    ddp
 split_seed                       42
 training_seed                    20260916
 dataset_dir                      ../../dataset/SAOI/saoi_train_top.h5
-infer_dataset                    ../../dataset/SAOI/saoi_train_top.h5
-modelpath                        ../../output/meshgraphnets-v/saoi_gpu_compare/top_g1.pth
-log_file_dir                     ../../output/meshgraphnets-v/saoi_gpu_compare/top_g1.log
+infer_dataset                    ../../dataset/SAOI/test_S26FE-MAIN_infer_top.h5
+eval_dataset                     ../../dataset/SAOI/test_S26FE-MAIN_compare_top.h5
+modelpath                        ../../output/meshgraphnets-v/saoi_hybrid_run/top_g1.pth
+log_file_dir                     ../../output/meshgraphnets-v/saoi_hybrid_run/top_g1.infer_s26fe_main.log
+inference_output_dir             ../../output/meshgraphnets-v/saoi_hybrid_run/infer/top_g1/s26fe_main
 infer_timesteps                  1
-inference_samples                16
+inference_samples                2000
+make_histogram                   True
+show_histogram                   False
+save_rollouts                    False
 input_var                        3
 output_var                       3
 cond_var                         3
@@ -23,30 +26,16 @@ feature_loss_weights             0.1, 0.1, 1
 use_node_types                   False
 positional_features              4
 time_integration                 ar_ot
-training_epochs                  1000
 batch_size                       16
 learningr                        0.0001
-weight_decay                     0.0001
-warmup_epochs                    5
 num_workers                      4
-prefetch_factor                  2
-grad_accum_steps                 1
-augment_geometry                 True
 std_noise                        0.0
 use_amp                          True
-use_checkpointing                True
-use_compile                      True
+use_checkpointing                False
 use_ema                          True
 ema_decay                        0.99
-use_parallel_stats               False
-val_interval                     10
-test_interval                    50
 test_batch_idx                   0, 1
 plot_feature_idx                 2
-display_trainset                 True
-display_testset                  True
-write_preprocessing              False
-best_by                          crps
 use_world_edges                  False
 use_multiscale                   True
 edge_var                         8
@@ -86,6 +75,4 @@ prior_grad_to_encoder            0.0
 prior_fm_steps                   30
 prior_fm_solver                  heun
 prior_freeze_epoch               700
-pin_memory                       False
-hierarchy_cache_dir              ../../output/meshgraphnets-v/saoi_gpu_compare/mscache
-hierarchy_cache_build_workers    48
+prior_temperature                1.0

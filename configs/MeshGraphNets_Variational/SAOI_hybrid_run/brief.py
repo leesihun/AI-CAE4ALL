@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""A results block short enough to retype by hand, for SAOI_gpu_compare.
+"""A results block short enough to retype by hand, for SAOI_hybrid_run.
 
-    python configs/MeshGraphNets_Variational/SAOI_gpu_compare/brief.py
+    python configs/MeshGraphNets_Variational/SAOI_hybrid_run/brief.py
     python .../brief.py --long       # every number, not for typing
 
 Standard library only; run it with any Python 3.8+, while the jobs run or after.
@@ -34,7 +34,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
-OUT = os.path.join(REPO, "output", "meshgraphnets-v", "saoi_gpu_compare")
+OUT = os.path.join(REPO, "output", "meshgraphnets-v", "saoi_hybrid_run")
 ARMS = ["bot_g1", "top_g1", "bot_g3", "top_g3"]
 TAGS = [("m", "s26fe_main"), ("s", "s26fe_sec"), ("l", "sm_l345u_main")]
 TOTAL_EPOCHS = 1000

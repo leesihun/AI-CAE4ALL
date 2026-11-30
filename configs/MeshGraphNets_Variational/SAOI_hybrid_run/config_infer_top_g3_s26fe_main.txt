@@ -1,19 +1,19 @@
-% SAOI warpage inference, HI-MGN-hybrid, r15 base -- s26fe_sec, BOT half, arm bot_g3.
-% Checkpoint bot_g3.pth from config_train_bot_g3.txt; runs on card 2 alone.
+% SAOI warpage inference, HI-MGN-hybrid, r15 base -- s26fe_main, TOP half, arm top_g3.
+% Checkpoint top_g3.pth from config_train_top_g3.txt; runs on card 5 alone.
 % The _infer_ file is ONE part geometry, the _compare_ file its real realizations;
 % rollout.py histograms the generated peak-to-valley spread against the real one.
 model                            meshgraphnets-v
 mode                             inference
-gpu_ids                          2
+gpu_ids                          5
 parallel_mode                    ddp
 split_seed                       42
 training_seed                    20260916
-dataset_dir                      ../../dataset/SAOI/saoi_train_bot.h5
-infer_dataset                    ../../dataset/SAOI/test_S26FE-SEC_infer_bot.h5
-eval_dataset                     ../../dataset/SAOI/test_S26FE-SEC_compare_bot.h5
-modelpath                        ../../output/meshgraphnets-v/saoi_gpu_compare/bot_g3.pth
-log_file_dir                     ../../output/meshgraphnets-v/saoi_gpu_compare/bot_g3.infer_s26fe_sec.log
-inference_output_dir             ../../output/meshgraphnets-v/saoi_gpu_compare/infer/bot_g3/s26fe_sec
+dataset_dir                      ../../dataset/SAOI/saoi_train_top.h5
+infer_dataset                    ../../dataset/SAOI/test_S26FE-MAIN_infer_top.h5
+eval_dataset                     ../../dataset/SAOI/test_S26FE-MAIN_compare_top.h5
+modelpath                        ../../output/meshgraphnets-v/saoi_hybrid_run/top_g3.pth
+log_file_dir                     ../../output/meshgraphnets-v/saoi_hybrid_run/top_g3.infer_s26fe_main.log
+inference_output_dir             ../../output/meshgraphnets-v/saoi_hybrid_run/infer/top_g3/s26fe_main
 infer_timesteps                  1
 inference_samples                2000
 make_histogram                   True

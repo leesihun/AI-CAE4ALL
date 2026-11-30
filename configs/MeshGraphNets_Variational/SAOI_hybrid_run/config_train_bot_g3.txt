@@ -1,6 +1,6 @@
 % SAOI warpage, HI-MGN-hybrid, r15 base -- BOT half, train, 3 GPUs with DDP (cards 2, 3, 4; global batch 48, lr unscaled).
-% Same model and schedule as ../SAOI_hybrid_run (1000 epochs, prior-only from 700); this
-% directory only varies how many cards one half trains on. See README.md.
+% r15 base model, SAOI schedule (1000 epochs, prior-only from 700); the g1 / g3 arms differ only in
+% how many cards one half trains on. See README.md.
 % Fields: [0:3] x,y,z | state [3:6] dx,dy,dz | cond [6:9] stress, thickness, Part No.
 % dataset/SAOI/ is UPPERCASE; path keys keep their case (PATH_KEYS), and a stale lowercase twin
 % exists on disk holding a different vintage.
@@ -12,8 +12,8 @@ split_seed                       42
 training_seed                    20260916
 dataset_dir                      ../../dataset/SAOI/saoi_train_bot.h5
 infer_dataset                    ../../dataset/SAOI/saoi_train_bot.h5
-modelpath                        ../../output/meshgraphnets-v/saoi_gpu_compare/bot_g3.pth
-log_file_dir                     ../../output/meshgraphnets-v/saoi_gpu_compare/bot_g3.log
+modelpath                        ../../output/meshgraphnets-v/saoi_hybrid_run/bot_g3.pth
+log_file_dir                     ../../output/meshgraphnets-v/saoi_hybrid_run/bot_g3.log
 infer_timesteps                  1
 inference_samples                16
 input_var                        3
@@ -87,5 +87,5 @@ prior_fm_steps                   30
 prior_fm_solver                  heun
 prior_freeze_epoch               700
 pin_memory                       False
-hierarchy_cache_dir              ../../output/meshgraphnets-v/saoi_gpu_compare/mscache
+hierarchy_cache_dir              ../../output/meshgraphnets-v/saoi_hybrid_run/mscache
 hierarchy_cache_build_workers    48
