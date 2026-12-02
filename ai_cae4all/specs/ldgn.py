@@ -29,6 +29,7 @@ LDGN_KEYS = frozenset(
         # data mapping (shared mesh HDF5: rows 3:3+output_var generated,
         # then cond_var input-only rows, node type in the last row)
         "dataset_dir", "infer_dataset", "eval_dataset", "split_seed", "split_group_attr",
+        "system_attr",
         "output_var", "cond_var", "use_node_types", "edge_attr_r", "rel_pos_ratios",
         "target_scaling",
         "draws_per_epoch", "val_draws_per_geometry",

@@ -881,7 +881,7 @@ class EncoderProcessorDecoder(nn.Module):
         for i in range(actual_levels):
             z_fusers_pre = self.ms_z_fusers_pre[i] if (self.use_vae and current_z_per_node is not None) else None
             current_graph = self._run_processor_blocks(
-                self.pre_blocks[i], current_graph, z_fusers_pre, current_z_per_node
+                self.pre_blocks[i], current_graph, z_fusers_pre, current_z_per_node, level=i
             )
 
             use_we_here = self.use_world_edges and (i == 0 or self.use_coarse_world_edges)
@@ -895,8 +895,9 @@ class EncoderProcessorDecoder(nn.Module):
             })
 
             ld = level_data[i]
+            # The coarse edge encoder runs on level i+1's edges.
             current_graph = self._coarsen_level(
-                current_graph, ld, i, self.use_checkpointing and self.training)
+                current_graph, ld, i, self._ckpt_level(i + 1))
 
             if self.use_vae and z is not None:
                 current_batch = scatter(current_batch, ld['ftc'], dim=0, dim_size=ld['n_c'], reduce='min')
@@ -907,7 +908,8 @@ class EncoderProcessorDecoder(nn.Module):
         # Coarsest level
         z_fusers_coarsest = self.ms_z_fusers_coarsest if (self.use_vae and current_z_per_node is not None) else None
         current_graph = self._run_processor_blocks(
-            self.coarsest_blocks, current_graph, z_fusers_coarsest, current_z_per_node
+            self.coarsest_blocks, current_graph, z_fusers_coarsest, current_z_per_node,
+            level=actual_levels,
         )
 
         # Ascending arm (coarse → fine): learned bipartite unpool + skip merge
@@ -917,7 +919,7 @@ class EncoderProcessorDecoder(nn.Module):
             rel_pos = ld['fine_pos'][dst] - ld['coarse_centroid'][src]
             skip = skip_states[i]
             args = (i, current_graph.x, skip['x'], ld['up_ei'], rel_pos)
-            if self.use_checkpointing and self.training:
+            if self._ckpt_level(i):
                 # Keeps only the inputs; the fine-level [E_up, 2D+3] messages
                 # are rebuilt in backward.
                 h_merged = checkpoint(self._unpool_merge, *args)
@@ -932,7 +934,7 @@ class EncoderProcessorDecoder(nn.Module):
             level_z_per_node = skip_states[i].get('z_per_node') if self.use_vae else None
             z_fusers_post = self.ms_z_fusers_post[i] if (self.use_vae and level_z_per_node is not None) else None
             current_graph = self._run_processor_blocks(
-                self.post_blocks[i], current_graph, z_fusers_post, level_z_per_node
+                self.post_blocks[i], current_graph, z_fusers_post, level_z_per_node, level=i
             )
 
         predicted = self.decoder(current_graph)
@@ -1049,14 +1051,26 @@ class EncoderProcessorDecoder(nn.Module):
             level_data[i] = ld
         return level_data
 
-    def _run_processor_blocks(self, blocks, graph, z_fusers, z_per_node):
+    def _ckpt_level(self, level):
+        """Checkpoint V-cycle `level` (0 = fine)? Only the fine level is.
+
+        Checkpointing pays one extra forward per region in backward to drop
+        that region's activations. On a coarse level (ex3: 4096 and 256 nodes
+        per graph against ~73k) the activations are a few percent of the fine
+        level's, while the recompute costs as many kernel launches as on the
+        fine level, and the step is launch-bound there. Values are the same
+        either way.
+        """
+        return self.use_checkpointing and self.training and level == 0
+
+    def _run_processor_blocks(self, blocks, graph, z_fusers, z_per_node, level=0):
         """A list of GnBlocks with optional per-block z injection, on tensors
         (one Data out), one checkpoint per block when training with
-        `use_checkpointing`."""
+        `use_checkpointing` on the fine level (see _ckpt_level)."""
         return run_graph_blocks(
             blocks, graph, z_fusers=z_fusers, z_per_node=z_per_node,
             adaln=(self.use_vae and self.z_conditioning == 'adaln'),
-            checkpointed=self.use_checkpointing and self.training,
+            checkpointed=self._ckpt_level(level),
         )
 
     def set_checkpointing(self, enabled: bool):

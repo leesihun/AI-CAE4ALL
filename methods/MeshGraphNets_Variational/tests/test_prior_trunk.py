@@ -205,10 +205,10 @@ def test_geometry_features_ignore_the_target_and_take_no_gradient(dataset_path, 
     seen = {}
     real = sim._run_processor_blocks
 
-    def spy(blocks, level_graph, fusers, z_per_node):
+    def spy(blocks, level_graph, fusers, z_per_node, **kw):
         if blocks is sim.coarsest_blocks:
             seen["x"] = level_graph.x.detach().clone()
-        return real(blocks, level_graph, fusers, z_per_node)
+        return real(blocks, level_graph, fusers, z_per_node, **kw)
 
     sim._run_processor_blocks = spy
     try:

@@ -259,6 +259,10 @@ def _csr(ei, n):
     for k in [k for k, v in _csr_cache.items() if v[0]() is None]:
         del _csr_cache[k]
     csr = fused_gn.csr_unsorted(ei, n)
+    # csr's s/r are views of ei, and a view keeps its base alive (._base): the
+    # weakref then never dies and every step's edge_index + CSR stays on the GPU
+    # (~40 MB per step at batch 4: OOM on a 24 GB card within an epoch). Copies.
+    csr['s'], csr['r'] = csr['s'].clone(), csr['r'].clone()
     _csr_cache[id(ei)] = (weakref.ref(ei), csr)
     return csr
 

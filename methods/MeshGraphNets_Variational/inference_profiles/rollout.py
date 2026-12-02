@@ -518,6 +518,11 @@ def run_rollout(config, config_filename='config.txt'):
     use_vae = config.get('use_vae', False)
     vae_latent_dim = int(config.get('vae_latent_dim', 8))
     use_conditional_prior = bool(config.get('use_conditional_prior', True))
+    # inference_sampler normal: draw z ~ N(0, I) from a checkpoint trained with a
+    # prior (the prior ablation). It is not in model_config, so the checkpoint's
+    # use_conditional_prior True cannot override it.
+    if str(config.get('inference_sampler', 'prior')).lower().strip() == 'normal':
+        use_conditional_prior = False
     prior_temperature = float(config.get('prior_temperature', 1.0))
     inference_samples = int(config.get('inference_samples', 1)) if use_vae else 1
     raw_inference_batch_size = config.get('inference_batch_size', 1)

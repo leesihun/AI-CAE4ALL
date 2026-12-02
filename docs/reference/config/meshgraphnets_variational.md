@@ -211,6 +211,7 @@ To fit a run into VRAM, try these in order:
 | `inference_samples` | Draws per scene (default 1); `z` is drawn once per trajectory |
 | `inference_batch_size`, `inference_batch_size_min` (1), `inference_batch_size_max` (0 = none), `inference_batch_vram_fraction` (0.70) | Trajectories per batched forward; if unset, it is sized automatically |
 | `prior_temperature` | `fm`: scales the initial noise std by √T. `gmm`: divides the logits and scales the std by √T |
+| `inference_sampler` | `prior` (default): draw `z` from the trained conditional prior. `normal`: draw `z ~ N(0, I)` from the same checkpoint (the prior ablation); not stored in the checkpoint, so it cannot be overridden by it |
 | `latent_inflation` | `fm`: widens `z` around the ODE image of the origin after sampling; a list is cycled per batch (each draw is tagged `gen_lam`) |
 | `save_rollouts` | Write one HDF5 per (scene, draw) (default true). With `false`, only the spread outputs remain |
 | `eval_dataset` | Ground-truth HDF5 for spread scoring |

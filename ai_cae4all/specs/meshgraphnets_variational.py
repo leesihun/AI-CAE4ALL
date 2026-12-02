@@ -130,7 +130,7 @@ VAR_KEYS = frozenset(
         "posterior_min_std", "num_z", "inference_samples", "prior_type",
         "use_conditional_prior", "prior_family", "prior_nll_weight",
         "prior_fm_steps", "prior_fm_solver", "prior_fm_time_power", "prior_mp_layers", "prior_hidden_dim",
-        "prior_temperature", "prior_kl_reg_weight", "prior_cov_rank",
+        "prior_temperature", "inference_sampler", "prior_kl_reg_weight", "prior_cov_rank",
         # FM velocity-MLP width (defaults to prior_hidden_dim) and the
         # condition-dependent mean/scale head of the FM base; both persist in
         # the checkpoint model_config.
@@ -392,6 +392,10 @@ def validate_variational(ctx: SpecValidationContext) -> None:
             )
         if "prior_temperature" in values and (numeric(values["prior_temperature"]) is None or numeric(values["prior_temperature"]) <= 0):
             ctx.add("MGNV-TEMP-001", Severity.ERROR, "prior_temperature must be > 0.", field_name="prior_temperature")
+        if str(values.get("inference_sampler", "prior")).lower() not in {"prior", "normal"}:
+            ctx.add("MGNV-SAMPLER-001", Severity.ERROR,
+                    "inference_sampler must be 'prior' (default) or 'normal' (z ~ N(0, I), the prior ablation).",
+                    field_name="inference_sampler")
         if values.get("use_conditional_prior", False) is True:
             ctx.add(
                 "MGNV-CKPT-OVERRIDE",
@@ -438,7 +442,7 @@ NOISE_INACTIVE_KEYS = (
     "prior_moment_calibration_epochs", "prior_grad_to_encoder", "prior_min_std",
     "prior_mixture_components", "prior_arch", "prior_param", "prior_tf_heads",
     "prior_tf_dropout", "prior_fm_draws", "prior_cond_noise", "prior_trunk",
-    "prior_temperature",
+    "prior_temperature", "inference_sampler",
 )
 # Schedules that act on the posterior or the prior; noise mode has neither, so
 # a nonzero value is a run that is not the one configured.

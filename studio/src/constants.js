@@ -486,6 +486,7 @@ export const CHOICES = {
   // prior_fm_solver check, MGNV-FM-ARCH, the z_conditioning check, and spread_stat.
   prior_family: ["fm", "gmm"],
   prior_fm_solver: ["heun", "euler"],
+  inference_sampler: ["prior", "normal"],
   prior_fm_velocity_arch: ["mlp", "residual_film"],
   z_conditioning: ["concat", "adaln"],
   // MGNV-LATENT-TYPE / MGNV-LATENT-REG.
@@ -1452,6 +1453,7 @@ export const HELP = {
   use_vae: "Turn on the variational latent. MeshGraphNets-V defaults it False natively, which silently trains a deterministic model.",
   prior_family: "Conditional prior over the latent: fm (flow matching) or gmm (Gaussian mixture).",
   prior_fm_solver: "ODE solver for the flow-matching prior: heun (2nd order, default) or euler.",
+  inference_sampler: "Where inference draws z: prior (the trained conditional prior, default) or normal (z ~ N(0, I) from the same checkpoint, the prior ablation).",
   prior_fm_velocity_arch: "Velocity network of the flow-matching prior: mlp (default) or residual_film (prior_fm_blocks residual blocks, FiLM-conditioned on the graph context and t). Fixed by the checkpoint.",
   prior_fm_moments: "Give the FM prior a condition-dependent Gaussian base (mean/scale head) instead of N(0, I). Fixed by the checkpoint.",
   prior_moment_calibration_epochs: "With prior_fm_moments, the first N epochs of the prior-only tail (from prior_freeze_epoch) fit only the moment head; the remaining tail epochs fit only the velocity field. 0 = both together.",
