@@ -7,7 +7,7 @@ epochs, hybrid/global/local at 120; three seeds each).
 Standard library only, any Python 3.8+, while the jobs run or after.
 
     ==== TYPE THIS BACK ====
-    R16 31h D9/18 F0 r6 q3
+    R16 31h D9/18 F0 r9 q0
     e60 61/45/12 e120 59/40/9 e240 55/38/20 e360 57/39/7 g 70/50/15 l 80/60/30
     ==== END ====
 

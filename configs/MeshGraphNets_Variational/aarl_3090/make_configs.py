@@ -56,8 +56,10 @@ EPOCH_VARIANTS = {"hybrid_base_e240": ("hybrid_base", 1.0)}
 MGNV["hybrid_base_e240"] = ("hybrid_base", "hybrid", "HI-MGN-hybrid, 240 epochs",
                             "epoch-budget study: hybrid_base with every epoch key as in r15")
 # (base, seed) in run order; every job but ACTIVE is held until the epoch count is decided.
-ACTIVE = (("hybrid_base", 42), ("hybrid_base_e240", 42))
-ORDER = list(ACTIVE) + [("hybrid_base", 43), ("hybrid_base", 44),
+# 2026-12-02 13:10: the two epoch-study runs moved to B300 r16 (the user: aarl is the crowded box);
+# stopped at a .resume, so they continue from there when put back in ACTIVE.
+ACTIVE = ()
+ORDER = [("hybrid_base", 42), ("hybrid_base_e240", 42), ("hybrid_base", 43), ("hybrid_base", 44),
                         ("himgn_det", 42), ("ldgn", 42), ("sar", 42),
                         ("global_base", 42), ("local_base", 42),
                         ("himgn_det", 43), ("himgn_det", 44),

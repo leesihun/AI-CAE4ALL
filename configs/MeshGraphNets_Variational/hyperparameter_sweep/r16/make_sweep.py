@@ -7,6 +7,9 @@ the paper runs on aarl before aarl spends its weeks on them (the user, 2026-12-0
   2. a preview of the paper's Table 2 (where the latent sits): hybrid / global / local at 120
      epochs, seeds 42/43/44. hybrid_e120 is shared with 1.
 
+All 18 run here, seed 42 of 120 and 240 included: aarl's hybrid_base_s42 / hybrid_base_e240_s42
+were taken off aarl (the user, 2026-12-02: aarl is the crowded one).
+
     python configs/MeshGraphNets_Variational/hyperparameter_sweep/r16/make_sweep.py           # writes the configs here
     python .../r16/make_sweep.py --plan         # jobs, cards and estimated hours; writes nothing
 
@@ -25,10 +28,11 @@ Epoch keys per budget E (r15's 240-epoch values x E/240, half up, at least 1; pr
   240     5        10             50              160      (= aarl hybrid_base_e240, r15)
   360     8        15             75              240
 
-Cards. Two jobs per card (16 slots), MPS off; no card holds two seeds of one setting. The three
-360-epoch runs share cards 0-2 with the three 60-epoch runs; when a 60-epoch run ends its slot
-takes the next line of jobs.txt (global_e120_s44, then local_e120_s44), so those two land on
-cards 0-2 too, which hold neither setting. Edit ORDER and regenerate (--force) to change it.
+Cards. All 18 jobs start at once, no queue, MPS off; no card holds two seeds of one setting.
+Cards 0-5 run two jobs each without gradient checkpointing (2 x ~86 GB guessed < 260): the
+240-epoch runs beside the 60-epoch runs (alone from ~14 h on; the user, 12-02: give e240 the
+least-shared cards), the 360-epoch runs beside one 120-epoch run each. Cards 6 and 7 run three 120-epoch jobs each (hybrid/global/local), with
+checkpointing. Edit ORDER and regenerate (--force) to change it.
 """
 import argparse
 import dataclasses
@@ -57,11 +61,12 @@ SETTINGS[f"local_e{TABLE2_EP}"] = ("local", TABLE2_EP, f"Table 2 preview: local 
 # job k on the card named here; a job with card "-" waits for the first slot that frees up.
 ORDER = [("hybrid_e360", 42, "0"), ("hybrid_e360", 43, "1"), ("hybrid_e360", 44, "2"),
          ("hybrid_e240", 42, "3"), ("hybrid_e240", 43, "4"), ("hybrid_e240", 44, "5"),
-         ("hybrid_e120", 42, "6"), ("hybrid_e120", 43, "7"),
-         ("hybrid_e60", 42, "3"), ("hybrid_e60", 43, "4"), ("hybrid_e60", 44, "5"),
-         ("global_e120", 42, "6"), ("global_e120", 43, "7"),
-         ("local_e120", 42, "6"), ("local_e120", 43, "7"),
-         ("hybrid_e120", 44, "-"), ("global_e120", 44, "-"), ("local_e120", 44, "-")]
+         ("hybrid_e120", 43, "6"), ("hybrid_e120", 44, "7"),
+         ("hybrid_e60", 43, "3"), ("hybrid_e60", 44, "4"), ("hybrid_e60", 42, "5"),
+         ("hybrid_e120", 42, "0"), ("global_e120", 42, "1"), ("local_e120", 42, "2"),
+         ("global_e120", 43, "6"), ("global_e120", 44, "7"),
+         ("local_e120", 43, "6"), ("local_e120", 44, "7")]
+EXCLUDE = set()   # (setting, seed) pairs left out of this round
 CARDS = ("0", "1", "2", "3", "4", "5", "6", "7")
 CPUS = 120                 # of 128: torch threads + 4 DataLoader workers per job
 MAX_PER_CARD = 3
@@ -283,8 +288,8 @@ def infer_body(job):
 # ======================================================================= jobs
 def build_jobs():
     listed = sorted((s, seed) for s, seed, _card in ORDER)
-    if listed != sorted((s, seed) for s in SETTINGS for seed in SEEDS):
-        raise SystemExit("ORDER must list every seed of every setting exactly once")
+    if listed != sorted({(s, seed) for s in SETTINGS for seed in SEEDS} - EXCLUDE):
+        raise SystemExit("ORDER must list every seed of every setting, minus EXCLUDE, exactly once")
     jobs = []
     for setting, seed, card in ORDER:
         if card != "-" and card not in CARDS:
@@ -376,7 +381,7 @@ def write_run_135(jobs):
 # (order of work, overrides) and README.md (the jobs).
 # WRITTEN BY make_sweep.py: {len(jobs)} jobs over {len(slots)} slots on GPUs {', '.join(CARDS)}, the card of job k at position k of GPUS.
 # Per card at the start: {per_card}.
-# Then, in the first slots that free up (a 60-epoch run's): {', '.join(queued)}.
+# {('Then, in the first slots that free up: ' + ', '.join(queued)) if queued else 'No queue: every job starts at once.'}
 # Each job gets {threads_per_job(len(slots))} torch threads + 4 DataLoader workers. MPS is OFF (MPS=0 is not an override).
 # The result: python {REL}/brief.py (two lines to type back).
 HERE="$(cd "$(dirname "${{BASH_SOURCE[0]}}")" && pwd)"
@@ -428,9 +433,12 @@ def main():
         table.append(f"| {k} | {j.name} | {j.change} | {card} | {j.ep} | {'on' if j.ckpt else 'off'} | "
                      f"{peak_gb(j.ckpt):.0f} | {t:.0f} | {e:.0f} |")
     n_slots = sum(j.card != "-" for j in jobs)
-    summary = (f"{len(jobs)} trainings ({len(SETTINGS)} settings x seeds {'/'.join(map(str, SEEDS))}) over "
+    ckpt = "gradient checkpointing on " + ", ".join(j.name for j in jobs if j.ckpt) if any(
+        j.ckpt for j in jobs) else "no gradient checkpointing"
+    left_out = (", minus " + ", ".join(f"{s}_s{seed}" for s, seed in sorted(EXCLUDE))) if EXCLUDE else ""
+    summary = (f"{len(jobs)} trainings ({len(SETTINGS)} settings x seeds {'/'.join(map(str, SEEDS))}{left_out}) over "
                f"{n_slots} slots on GPUs {', '.join(CARDS)} (GPUS {' '.join(j.card for j in jobs if j.card != '-')}), "
-               f"MPS off; gradient checkpointing only on the cards that start with three jobs. "
+               f"{'all at once' if n_slots == len(jobs) else 'the rest queued'}, MPS off, {ckpt}. "
                f"Estimated end of the last inference: {makespan:.0f} h (GUESSED speeds: {EP_H:.3f} h per "
                f"batch-6 epoch alone on a card, x{CKPT_SLOWDOWN} with checkpointing, x{SHARE[2]} / x{SHARE[3]} "
                f"while two / three share it, {INFER_H:.0f} h of inference per job; peaks guessed at "
@@ -458,8 +466,8 @@ def main():
         write(p, text)
     write(out / "jobs.txt",
           f"# B300 round 16 ({ROUND}): node job method train_config infer_config. Generated by make_sweep.py.\n"
-          "# Run order = line order; job k starts on slot k (run_135.sh's GPUS names its card); later lines\n"
-          "# wait for the first slot that frees up.\n"
+          "# Job k starts on slot k (run_135.sh's GPUS names its card); every job has a slot, so all start\n"
+          "# at once.\n"
           + "\n".join(lines) + "\n")
     write_run_135(jobs)
     readme = out / "README.md"
