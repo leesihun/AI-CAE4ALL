@@ -58,9 +58,12 @@ MGNV["hybrid_base_e240"] = ("hybrid_base", "hybrid", "HI-MGN-hybrid, 240 epochs"
 # (base, seed) in run order; every job but ACTIVE is held until the epoch count is decided.
 # 2026-12-02 13:10: the two epoch-study runs moved to B300 r16 (the user: aarl is the crowded box);
 # stopped at a .resume, so they continue from there when put back in ACTIVE.
-ACTIVE = ()
+# 2026-12-02 13:40: LDGN and SAR at the upstream recipe started on the freed cards 0 and 2;
+# needed whichever way the baselines' training budget is decided (main result or appendix line).
+# SAR runs ahead of LDGN: LDGN's VAE OOMed at batch 1 with 20 GB (needs a whole 3090), SAR checkpoints.
+ACTIVE = (("ldgn", 42), ("sar", 42))
 ORDER = [("hybrid_base", 42), ("hybrid_base_e240", 42), ("hybrid_base", 43), ("hybrid_base", 44),
-                        ("himgn_det", 42), ("ldgn", 42), ("sar", 42),
+                        ("himgn_det", 42), ("sar", 42), ("ldgn", 42),
                         ("global_base", 42), ("local_base", 42),
                         ("himgn_det", 43), ("himgn_det", 44),
                         ("global_base", 43), ("local_base", 43),
@@ -133,6 +136,10 @@ def mgnv(src: Path, job: str, lt, display: str, role: str, train: bool, scale: f
 # the effective batch of the B300 configs (2 x 16, 2 x 32) is kept.
 OTHER_SET = {"LDGN": {"vae_batch_size": "1", "vae_grad_accum": "32"},
              "SAR": {"vae_batch_size": "1", "vae_grad_accum": "64"}}
+# Keys the source config lacks, appended to train configs. LDGN's full-size VAE OOMed at batch 1 even on
+# an empty 3090 (2026-12-02: 23.3 GB; the 210-shape ex3 reaches 108.5k nodes, the October run's file
+# 87.4k), so its message-passing blocks recompute in backward (same numbers, less memory, slower).
+OTHER_ADD = {"LDGN": {"use_checkpointing": "True"}, "SAR": {}}
 
 
 def other(src: Path, job: str, name: str, train: bool, seed: int) -> str:
@@ -163,6 +170,7 @@ def other(src: Path, job: str, name: str, train: bool, seed: int) -> str:
             out.append(f"{'system_attr':<32} shape_idx")
     assert "dataset_matrix" not in "\n".join(out), job
     if train:
+        out += [f"{key:<32} {val}" for key, val in OTHER_ADD[name].items() if key not in seen]
         out.append(f"{'resume_training':<32} True")
     return "\n".join(out) + "\n"
 

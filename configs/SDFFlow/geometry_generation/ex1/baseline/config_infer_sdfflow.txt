@@ -13,9 +13,9 @@ mode                             sample
 gpu_ids                          7
 parallel_mode                    single
 seed                             42
-vae_modelpath                    ../../output/dataset_matrix/geometry_generation/ex1/sdfflow/vae.pth
-fm_modelpath                     ../../output/dataset_matrix/geometry_generation/ex1/sdfflow/fm_best.pth
-output_dir                       ../../output/dataset_matrix/geometry_generation/ex1/sdfflow/samples
+vae_modelpath                    ../../output/dataset_matrix/geometry_generation/ex1/sdfflow_fullres_t256/vae.pth
+fm_modelpath                     ../../output/dataset_matrix/geometry_generation/ex1/sdfflow_fullres_t256/fm_best.pth
+output_dir                       ../../output/dataset_matrix/geometry_generation/ex1/sdfflow_fullres_t256/samples
 num_samples                      209
 mc_resolution                    128
 ode_steps                        50

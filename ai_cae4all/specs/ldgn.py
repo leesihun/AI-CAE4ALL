@@ -25,7 +25,7 @@ from .meshgraphnets_variational import validate_spread_keys
 LDGN_KEYS = frozenset(
     {
         # common
-        "model", "mode", "gpu_ids", "num_workers", "training_seed", "grad_clip",
+        "model", "mode", "gpu_ids", "num_workers", "training_seed", "grad_clip", "use_checkpointing",
         # data mapping (shared mesh HDF5: rows 3:3+output_var generated,
         # then cond_var input-only rows, node type in the last row)
         "dataset_dir", "infer_dataset", "eval_dataset", "split_seed", "split_group_attr",
@@ -202,6 +202,7 @@ _TRAIN_DEFAULTS = {
     "split_seed": 42, "edge_attr_r": "auto", "draws_per_epoch": 1, "val_draws_per_geometry": 1,
     "target_scaling": "minmax",
     "num_workers": 0, "val_interval": 10, "test_interval": 0, "grad_clip": 1.0,
+    "use_checkpointing": False,
     "display_testset": True,
     "display_trainset": False,
     "vae_depths": "2, 2, 1", "vae_fnns_depth": 2, "vae_fnns_width": 126, "vae_latent_features": 1,

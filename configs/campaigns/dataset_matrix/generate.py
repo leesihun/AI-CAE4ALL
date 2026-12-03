@@ -396,26 +396,35 @@ def dense_config(c):
 # Comment lines rendered just above one key of the SDFFlow train config.
 SDF_KEY_NOTES = {
     'latent_tokens': (
-        '128 (was 512) from the 2026-09 token-count study (paper/sdfflow sec:tsize): 512 reconstructs',
-        '1.5x better than 128 but its flow stage makes one-body shapes only 31-38% of the time at',
-        '1,713 training shapes; 128 + the flow-stage prescription below matched or beat 32 tokens.'),
+        '256 (2026-12-03; was 128, before that 512). The 2026-09 token-count study (paper/sdfflow',
+        'sec:tsize) found 512 reconstructs 1.5x better than 128 but its flow stage makes one-body',
+        'shapes only 31-38% of the time at 1,713 training shapes, and 128 + the flow-stage',
+        'prescription below matched or beat 32 tokens. VecSet VAEs use 512 tokens at ~5e4 shapes',
+        '(3DShape2VecSet, Michelangelo) and 512-4096 at 1e5-1e6, so 256 is one step up from the',
+        'validated 128 and half the smallest published count, at 8,192 / 256 = 32 encoder points',
+        'per token (Hunyuan3D 20, Step1X 16, TripoSG 10-40).'),
+    'num_encoder_points': (
+        '8,192 of the 16,384 stored per shape (2026-12-03 full-resolution rebuild, no decimation;',
+        'was 6,144 of 8,192 from a 20k-face decimated mesh). A fresh subset every step.'),
     'kl_weight': (
         '1e-8, the value the token-count study trained every arm with. The 2026-09 KL sweep',
         '(epoch 500) found 1e-4 collapsed the posterior (SNR 0); 1e-6 / 1e-8 / 1e-10 all kept it.'),
     'fm_hidden': (
         'Flow-stage prescription from the token-count study: a larger DiT (512 x 12 blocks),',
-        'logit-normal time sampling shifted by -ln(sqrt(tokens/32)) = -0.693 for 128 tokens,',
+        'logit-normal time sampling shifted by -ln(sqrt(tokens/32)) = -1.04 for 256 tokens,',
         '8 posterior draws per training shape, and 250 epochs (8 draws = 8x the steps per epoch).')}
 
 
 def sdf_config():
-    run = '../../output/dataset_matrix/geometry_generation/ex1/sdfflow'
+    # Fresh run dir for the 2026-12-03 full-resolution / 256-token rebuild; the
+    # 128-token run on the decimated set stays archived in ex1/sdfflow.
+    run = '../../output/dataset_matrix/geometry_generation/ex1/sdfflow_fullres_t256'
     return dict(model='sdfflow', mode='train', gpu_ids=LANE_GPU['sdfflow'], parallel_mode='single', seed=42, split_seed=42,
-                dataset_dir='../../dataset/geometry_generation/ex1_deepjeb.h5', split_by_parent=True,
-                num_encoder_points=6144, num_query_points=8192,
-                # 3DShape2VecSet uses M=512 x C0=32; 128 is the token-count study's pick
-                # (SDF_KEY_NOTES). FPS needs latent_tokens <= num_encoder_points (6144).
-                latent_tokens=128, latent_dim=32,
+                dataset_dir='../../dataset/geometry_generation/ex1_deepjeb_fullres.h5', split_by_parent=True,
+                num_encoder_points=8192, num_query_points=8192,
+                # 3DShape2VecSet uses M=512 x C0=32 (SDF_KEY_NOTES).
+                # FPS needs latent_tokens <= num_encoder_points (8192).
+                latent_tokens=256, latent_dim=32,
                 encoder_query_type='fps', encoder_dim=256, encoder_heads=8, encoder_blocks=4,
                 encoder_self_attention=True, decoder_type='attention', decoder_hidden=256,
                 decoder_layers=4, decoder_heads=8, fourier_bands=8, kl_weight=0.00000001,
@@ -425,7 +434,7 @@ def sdf_config():
                 use_conditions=True, condition_names=['volume', 'area'], min_condition_std=0.00001,
                 condition_clip=5.0, cond_dropout=0.2, cond_dropout_mode='all',
                 fm_arch='dit', fm_hidden=512, fm_blocks=12, fm_heads=8, fm_cond_hidden=128,
-                fm_time_sampling='logit_normal', fm_time_logit_mean=-0.693, fm_time_logit_std=1.0,
+                fm_time_sampling='logit_normal', fm_time_logit_mean=-1.04, fm_time_logit_std=1.0,
                 fm_latent_draws=8, encode_batch_size=8, ode_steps=50,
                 vae_training_epochs=1500, vae_batch_size=8, vae_learningr=0.0001,
                 vae_weight_decay=0.0001, vae_warmup_epochs=20, vae_num_workers=2,
