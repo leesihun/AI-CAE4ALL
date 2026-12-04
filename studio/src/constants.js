@@ -787,9 +787,9 @@ Object.entries(MODEL_CATALOG).forEach(([modelId, model]) => installModelBlock(mo
 
 /**
  * Hide the curated model blocks the backend does not register. SAR and LDGN
- * are optional routes: their method directories are local-only (git-ignored),
- * so on a fresh checkout the registry leaves them out and their blocks and
- * templates must not be offered. The block spec stays installed, so a saved
+ * are optional routes (tracked since 2026-12-04): the registry registers each only
+ * when its method directory exists, so a checkout without one leaves it out and
+ * its blocks and templates must not be offered. The block spec stays installed, so a saved
  * pipeline that already holds one still renders.
  */
 export function markUnregisteredModels(liveModelIds) {

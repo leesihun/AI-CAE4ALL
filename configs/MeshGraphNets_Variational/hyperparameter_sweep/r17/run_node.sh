@@ -63,13 +63,15 @@
 #
 # Overrides, in front of the command (GPUS="0 2 3" bash run_135.sh):
 #   PYTHON (launcher), MGNV_PYTHON, SDFFLOW_PYTHON (defaults from ai_cae4all.local.toml),
+#   SAR_PYTHON, LDGN_PYTHON (default: their [python] entry, else MGN-V's interpreter),
 #   GPUS (run_135.sh, written by make_sweep.py: every card once per job it takes;
 #   slot s takes job s first, so list every card once before any twice),
 #   THREADS_PER_JOB=4, PROBE_TIMEOUT=900, PREFLIGHT=1, TRAIN=1, INFER=1,
 #   DETACH=1 (0 keeps the jobs in this terminal; the default when stdout is
 #   not a terminal), JOBS="a b" (only these, in this order, run again even if done),
 #   REDO=1 (every job again, from scratch), LANE=b (a second run of the SAME round
-#   beside one still going: its own run_<node>_b.out/.pid, and it leaves the
+#   beside one still going, over the jobs.txt rows whose 6th column is b (run_135_b.sh);
+#   a job there may wait for a checkpoint the other lane trains; its own run_<node>_b.out/.pid, and it leaves the
 #   hierarchy cache and the run hours of the first alone; it joins the first's MPS daemon),
 #   WAIT_FREE=1 (with LANE: no job is dealt up front; a slot takes its first job only
 #   once the other run has no job left to start (none 'queued' or 'wait') and no
@@ -142,21 +144,25 @@ export SWEEP_TS="$TS"
 MASTER_LOG="$LOG_ROOT/node_$TS.out"
 
 # ---------------------------------------------------------------- job table
+# A 6th column names the job's lane: run_135.sh runs the rows without one, LANE=b
+# (run_135_b.sh) the rows marked b. JOBS picks from every lane.
 JOB_IDS=(); JOB_METHOD=(); JOB_TRAIN=(); JOB_INFER=()
-while read -r n jid meth tcfg icfg; do
+ALL_IDS=(); ALL_METHOD=(); ALL_TRAIN=(); ALL_INFER=()   # the whole table, every lane
+while read -r n jid meth tcfg icfg lane _rest; do
     case "$n" in ''|'#'*) continue ;; esac
     [ "$n" = "$NODE" ] || continue
+    ALL_IDS+=("$jid"); ALL_METHOD+=("$meth"); ALL_TRAIN+=("$tcfg"); ALL_INFER+=("$icfg")
+    [ "${lane:-}" = "$LANE" ] || continue
     JOB_IDS+=("$jid"); JOB_METHOD+=("$meth"); JOB_TRAIN+=("$tcfg"); JOB_INFER+=("$icfg")
 done < "$JOB_TABLE"
-ALL_IDS=("${JOB_IDS[@]}")   # the whole table, for WAIT_FREE's look at the other run
 NAMED=""   # jobs named in JOBS run again even when done
 if [ -n "${JOBS:-}" ]; then   # a subset, in the order given
     ids=(); ms=(); trs=(); ifs=()
     for j in $JOBS; do
-        found=""; for i in "${!JOB_IDS[@]}"; do [ "${JOB_IDS[$i]}" = "$j" ] && found="$i"; done
-        [ -n "$found" ] || { echo "JOBS entry '$j' is not a job of $ROUND (jobs: ${JOB_IDS[*]})."; exit 2; }
-        ids+=("${JOB_IDS[$found]}"); ms+=("${JOB_METHOD[$found]}")
-        trs+=("${JOB_TRAIN[$found]}"); ifs+=("${JOB_INFER[$found]}")
+        found=""; for i in "${!ALL_IDS[@]}"; do [ "${ALL_IDS[$i]}" = "$j" ] && found="$i"; done
+        [ -n "$found" ] || { echo "JOBS entry '$j' is not a job of $ROUND (jobs: ${ALL_IDS[*]})."; exit 2; }
+        ids+=("${ALL_IDS[$found]}"); ms+=("${ALL_METHOD[$found]}")
+        trs+=("${ALL_TRAIN[$found]}"); ifs+=("${ALL_INFER[$found]}")
     done
     JOB_IDS=("${ids[@]}"); JOB_METHOD=("${ms[@]}"); JOB_TRAIN=("${trs[@]}"); JOB_INFER=("${ifs[@]}")
     NAMED=" $JOBS "
@@ -168,6 +174,8 @@ method_info() {   # m -> "model_id spec_id method_dir label"
     case "$1" in
         mgnv)    echo "meshgraphnets-v meshgraphnets_variational methods/MeshGraphNets_Variational MGN-V" ;;
         sdfflow) echo "sdfflow sdfflow methods/SDFFlow SDFFlow" ;;
+        sar)     echo "sar sar methods/SAR SAR" ;;
+        ldgn)    echo "ldgn ldgn methods/LDGN LDGN" ;;
         *)       echo "" ;;
     esac
 }
@@ -177,7 +185,7 @@ ck_key() {   # method -> the config key of the checkpoint its training writes la
 eval_cfg() {   # i -> the evaluate config of an sdfflow job
     local c="${JOB_INFER[$1]}"; echo "${c/config_infer_/config_evaluate_}"
 }
-method_python() {   # method -> its interpreter (MGNV_PYTHON, SDFFLOW_PYTHON)
+method_python() {   # method -> its interpreter (MGNV_PYTHON, SDFFLOW_PYTHON, SAR_PYTHON, LDGN_PYTHON)
     local v; v="$(echo "$1" | tr '[:lower:]' '[:upper:]')_PYTHON"; echo "${!v:-}"
 }
 
@@ -185,11 +193,14 @@ cfg_value() {   # cfg key -> value (first token, comment stripped)
     sed -n "s/^$2[[:space:]]\{1,\}\([^[:space:]%#,]*\).*/\1/p" "$1" | head -1
 }
 
-producer_of() {   # infer cfg -> index of this table's training job that writes its checkpoint, or ""
+producer_of() {   # infer cfg -> the job (any lane) whose training writes its checkpoint, or ""
     local ck k; ck="$(cfg_value "$1" modelpath)"
-    for k in "${!JOB_IDS[@]}"; do
-        [ "${JOB_TRAIN[$k]}" != "-" ] && [ "$(cfg_value "${JOB_TRAIN[$k]}" modelpath)" = "$ck" ] && { echo "$k"; return; }
+    for k in "${!ALL_IDS[@]}"; do
+        [ "${ALL_TRAIN[$k]}" != "-" ] && [ "$(cfg_value "${ALL_TRAIN[$k]}" modelpath)" = "$ck" ] && { echo "${ALL_IDS[$k]}"; return; }
     done
+}
+is_fields() {   # jid -> 0 when it scores whole fields (field_scores.py) instead of the spread
+    case "$1" in fields_*) return 0 ;; esac; return 1
 }
 
 # need_train / need_infer: i -> 0 (yes) / 1 (no). A finished job is skipped.
@@ -217,6 +228,7 @@ need_infer() {
         return 0
     fi
     out="$(cfg_value "$icfg" inference_output_dir)"; out="${out#../../}/spread_metrics.json"
+    is_fields "$jid" && out="${out%/spread_metrics.json}/field_scores.json"
     [ -f "$out" ] && [ ! -f "$STATUS_DIR/$jid.inferfail" ] && [ ! "$icfg" -nt "$out" ] && return 1
     return 0
 }
@@ -394,7 +406,7 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
             ck="$(cfg_value "$icfg" modelpath)"; ck="${ck#../../}"
             local pk pst; pk="$(producer_of "$icfg")"
             if [ -n "$pk" ] && [ "$do_infer" = "1" ]; then   # trained in this queue: wait for it
-                local pj="${JOB_IDS[$pk]}" waited=0
+                local pj="$pk" waited=0
                 while :; do
                     pst="$(cat "$STATUS_DIR/$pj.state" 2>/dev/null)"
                     case "$pst" in fail*) break ;; esac
@@ -455,12 +467,21 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
             echo "infer" > "$st.state"
             date +%s > "$st.infer_start"
             echo "  [gpu $gpu] $jid  infer start  $(date '+%m-%d %H:%M')  ($ck)"
+            local score="$out_dir/spread_metrics.json"
+            is_fields "$jid" && { score="$out_dir/field_scores.json"; rm -f "$out_dir"/rollout_sample*.h5 "$score"; }
             CUDA_VISIBLE_DEVICES="$gpu" "$PYTHON" AI_CAE4ALL_main.py --python "$py" --config "$icfg" > "$log" 2>&1
             rc=$?
+            if is_fields "$jid" && [ "$rc" = "0" ]; then
+                # Whole fields -> realism ratio and field W2 (field_scores.json), then the
+                # rollout files go (one per scene, GBs); field_scores.py prints, never exits 1.
+                log="$LOG_ROOT/$jid.fields.out"
+                CUDA_VISIBLE_DEVICES="$gpu" "$py" -B "$SCRIPT_DIR/../field_scores.py" "$SCRIPT_DIR" "$jid" > "$log" 2>&1
+                rc=$?
+                [ -f "$score" ] && [ "$score" -nt "$marker" ] && rm -f "$out_dir"/rollout_sample*.h5
+            fi
             date +%s > "$st.infer_end"
-            if [ "$rc" != "0" ] || [ ! -f "$out_dir/spread_metrics.json" ] \
-                    || [ ! "$out_dir/spread_metrics.json" -nt "$marker" ]; then
-                [ "$rc" = "0" ] && rc="no-fresh-metrics"
+            if [ "$rc" != "0" ] || [ ! -f "$score" ] || [ ! "$score" -nt "$marker" ]; then
+                [ "$rc" = "0" ] && rc="no-fresh-scores"
                 echo "infer rc=$rc" > "$st.inferfail"
                 first_error "$log" > "$st.err"
                 echo "  [gpu $gpu] $jid  infer FAILED (rc=$rc) -- $log"
@@ -469,7 +490,7 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
                 echo "  [gpu $gpu] $jid  infer done   $(date '+%m-%d %H:%M')"
             fi
         fi
-        if [ "${JOB_METHOD[$i]}" = "mgnv" ]; then
+        if [ "${JOB_METHOD[$i]}" != "sdfflow" ] && ! is_fields "$jid"; then
             # Loss curves, W2 against the FE results, per-geometry histograms, in the run dir.
             CUDA_VISIBLE_DEVICES="$gpu" "$py" -B "$SCRIPT_DIR/../plots.py" "$SCRIPT_DIR" "$jid" \
                 > "$LOG_ROOT/$jid.plots.out" 2>&1 \
@@ -648,12 +669,25 @@ echo "  [$(date +%T)] launcher python '$PYTHON': import ai_cae4all"
     || die "launcher python '$PYTHON' cannot import ai_cae4all. Set PYTHON=/path/to/python."
 
 PROBE_TIMEOUT="${PROBE_TIMEOUT:-900}"
+HAS_FIELDS=0
+for jid in "${JOB_IDS[@]}"; do is_fields "$jid" && HAS_FIELDS=1; done
 NGPU_SEEN=""
 for m in $METHODS; do
     read -r model_id spec_id method_dir label <<< "$(method_info "$m")"
-    [ -n "$model_id" ] || die "jobs.txt names an unknown method '$m' (this sweep runs mgnv and sdfflow)."
+    [ -n "$model_id" ] || die "jobs.txt names an unknown method '$m' (this sweep runs mgnv, sdfflow, sar and ldgn)."
     var="$(echo "$m" | tr '[:lower:]' '[:upper:]')_PYTHON"
     py="${!var:-}"
+    if [ -z "$py" ] && { [ "$m" = "sar" ] || [ "$m" = "ldgn" ]; }; then
+        # SAR / LDGN need what MGN-V needs (torch, torch_geometric, h5py): its interpreter
+        # unless ai_cae4all.local.toml names one of their own.
+        py="${MGNV_PYTHON:-}"
+        [ -n "$py" ] || py="$("$PYTHON" -c "
+from pathlib import Path
+from ai_cae4all.settings import LocalSettings
+s = LocalSettings.load(Path('.'))
+print(s.model_pythons.get('$m') or s.resolve_python('meshgraphnets-v', 'meshgraphnets_variational'))
+")" || die "could not resolve the $label interpreter (ai_cae4all.local.toml); set $var."
+    fi
     if [ -z "$py" ]; then
         py="$("$PYTHON" -c "
 from pathlib import Path
@@ -666,7 +700,7 @@ print(LocalSettings.load(Path('.')).resolve_python('$model_id', '$spec_id'))
     export "$var"
 
     echo "  [$(date +%T)] probe $label '$py' (gives up after ${PROBE_TIMEOUT}s):"
-    out="$(env -u CUDA_VISIBLE_DEVICES PROBE_METHOD="$m" timeout -k 30 "$PROBE_TIMEOUT" "$py" -c "
+    out="$(env -u CUDA_VISIBLE_DEVICES PROBE_METHOD="$m" PROBE_FIELDS="$HAS_FIELDS" timeout -k 30 "$PROBE_TIMEOUT" "$py" -c "
 import os, sys, time
 m = os.environ['PROBE_METHOD']
 t0 = time.time()
@@ -674,11 +708,14 @@ def step(what):
     print(f'      [{time.time() - t0:6.1f}s] {what}', file=sys.stderr, flush=True)
 step('import torch')
 import torch
-if m == 'mgnv':
+if m in ('mgnv', 'sar', 'ldgn'):
     step('import torch_geometric, h5py')
     import torch_geometric, h5py
     from torch_geometric.utils import scatter
     extra = f'torch_geometric {torch_geometric.__version__}'
+    if os.environ.get('PROBE_FIELDS') == '1':   # field_scores.py: Hungarian pairing, the figure
+        step('import scipy, matplotlib (field_scores.py)')
+        import scipy.optimize, matplotlib
 else:
     step('import h5py, trimesh, skimage')
     import h5py, trimesh, skimage
@@ -692,7 +729,7 @@ if n:
     step('bf16 matmul on GPU 0')
     x = torch.randn(64, 64, device='cuda', dtype=torch.bfloat16)
     (x @ x).float().sum().item()
-    if m == 'mgnv':
+    if m != 'sdfflow':
         step('scatter on GPU 0')
         idx = torch.tensor([0, 0, 1, 1], device='cuda')
         scatter(torch.ones(4, 2, device='cuda'), idx, dim=0, reduce='sum').sum().item()
@@ -716,6 +753,11 @@ print(info)
             || die "this checkout's $method_dir has no scripts/gen_metrics.py: the samples could not be scored. Pull first."
         grep -q "fm_latent_draws" "$method_dir/training_profiles/train_fm.py" \
             || die "this checkout's $method_dir has no fm_latent_draws (the fullres recipe's key). Pull first."
+        continue
+    fi
+    if [ "$m" = "sar" ] || [ "$m" = "ldgn" ]; then
+        grep -q "split_group_attr" "$method_dir/general_modules/mesh_dataset.py" \
+            || die "this checkout's $method_dir has no split_group_attr: the train/test split would leak geometries. Pull first."
         continue
     fi
     # Without it the noprior jobs would sample the trained prior again (unknown key ignored natively).
@@ -746,6 +788,8 @@ print(info)
 done
 MGNV_PYTHON="${MGNV_PYTHON:-}"
 SDFFLOW_PYTHON="${SDFFLOW_PYTHON:-}"
+SAR_PYTHON="${SAR_PYTHON:-}"
+LDGN_PYTHON="${LDGN_PYTHON:-}"
 
 [ -n "$GPUS" ] || GPUS="$(seq -s ' ' 0 $(( NGPU_SEEN - 1 )))"
 for g in $GPUS; do
@@ -781,7 +825,8 @@ import sys
 from pathlib import Path
 from ai_cae4all.config_parser import parse_config
 
-DIRS = {"mgnv": "methods/MeshGraphNets_Variational", "sdfflow": "methods/SDFFlow"}
+DIRS = {"mgnv": "methods/MeshGraphNets_Variational", "sdfflow": "methods/SDFFlow",
+        "sar": "methods/SAR", "ldgn": "methods/LDGN"}
 missing_cfg, needed, heldout, trainsets, sdf = [], {}, set(), set(), set()
 for line in Path(sys.argv[1]).read_text().splitlines():
     m, cfg = line.split(None, 1)
@@ -896,7 +941,7 @@ if [ "$PREFLIGHT" = "1" ] && [ -s "$CFG_LIST" ]; then
     mkdir -p "$CHECK_DIR"
     check_one() {   # "method cfg" -> "OK cfg" | "FAILED cfg"
         local cfg="${1#* }" m="${1%% *}" extra="" log py="$MGNV_PYTHON"
-        [ "$m" = "sdfflow" ] && py="$SDFFLOW_PYTHON"
+        case "$m" in sdfflow) py="$SDFFLOW_PYTHON" ;; sar) py="$SAR_PYTHON" ;; ldgn) py="$LDGN_PYTHON" ;; esac
         case "$(basename "$cfg")" in
             # The checkpoint does not exist until training ends; the real
             # launch re-runs the full preflight, path layer included.
@@ -911,7 +956,7 @@ if [ "$PREFLIGHT" = "1" ] && [ -s "$CFG_LIST" ]; then
         fi
     }
     export -f check_one
-    export PYTHON TRAIN CHECK_DIR INFER_ONLY MGNV_PYTHON SDFFLOW_PYTHON
+    export PYTHON TRAIN CHECK_DIR INFER_ONLY MGNV_PYTHON SDFFLOW_PYTHON SAR_PYTHON LDGN_PYTHON
     tr '\n' '\0' < "$CFG_LIST" | xargs -0 -P 8 -I{} bash -c 'check_one "$1"' _ {} > "$CHECK_DIR/_results.txt"
     n_ok="$(grep -c '^OK ' "$CHECK_DIR/_results.txt")"
     echo "  $n_ok OK of $(wc -l < "$CFG_LIST")   (logs: $CHECK_DIR/)"

@@ -27,7 +27,7 @@ Jobs, in run order (= jobs.txt order; run_queue.sh starts one when a card has ro
               inference_sampler normal; not queue jobs, run after each hybrid trains
 
 LDGN and SAR read configs/{LDGN,SAR}/probabilistic/ex3/ and write theirs to
-configs/{LDGN,SAR}/aarl_3090/ (both directories are local-only). They split by
+configs/{LDGN,SAR}/aarl_3090/. They split by
 `split_group` (the 210-geometry file) but keep one geometry per system with
 `system_attr shape_idx`.
 

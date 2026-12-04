@@ -82,4 +82,4 @@ Authoritative for that method's internals:
 - [methods/SimulGenVAE/CLAUDE.md](../methods/SimulGenVAE/CLAUDE.md), [README.md](../methods/SimulGenVAE/README.md)
 - [methods/MLP/CLAUDE.md](../methods/MLP/CLAUDE.md)
 - [methods/GeometryIngest/README.md](../methods/GeometryIngest/README.md)
-- `methods/SAR/README.md`, `methods/LDGN/README.md`: local-only optional routes
+- `methods/SAR/README.md`, `methods/LDGN/README.md`: optional upstream-port routes

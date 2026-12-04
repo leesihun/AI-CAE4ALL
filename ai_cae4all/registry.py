@@ -28,9 +28,9 @@ class ResolvedMethod:
     entrypoint: Path
 
 
-# Routes whose method directory is local-only (git-ignored): they register only
-# when methods/<Name>/ is present, so a fresh checkout neither lists them nor
-# fails its install check on them.
+# Optional routes (upstream ports; tracked since 2026-12-04, git-ignored before):
+# they register only when methods/<Name>/ is present, so a checkout without one
+# neither lists it nor fails its install check on it.
 OPTIONAL_SPEC_BUILDERS = (build_sar_spec, build_ldgn_spec)
 
 

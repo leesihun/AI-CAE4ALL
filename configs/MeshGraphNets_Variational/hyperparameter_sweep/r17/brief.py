@@ -1,32 +1,39 @@
 #!/usr/bin/env python3
 """The lines to type back for B300 round 17 (hybrid_e120 without its prior, deterministic
-HI-MGN and its 3-seed ensemble, SDFFlow fullres DeepJEB at 256 and 1024 tokens).
+HI-MGN and its 3-seed ensemble, SDFFlow fullres DeepJEB at 256 and 1024 tokens; lane b: SAR /
+LDGN and the field-level scores of r16's e120 settings, noprior, det, SAR and LDGN).
 
     python configs/MeshGraphNets_Variational/hyperparameter_sweep/r17/brief.py
 
 Standard library only, any Python 3.8+, while the jobs run or after.
 
     ==== TYPE THIS BACK ====
-    R17 31h D9/12 F0 r3 q0
-    np 70/45/6 det 120/80/9 ens 95/60
+    R17 31h D30/39 F0 r6 q3
+    np 70/45/6 det 120/80/9 ens 95/60 sar 90/70/8 ldgn 150/120/20
     t256 55/57/48/3.1e-3/99/97/1/8.2e-3/4 t1024 52/54/50/2.8e-3/99/98/1/6.0e-3:2
+    f hyb 104/110/150/140 glo 98/105/160/140 loc 106/112/155/140 np 120/130/170/140 det 60/70/190/140 sar - ldgn -
     ==== END ====
 
-Line 1:
+Line 1 (both lanes):
     run hours; done / jobs; failures (the first one as F:<job#>:<stage>);
     r = training or inferring; q = not started;
     s = was running when the run died (run run_135.sh again: it resumes);
     p = done, but the score file is missing (spread_w2.json from plots.py; for SDFFlow
         gen_metrics.json or eval_test.json).
-Line 2, MGN-V jobs, x100:
-    np, det = W2 on 150-157 (mean over seeds) / on 200-207 / max - min of the per-seed
-    150-157 values. ens = the pooled 3-seed det ensemble (ensemble.py), 150-157 / 200-207.
+Line 2, mesh-field jobs, x100:
+    np, det, sar, ldgn = W2 on 150-157 (mean over seeds) / on 200-207 / max - min of the
+    per-seed 150-157 values. ens = the pooled 3-seed det ensemble (ensemble.py), 150-157 / 200-207.
 Line 3, SDFFlow, mean over seeds:
     1-NNA against the 424 held-out shapes (x100, 50 is ideal) / 1-NNA against the 342
     val+test shapes (x100) / COV against the held-out shapes (x100) / MMD against them
     (Chamfer) / valid samples (%) / watertight among them (%) / near-copies of a training
     shape (%) / VAE reconstruction Chamfer on the test split / max - min of the per-seed
     held-out 1-NNA (x100).
+Line 4, field level (../field_scores.py, one draw per inference-set scene), x100, mean over seeds of
+    the median over splits: realism ratio (100 = an FE result's distance to its nearest other FE
+    result) / the same for the worst tenth / field W2 of the model / field W2 of FE results alone
+    (the floor). Distances in units of each geometry's FE scatter. hyb, glo, loc = r16's
+    hybrid / global / local e120 checkpoints; np = hybrid_e120 with z ~ N(0, I); det, sar, ldgn.
 ':n' = only n seeds done; '-' = none.
 """
 import math
@@ -41,7 +48,10 @@ ROUND = os.path.basename(HERE)   # r17
 NODE = "135"
 HO_OLD = range(150, 158)
 HO_NEW = range(200, 208)
-MGNV = [("np", "noprior"), ("det", "himgn_det")]
+MGNV = [("np", "noprior"), ("det", "himgn_det"), ("sar", "sar"), ("ldgn", "ldgn")]
+FIELDS = [("hyb", "hybrid_e120"), ("glo", "global_e120"), ("loc", "local_e120"), ("np", "noprior"),
+          ("det", "himgn_det"), ("sar", "sar"), ("ldgn", "ldgn")]
+FIELD_KEYS = ("ratio", "ratio_p90", "w2_model", "w2_floor")
 SDF = [("t256", "sdf_t256"), ("t1024", "sdf_t1024")]
 ENS = os.path.join(REPO, "output", f"b300_{ROUND}", "himgn_det_ens", "spread_w2.json")
 JID_RE = re.compile(r"^(.+)_s(\d+)$")
@@ -171,7 +181,7 @@ def main():
             if len(parts) >= 5 and parts[0] == NODE:
                 rows.append(parts[:5])
 
-    abort = read_text(os.path.join(status_dir, "_abort"))
+    abort = read_text(os.path.join(status_dir, "_abort")) or read_text(os.path.join(status_dir, "_abort_b"))
     if abort:
         print("==== TYPE THIS BACK ====")
         print(f"{tag} ABORT {abort.splitlines()[0][:70]}")
@@ -185,6 +195,7 @@ def main():
     fails = []
     mgnv = {}   # setting -> [(seed, w2 150-157, w2 200-207)]
     sdf = {}    # setting -> [(seed, scores)]
+    fld = {}    # setting -> [(seed, {key: p50})]
     for num, (_node, jid, method, _train, infer) in enumerate(rows, 1):
         ipath = infer if os.path.isabs(infer) else os.path.join(REPO, infer)
         ci = cfg(ipath)
@@ -196,7 +207,8 @@ def main():
             have = os.path.isfile(gm_path) and os.path.isfile(ev_path)
         else:
             infer_dir = method_path(ci.get("inference_output_dir", "-"))
-            have = os.path.isfile(os.path.join(infer_dir, "spread_metrics.json"))
+            score = "field_scores.json" if jid.startswith("fields_") else "spread_metrics.json"
+            have = os.path.isfile(os.path.join(infer_dir, score))
         state = read_text(os.path.join(status_dir, f"{jid}.state"))
         if not state:
             state = "done" if have else "queued"
@@ -227,6 +239,15 @@ def main():
                 noscore += 1
             if gm or ev:
                 sdf.setdefault(m.group(1), []).append((int(m.group(2)), sdf_scores(gm, ev)))
+            continue
+        if jid.startswith("fields_"):
+            fs = load_json(os.path.join(infer_dir, "field_scores.json"))
+            summ = (fs or {}).get("summary") or {}
+            vals = {k: get(summ, k, "p50") for k in FIELD_KEYS}
+            if not fs or all(v is None for v in vals.values()):
+                noscore += 1
+                continue
+            fld.setdefault(m.group(1)[len("fields_"):], []).append((int(m.group(2)), vals))
             continue
         full = load_json(os.path.join(infer_dir, "spread_w2.json"))
         if not full:
@@ -282,10 +303,22 @@ def main():
             entry += f":{len(got)}"
         line3.append(entry)
 
+    line4 = ["f"]
+    for typed, setting in FIELDS:
+        got = [v for _seed, v in fld.get(setting, [])]
+        if not got:
+            line4.append(f"{typed} -")
+            continue
+        entry = f"{typed} " + "/".join(x100(mean(v[k] for v in got)) for k in FIELD_KEYS)
+        if len(got) < 3:
+            entry += f":{len(got)}"
+        line4.append(entry)
+
     print("==== TYPE THIS BACK ====")
     print(line1)
     print(" ".join(line2))
     print(" ".join(line3))
+    print(" ".join(line4))
     print("==== END ====")
     return 0
 

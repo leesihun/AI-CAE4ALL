@@ -84,7 +84,7 @@ Nothing is written inside `methods/`.
 | `simulgenvae` | `methods/SimulGenVAE/` | train, train_vae, train_lc, reconstruct |
 | `mlp` | `methods/MLP/` | train, inference |
 | `geometry_ingest` | `methods/GeometryIngest/` | ingest, inspect |
-| `sar`, `ldgn` | `methods/SAR/`, `methods/LDGN/` | optional, local-only; route only where the directory exists |
+| `sar`, `ldgn` | `methods/SAR/`, `methods/LDGN/` | optional upstream ports; route only where the directory exists |
 
 `meshgraphnets-v` with `use_multiscale` has three display names, set by
 `latent_type`: `global` (default) is HI-MGN-V, `local` is HI-MGNflow, and

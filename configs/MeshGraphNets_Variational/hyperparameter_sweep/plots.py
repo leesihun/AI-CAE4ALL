@@ -613,9 +613,11 @@ def main():
     sweep_dir = Path(args.round)
     if not sweep_dir.is_dir():
         sweep_dir = SWEEP_ROOT / args.round
-    # Only mesh-field jobs (r17 also lists SDFFlow jobs, scored by its own brief.py).
+    # Only mesh-field jobs (r17 also lists SDFFlow jobs, scored by its own brief.py, and
+    # fields_* jobs, one draw per scene scored by field_scores.py, not a spread).
     jobs = [j for j in read_jobs(sweep_dir)
-            if j["method"] in METHOD_DIRS and (not args.jobs or j["job"] in args.jobs)]
+            if j["method"] in METHOD_DIRS and not j["job"].startswith("fields_")
+            and (not args.jobs or j["job"] in args.jobs)]
     spread = None if args.no_hist else load_spread_module()
 
     table, w2_table, w2_jobs = [], [], []

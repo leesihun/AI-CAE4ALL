@@ -29,8 +29,8 @@ model-to-directory mapping.
 | `simulgenvae` | `methods/SimulGenVAE/` | `SimulGenVAE_main.py` | [CLAUDE.md](methods/SimulGenVAE/CLAUDE.md) |
 | `mlp` | `methods/MLP/` | `MLP_main.py` | [CLAUDE.md](methods/MLP/CLAUDE.md) |
 | `geometry_ingest` | `methods/GeometryIngest/` | `main.py` | [README.md](methods/GeometryIngest/README.md) |
-| `sar` *(optional, local-only)* | `methods/SAR/` | `SAR_main.py` | its README.md |
-| `ldgn` *(optional, local-only)* | `methods/LDGN/` | `LDGN_main.py` | its README.md |
+| `sar` *(optional)* | `methods/SAR/` | `SAR_main.py` | its README.md |
+| `ldgn` *(optional)* | `methods/LDGN/` | `LDGN_main.py` | its README.md |
 
 **When working inside a method, its own `CLAUDE.md`/`README.md` is
 authoritative** for its data contract, architecture and validation. This file
@@ -79,16 +79,14 @@ started before the rename.
 
 `sar` (Lino & Thuerey 2026, scale-autoregressive flow matching) and `ldgn`
 (Lino, Pfaff & Thuerey, ICLR 2025, latent diffusion graph net) are upstream
-ports kept as one-to-many baselines beside MGN-V. They are **git-ignored**
-(`methods/{SAR,LDGN}/`, `configs/{SAR,LDGN}/`) and live only on machines that
-already have them. Nothing tracked depends on them:
+ports kept as one-to-many baselines beside MGN-V (Table 1). They are tracked
+since 2026-12-04 (git-ignored before, so B300 could run them in r17). They stay
+optional all the same:
 
 - `ai_cae4all/registry.py::OPTIONAL_SPEC_BUILDERS` registers each only when its
   `methods/` directory exists; without it the model ID simply does not route.
 - The Studio hides palette blocks and templates for any route the launcher does
   not report (`markUnregisteredModels` in `studio/src/constants.js`).
-- Their specs (`ai_cae4all/specs/{sar,ldgn}.py`) stay tracked so the routes come
-  back as soon as the directories do.
 
 If you touch them: keep `ldgn_diffusion_steps` at 1000 (the linear schedule
 clips its betas; below ~50 steps sampling returns NaN). Each README lists every

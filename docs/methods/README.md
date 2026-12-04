@@ -27,8 +27,8 @@ MGN, HI-MGN and BSMS-GNN are one codebase with different configuration. They
 share the building blocks described in
 [00_shared_foundations.md](00_shared_foundations.md).
 
-The optional local-only routes `sar` and `ldgn` have no doc here. They are
-documented in their own READMEs, when present.
+The optional routes `sar` and `ldgn` (upstream ports) have no doc here. They are
+documented in their own READMEs.
 
 ## Running any method
 

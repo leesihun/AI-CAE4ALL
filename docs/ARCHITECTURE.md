@@ -35,8 +35,8 @@ method's real environment and runs the method's own entrypoint.
 | Tabular regression | `mlp` | `X[S,N]` → `Y[S,M]`, no mesh, no GPU |
 | Data prep (non-ML) | `geometry_ingest` | CAD (STEP/IGES/STL) → shared mesh HDF5 |
 
-`sar` and `ldgn` are optional, local-only baselines (git-ignored). They route
-only on machines where `methods/SAR/` or `methods/LDGN/` exists.
+`sar` and `ldgn` are optional baselines (tracked since 2026-12-04, git-ignored
+before). They route only where `methods/SAR/` or `methods/LDGN/` exists.
 
 `--list-models` prints the live route table and the install health of each
 route. HI-MGNflow had its own route (`chi-mgnflow`) until 2026-10-19. It is now
@@ -76,7 +76,7 @@ AI-CAE4ALL/
 ├── methods/                      # the native runtimes, each standalone
 │   ├── MeshGraphNets/  MeshGraphNets_Variational/  Neural_Operator/  Transolver/
 │   ├── SDFFlow/  SimulGenVAE/  MLP/  GeometryIngest/
-│   └── SAR/  LDGN/               # optional, git-ignored
+│   └── SAR/  LDGN/               # optional upstream-port baselines
 ├── configs/                      # mirrors methods/, plus campaigns/
 │   ├── <Method>/deterministic|probabilistic|geometry_generation/exN/...
 │   ├── MeshGraphNets_Variational/hyperparameter_sweep/   # r8–r13 B300 rounds
