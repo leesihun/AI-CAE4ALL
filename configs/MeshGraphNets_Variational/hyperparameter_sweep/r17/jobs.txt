@@ -2,7 +2,9 @@
 # Job k starts on slot k (run_135.sh's GPUS names its card); train config '-' = inference only on
 # the checkpoint the infer config names. sdfflow jobs also run config_evaluate_<job>.txt and
 # methods/SDFFlow/scripts/gen_metrics.py after sampling. A 6th column names the lane (b:
-# run_135_b.sh, LANE=b); a fields_* job scores whole fields (field_scores.py), then deletes them.
+# run_135_b.sh, LANE=b; c: run_135_c.sh, LANE=c); a fields_* job scores whole fields (field_scores.py),
+# then deletes them; a post_* job writes the posterior encoder's fields with
+# misc/posterior_vs_prior_groups.py --save-fields and scores them with field_scores.py --paired.
 135 noprior_s42 mgnv - configs/MeshGraphNets_Variational/hyperparameter_sweep/r17/config_infer_noprior_s42.txt
 135 noprior_s43 mgnv - configs/MeshGraphNets_Variational/hyperparameter_sweep/r17/config_infer_noprior_s43.txt
 135 noprior_s44 mgnv - configs/MeshGraphNets_Variational/hyperparameter_sweep/r17/config_infer_noprior_s44.txt
@@ -42,3 +44,6 @@
 135 fields_ldgn_s42 ldgn - configs/MeshGraphNets_Variational/hyperparameter_sweep/r17/config_infer_fields_ldgn_s42.txt b
 135 fields_ldgn_s43 ldgn - configs/MeshGraphNets_Variational/hyperparameter_sweep/r17/config_infer_fields_ldgn_s43.txt b
 135 fields_ldgn_s44 ldgn - configs/MeshGraphNets_Variational/hyperparameter_sweep/r17/config_infer_fields_ldgn_s44.txt b
+135 post_hybrid_e120_s42 mgnv - configs/MeshGraphNets_Variational/hyperparameter_sweep/r17/config_infer_post_hybrid_e120_s42.txt c
+135 post_hybrid_e120_s43 mgnv - configs/MeshGraphNets_Variational/hyperparameter_sweep/r17/config_infer_post_hybrid_e120_s43.txt c
+135 post_hybrid_e120_s44 mgnv - configs/MeshGraphNets_Variational/hyperparameter_sweep/r17/config_infer_post_hybrid_e120_s44.txt c

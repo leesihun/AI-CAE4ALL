@@ -42,8 +42,12 @@
 #                   per held-out scene = 1024 per geometry -> spread_metrics.json,
 #                   one histogram per geometry), then ../plots.py (loss curves and
 #                   W2 against the 256 FE results; never fails the job); a
-#                   himgn_det job then runs ensemble.py (a no-op until all three
-#                   seeds are in). An sdfflow job: train, sample 424 shapes, score
+#                   himgn_det or fields_himgn_det job then runs ensemble.py (a no-op
+#                   until all three seeds are in; fields_himgn_det keeps its rollout
+#                   files for it, and ensemble.py deletes them once pooled). A post_* job
+#                   (lane c) runs misc/posterior_vs_prior_groups.py --save-fields instead of
+#                   the inference (the posterior encoder's field of every FE result), then
+#                   field_scores.py --paired, and deletes the files. An sdfflow job: train, sample 424 shapes, score
 #                   them with methods/SDFFlow/scripts/gen_metrics.py, then
 #                   config_evaluate_<job> (VAE reconstruction of the test split).
 #   5. summary      ok / the failed stage per job, ensemble.py, ../plots.py over
@@ -200,7 +204,10 @@ producer_of() {   # infer cfg -> the job (any lane) whose training writes its ch
     done
 }
 is_fields() {   # jid -> 0 when it scores whole fields (field_scores.py) instead of the spread
-    case "$1" in fields_*) return 0 ;; esac; return 1
+    case "$1" in fields_*|post_*) return 0 ;; esac; return 1
+}
+is_post() {     # jid -> 0 for the posterior encoder's fields (lane c)
+    case "$1" in post_*) return 0 ;; esac; return 1
 }
 
 # need_train / need_infer: i -> 0 (yes) / 1 (no). A finished job is skipped.
@@ -469,15 +476,25 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
             echo "  [gpu $gpu] $jid  infer start  $(date '+%m-%d %H:%M')  ($ck)"
             local score="$out_dir/spread_metrics.json"
             is_fields "$jid" && { score="$out_dir/field_scores.json"; rm -f "$out_dir"/rollout_sample*.h5 "$score"; }
-            CUDA_VISIBLE_DEVICES="$gpu" "$PYTHON" AI_CAE4ALL_main.py --python "$py" --config "$icfg" > "$log" 2>&1
+            if is_post "$jid"; then   # one posterior-encoder field per FE result, plus its QoI split score
+                CUDA_VISIBLE_DEVICES="$gpu" "$py" -B methods/MeshGraphNets_Variational/misc/posterior_vs_prior_groups.py \
+                    --config "$icfg" --gpu 0 --out "$out_dir" --tag "$jid" --save-fields "$out_dir" > "$log" 2>&1
+            else
+                CUDA_VISIBLE_DEVICES="$gpu" "$PYTHON" AI_CAE4ALL_main.py --python "$py" --config "$icfg" > "$log" 2>&1
+            fi
             rc=$?
             if is_fields "$jid" && [ "$rc" = "0" ]; then
                 # Whole fields -> realism ratio and field W2 (field_scores.json), then the
                 # rollout files go (one per scene, GBs); field_scores.py prints, never exits 1.
+                # A post_* job's fields are one per FE result, made from it: --paired.
                 log="$LOG_ROOT/$jid.fields.out"
-                CUDA_VISIBLE_DEVICES="$gpu" "$py" -B "$SCRIPT_DIR/../field_scores.py" "$SCRIPT_DIR" "$jid" > "$log" 2>&1
+                CUDA_VISIBLE_DEVICES="$gpu" "$py" -B "$SCRIPT_DIR/../field_scores.py" "$SCRIPT_DIR" "$jid" \
+                    $(is_post "$jid" && echo --paired) > "$log" 2>&1
                 rc=$?
-                [ -f "$score" ] && [ "$score" -nt "$marker" ] && rm -f "$out_dir"/rollout_sample*.h5
+                case "$jid" in   # det's fields wait for ensemble.py's pooled score, which deletes them
+                    fields_himgn_det_*) ;;
+                    *) [ -f "$score" ] && [ "$score" -nt "$marker" ] && rm -f "$out_dir"/rollout_sample*.h5 ;;
+                esac
             fi
             date +%s > "$st.infer_end"
             if [ "$rc" != "0" ] || [ ! -f "$score" ] || [ ! "$score" -nt "$marker" ]; then
@@ -490,14 +507,15 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
                 echo "  [gpu $gpu] $jid  infer done   $(date '+%m-%d %H:%M')"
             fi
         fi
-        if [ "${JOB_METHOD[$i]}" != "sdfflow" ] && ! is_fields "$jid"; then
-            # Loss curves, W2 against the FE results, per-geometry histograms, in the run dir.
+        if [ "${JOB_METHOD[$i]}" != "sdfflow" ] && ! is_post "$jid"; then
+            # Loss curves, W2 against the FE results, per-geometry histograms, in the run dir
+            # (a fields_* job has a spread file only with make_histogram on: SAR / LDGN).
             CUDA_VISIBLE_DEVICES="$gpu" "$py" -B "$SCRIPT_DIR/../plots.py" "$SCRIPT_DIR" "$jid" \
                 > "$LOG_ROOT/$jid.plots.out" 2>&1 \
                 || echo "  [gpu $gpu] $jid  plots failed, the job still counts -- $LOG_ROOT/$jid.plots.out"
         fi
-        case "$jid" in   # the pooled W2 of the three det seeds, once the last one is in
-            himgn_det_*) "$py" -B "$SCRIPT_DIR/ensemble.py" > "$LOG_ROOT/_ensemble.out" 2>&1 \
+        case "$jid" in   # the pooled W2 / field scores of the three det seeds, once the last one is in
+            himgn_det_*|fields_himgn_det_*) "$py" -B "$SCRIPT_DIR/ensemble.py" > "$LOG_ROOT/_ensemble.out" 2>&1 \
                 || echo "  [gpu $gpu] $jid  ensemble.py failed -- $LOG_ROOT/_ensemble.out" ;;
         esac
         echo "done" > "$st.state"

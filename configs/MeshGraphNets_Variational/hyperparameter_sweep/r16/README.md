@@ -43,14 +43,19 @@ touch output/b300_r16/stop_135                                                  
 
 ```text
 R16 31h D9/18 F0 r9 q0
-e60 61/45/12 e120 59/40/9 e240 55/38/20 e360 57/39/7 g 70/50/15 l 80/60/30
+e60 61/45/12/8 e120 59/40/9/6|62/43~8/5 e240 55/38/20/9 e360 57/39/7/5 g 70/50/15/9|73/52 l 80/60/30/12|82/63
 ```
 
 - **Line 1:** the round, its hours, jobs done / all, failures, jobs training or inferring (`r`),
   jobs not started (`q`). A failure adds `F:<job#>:<stage>` at the end of line 1.
 - **Line 2:** one entry per setting, all ×100: W2 on held-out 150-157 (the seed mean), W2 on
-  200-207 (the seed mean), and the max − min of the per-seed 150-157 values. A setting with fewer
-  than three seeds done carries `:n`. `-` means none done yet.
+  200-207 (the seed mean), the max − min of the per-seed 150-157 values, the same for 200-207.
+  A setting with fewer than three seeds done carries `:n`. `-` means none done yet.
+- `e120`, `g`, `l` add `|a/b` (since 2026-12-04): the same W2 at the floor's sample size, k = 128
+  draws picked at random per split against the other n − k FE results (plots.py's noise block,
+  `model_groups`), 150-157 / 200-207, seed mean; `e120` also `~` and the max − min over seeds of
+  those two. `|-/-` until `$MGNV_PYTHON configs/MeshGraphNets_Variational/hyperparameter_sweep/plots.py r16 --no-loss`
+  has rescored the jobs (noise block version 4; seconds per job, no GPU).
 - `e120` is also Table 2's hybrid; `g` and `l` are global and local at 120.
 - r15's base (240 epochs at batch 16) was 59 (45/64/69), x 37.
 

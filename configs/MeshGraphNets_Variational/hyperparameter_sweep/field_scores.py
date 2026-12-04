@@ -32,8 +32,18 @@ fields of its scenes on the same mesh and node order:
              (Hungarian), k generated fields against k held-out FE results.
              `floor` pairs k other FE results with the same held-out ones.
 
+  --paired   The generated fields are one per FE result, made from it (scene id = the FE
+             result's): the posterior encoder's fields, misc/posterior_vs_prior_groups.py
+             --save-fields. Scoring every one of them against A would let a field find
+             its own source, so per split the realism takes only the fields made from B
+             (d_gen of B's fields to their nearest result in A, against d_FE), and the
+             field W2 pairs the fields made from A's first k with B's first k (the
+             floor's own pairing). A perfect encode/decode scores ratio 1 and W2 = floor.
+
 Writes infer/field_scores.json and infer/field_realism.png (one split per
-geometry, the one with the median ratio) beside the job's other outputs.
+geometry, the one with the median ratio) beside the job's other outputs, or
+in --out. --rollouts takes several directories: their fields are pooled per
+geometry (an ensemble of independently trained runs on the same inference set).
 
 Needs numpy, scipy, h5py, matplotlib: run it with a method interpreter, from anywhere.
 """
@@ -73,13 +83,15 @@ def load_fe(h5_path, scene_ids, output_var):
 
 
 def rollout_files(rollouts):
-    return sorted(Path(rollouts).glob("rollout_sample*.h5"))
+    """rollout_sample*.h5 of one directory, or of several (pooled)."""
+    dirs = [rollouts] if isinstance(rollouts, (str, Path)) else list(rollouts)
+    return [f for d in dirs for f in sorted(Path(d).glob("rollout_sample*.h5"))]
 
 
 def load_gen(files, groups, output_var):
-    """{geometry value: ([m, N * output_var] fields, reference coordinates)} from rollout files."""
+    """{geometry value: ([m, N * output_var] fields, reference coordinates, [m] scene ids)} from rollout files."""
     import h5py
-    fields, coords = {}, {}
+    fields, coords, sids = {}, {}, {}
     for path in files:
         with h5py.File(path, "r") as f:
             sid = next(iter(f["data"]))
@@ -90,7 +102,8 @@ def load_gen(files, groups, output_var):
             fields.setdefault(value, []).append(
                 np.asarray(nodal[_rows(output_var), -1, :], dtype=np.float32).T.reshape(-1))
             coords.setdefault(value, np.asarray(nodal[0:3, 0, :], dtype=np.float32))
-    return {v: (np.stack(x), coords[v]) for v, x in fields.items()}
+            sids.setdefault(value, []).append(str(sid))
+    return {v: (np.stack(x), coords[v], sids[v]) for v, x in fields.items()}
 
 
 # ------------------------------------------------------------------ scoring
@@ -118,16 +131,19 @@ def _stats(values):
     return {"p50": float(np.median(v)), "p5": float(np.percentile(v, 5)), "p95": float(np.percentile(v, 95))}
 
 
-def score_geometry(fe, gen, n_nodes, perms, seed):
+def score_geometry(fe, gen, n_nodes, perms, seed, paired=False):
     """Realism ratios and field W2 of one geometry, over the given FE permutations.
 
     fe [n, F], gen [m, F] (F = nodes * channels), perms: one permutation of range(n) per split.
+    paired: gen[i] was made from fe[i] (m == n); see --paired in the module docstring.
     Returns (per-split arrays, one split's distances for the figure).
     """
     from scipy.optimize import linear_sum_assignment
     mu = fe.mean(axis=0, dtype=np.float64).astype(np.float32)
     fe, gen = fe - mu, gen - mu
     n, m = fe.shape[0], gen.shape[0]
+    if paired and m != n:
+        raise ValueError(f"--paired needs one generated field per FE result ({m} vs {n})")
     scale = math.sqrt(float((fe.astype(np.float64) ** 2).sum()) / (n * n_nodes))
     if not scale > 0.0:
         return None
@@ -141,14 +157,14 @@ def score_geometry(fe, gen, n_nodes, perms, seed):
     for perm in perms:
         a, b = perm[:ka], perm[ka:]
         d_fe = np.sqrt(dff[np.ix_(b, a)].min(axis=1))
-        d_gen = np.sqrt(dgf[:, a].min(axis=1))
+        d_gen = np.sqrt((dgf[np.ix_(b, a)] if paired else dgf[:, a]).min(axis=1))
         out["ratio"].append(float(np.median(d_gen) / np.median(d_fe)))
         out["ratio_p90"].append(float(np.percentile(d_gen, 90) / np.percentile(d_fe, 90)))
         bk = b[:k]
         cost = dff[np.ix_(a[:k], bk)]
         r, c = linear_sum_assignment(cost)
         out["w2_floor"].append(math.sqrt(float(cost[r, c].mean())))
-        sub = rng.choice(m, k, replace=False)
+        sub = a[:k] if paired else rng.choice(m, k, replace=False)
         cost = dgf[np.ix_(sub, bk)]
         r, c = linear_sum_assignment(cost)
         out["w2_model"].append(math.sqrt(float(cost[r, c].mean())))
@@ -201,7 +217,11 @@ def figure(dists, rows, out_png, title):
 
 
 # --------------------------------------------------------------------- jobs
-def job_scores(job, spread, rollouts, splits):
+def job_scores(job, spread, rollouts, splits, out=None, paired=False):
+    """Scores the job's fields (or `rollouts`: one directory or a list, pooled), writes to `out` or its run.
+
+    paired: one field per FE result, made from it (see --paired).
+    """
     cfg = plots.cfg_values(job["infer"])
     attr = cfg.get("eval_group_attr") or cfg.get("system_attr") or cfg.get("split_group_attr")   # LDGN/SAR: system_attr
     eval_h5 = cfg.get("eval_dataset") or cfg.get("infer_dataset")
@@ -217,6 +237,9 @@ def job_scores(job, spread, rollouts, splits):
     if not files:
         raise ValueError(f"no rollout_sample*.h5 in {rollouts or out_dir}; "
                          "run the inference with `save_rollouts True`")
+    if out:
+        out_dir = Path(out)
+        out_dir.mkdir(parents=True, exist_ok=True)
     groups = spread._eval_dataset_groups(str(eval_h5), attr)
     if not groups:
         raise ValueError(f"no `{attr}` attribute in {eval_h5}")
@@ -233,12 +256,19 @@ def job_scores(job, spread, rollouts, splits):
             skipped[value] = f"{len(ids)} FE results, {len(gens[value][0]) if value in gens else 0} generated"
             continue
         fe, fe_coords = load_fe(eval_h5, ids, output_var)
-        gen, gen_coords = gens[value]
+        gen, gen_coords, gen_ids = gens[value]
+        if paired:   # row i of gen = the field made from FE result ids[i]
+            at = {s: i for i, s in enumerate(gen_ids)}
+            missing = [s for s in ids if s not in at]
+            if missing or len(gen_ids) != len(ids):
+                raise ValueError(f"{attr} {value}: --paired needs one field per FE result "
+                                 f"({len(gen_ids)} files, {len(missing)} FE results without one)")
+            gen = gen[[at[s] for s in ids]]
         if fe.shape[1] != gen.shape[1] or not np.allclose(fe_coords, gen_coords, atol=1e-4 * float(np.ptp(fe_coords) or 1.0)):
             raise ValueError(f"{attr} {value}: the generated fields are not on the FE mesh "
                              f"({gen.shape[1] // output_var} vs {fe.shape[1] // output_var} nodes, or another node order); "
                              "the nearest-result distance needs one mesh per geometry")
-        scored = score_geometry(fe, gen, fe.shape[1] // output_var, perms[value], plots.SPLIT_SEED)
+        scored = score_geometry(fe, gen, fe.shape[1] // output_var, perms[value], plots.SPLIT_SEED, paired)
         if scored is None:
             skipped[value] = "all FE results identical"
             continue
@@ -248,8 +278,9 @@ def job_scores(job, spread, rollouts, splits):
         rows[value] = {key: _stats(per[key]) for key in per} | info
     if not rows:
         raise ValueError("no geometry could be scored: " + "; ".join(f"{k}: {v}" for k, v in skipped.items()))
-    result = {"attr": attr, "output_var": output_var, "splits": splits, "seed": plots.SPLIT_SEED,
-              "rollouts": str(rollouts or out_dir), "n_files": len(files),
+    result = {"attr": attr, "output_var": output_var, "splits": splits, "seed": plots.SPLIT_SEED, "paired": paired,
+              "rollouts": [str(d) for d in rollouts] if isinstance(rollouts, (list, tuple))
+              else str(rollouts or out_dir), "n_files": len(files),
               "summary": summarize(per_geometry), "groups": rows, "skipped": skipped}
     (out_dir / "field_scores.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     png = out_dir / "field_realism.png"
@@ -261,8 +292,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("round", help="round folder beside this script (r8 ... r14) or its path")
     ap.add_argument("jobs", nargs="*", help="only these jobs")
-    ap.add_argument("--rollouts", help="directory of rollout_sample*.h5 (default: the job's inference_output_dir)")
+    ap.add_argument("--rollouts", nargs="+",
+                    help="directories of rollout_sample*.h5, pooled (default: the job's inference_output_dir)")
+    ap.add_argument("--out", help="write field_scores.json and the figure here (default: the job's inference_output_dir)")
     ap.add_argument("--splits", type=int, default=plots.SPLITS)
+    ap.add_argument("--paired", action="store_true",
+                    help="one field per FE result, made from it (the posterior encoder's fields)")
     args = ap.parse_args()
 
     sweep_dir = Path(args.round)
@@ -275,7 +310,7 @@ def main():
         if args.jobs and job["job"] not in args.jobs:
             continue
         try:
-            res, png = job_scores(job, spread, args.rollouts, args.splits)
+            res, png = job_scores(job, spread, args.rollouts, args.splits, args.out, args.paired)
         except Exception as exc:   # one broken run never stops the rest
             print(f"  {job['job']:<18} failed: {exc}")
             continue

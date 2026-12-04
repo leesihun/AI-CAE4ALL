@@ -8,7 +8,7 @@ Standard library only, any Python 3.8+, while the jobs run or after.
 
     ==== TYPE THIS BACK ====
     R16 31h D9/18 F0 r9 q0
-    e60 61/45/12 e120 59/40/9 e240 55/38/20 e360 57/39/7 g 70/50/15 l 80/60/30
+    e60 61/45/12/8 e120 59/40/9/6|62/43~8/5 e240 55/38/20/9 e360 57/39/7/5 g 70/50/15/9|73/52 l 80/60/30/12|82/63
     ==== END ====
 
 Line 1:
@@ -18,9 +18,14 @@ Line 1:
     p = done, but plots.py wrote no spread_w2.json.
 Line 2, per setting, x100:
     W2 on held-out 150-157 (mean over seeds) / the same on 200-207 / max - min of the
-    per-seed 150-157 values.
+    per-seed 150-157 values / the same for 200-207 (the 4th number since 2026-12-04).
     ':n' = only n seeds done; '-' = none.
     g, l = global, local at 120 epochs; e120 is also Table 2's hybrid.
+    e120, g, l add '|a/b' (since 2026-12-04): the same W2 at the floor's sample size (plots.py's
+    noise block, `model`: per split, k = 128 draws picked at random against the other n - k FE
+    results), 150-157 / 200-207, RMS over the subset of each geometry's median over splits, mean
+    over seeds; e120 also '~' and the max - min over seeds of those two. '-' until plots.py (noise
+    block version 4) has rescored the job: $MGNV_PYTHON <sweep dir>/plots.py r16 --no-loss.
 """
 import math
 import os
@@ -38,6 +43,7 @@ HO_NEW = range(200, 208)
 SETTINGS = [("e60", "hybrid_e60"), ("e120", "hybrid_e120"), ("e240", "hybrid_e240"),
             ("e360", "hybrid_e360"), ("g", "global_e120"), ("l", "local_e120")]
 JID_RE = re.compile(r"^(.+)_s(\d+)$")
+K_SETTINGS = {"hybrid_e120": True, "global_e120": False, "local_e120": False}   # '|a/b' (True: '~' too)
 
 
 def cfg(path):
@@ -101,6 +107,20 @@ def w2_over(full, shapes):
     return math.sqrt(sum(v * v for v in vals) / len(vals)) if vals else None
 
 
+def model_over(full, shapes):
+    """RMS over `shapes` of spread_w2.json's noise.model_groups medians (None: an older noise block)."""
+    vals = []
+    for key, row in (((full or {}).get("noise") or {}).get("model_groups") or {}).items():
+        try:
+            idx = int(float(key))
+        except (TypeError, ValueError):
+            continue
+        v = row.get("p50") if isinstance(row, dict) else None
+        if idx in shapes and isinstance(v, (int, float)) and v == v:
+            vals.append(v)
+    return math.sqrt(sum(v * v for v in vals) / len(vals)) if vals else None
+
+
 def x100(v):
     if v is None:
         return "-"
@@ -135,7 +155,7 @@ def main():
         if f.startswith(f"run_{NODE}") and f.endswith(".pid"))
     done = running = queued = stopped = noplot = 0
     fails = []
-    scores = {}   # setting -> [(seed, w2 150-157, w2 200-207)]
+    scores = {}   # setting -> [(seed, w2 150-157, w2 200-207, k = 128 150-157, k = 128 200-207)]
     for num, (_node, jid, _method, _train, infer) in enumerate(rows, 1):
         ci = cfg(infer if os.path.isabs(infer) else os.path.join(REPO, infer))
         infer_dir = method_path(ci["inference_output_dir"])
@@ -163,7 +183,8 @@ def main():
             noplot += 1
             continue
         scores.setdefault(m.group(1), []).append(
-            (int(m.group(2)), w2_over(full, HO_OLD), w2_over(full, HO_NEW)))
+            (int(m.group(2)), w2_over(full, HO_OLD), w2_over(full, HO_NEW),
+             model_over(full, HO_OLD), model_over(full, HO_NEW)))
 
     s, e = read_text(os.path.join(status_dir, "_start")), read_text(os.path.join(status_dir, "_end"))
     if alive:
@@ -192,7 +213,13 @@ def main():
         mean_old = sum(m_old) / len(m_old)
         mean_new = sum(m_new) / len(m_new) if m_new else None
         spread = max(m_old) - min(m_old) if len(m_old) > 1 else None
-        entry = f"{typed} {x100(mean_old)}/{x100(mean_new)}/{x100(spread)}"
+        spread_new = max(m_new) - min(m_new) if len(m_new) > 1 else None
+        entry = f"{typed} {x100(mean_old)}/{x100(mean_new)}/{x100(spread)}/{x100(spread_new)}"
+        if setting in K_SETTINGS:
+            cols = [[r[i] for r in got if r[i] is not None] for i in (3, 4)]
+            entry += "|" + "/".join(x100(sum(c) / len(c)) if c else "-" for c in cols)
+            if K_SETTINGS[setting] and len(got) > 1:
+                entry += "~" + "/".join(x100(max(c) - min(c)) if len(c) > 1 else "-" for c in cols)
         if len(got) < 3:
             entry += f":{len(got)}"
         parts.append(entry)

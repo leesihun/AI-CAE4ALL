@@ -35,8 +35,11 @@ Reads <round>/jobs.txt and, for each job (or the jobs named), writes:
       as if they were draws against the other n - k, about what a perfect
       sampler with k draws gets. `model` scores k of the job's draws against
       the same n - k, so it compares with `floor` directly. Each gives the
-      median and the 5-95% range over splits. A latent_inflation job gets one
-      such block per factor.
+      median and the 5-95% range over splits. `floor_groups` keeps the floor W2
+      of each geometry (median and 5-95% over splits), so a subset of
+      geometries gets its floor as the RMS of those medians; `model_groups`
+      does the same for `model` (the equal-sample-size score of the job). A
+      latent_inflation job gets one such block per factor.
 
   <round output>/noise_floor.png (a full pass only), one split of every
       held-out geometry, k FE results against the other n - k, and the floor
@@ -324,7 +327,7 @@ def w2_parts(gt, gen):
 SPLITS = 200        # random splits of each geometry's FE results (--splits)
 SPLIT_SEED = 0      # fixed, so every job is scored against the same splits
 MIN_K = 8           # fewer draws per geometry than this: the job gets no noise comparison
-NOISE_VERSION = 2   # a spread_w2.json with an older noise block is recomputed
+NOISE_VERSION = 4   # a spread_w2.json with an older noise block is recomputed (3: floor_groups, 4: model_groups)
 
 
 def geometry_row(g, p, pooled_sd):
@@ -404,6 +407,8 @@ def split_noise(a, keep, splits, perms):
            than MIN_K draws.
     Each is the root mean square over geometries, once per split; the spread
     over splits is the sampling noise of the score alone (not seed noise).
+    floor_groups: each geometry's floor W2 over the splits (median, 5-95%).
+    model_groups: the same for model (None with model).
     """
     import numpy as np
     pooled_sd = float(a["gt"].std()) or 1.0
@@ -418,6 +423,7 @@ def split_noise(a, keep, splits, perms):
         k = min(k, min(gens[v].size for v in order))
     rng = np.random.default_rng(SPLIT_SEED + 1)
     floor, model = [], []
+    per_geometry, per_model = {}, {}
     for i in range(splits):
         f_rows, m_rows = {}, {}
         for value in order:
@@ -427,9 +433,14 @@ def split_noise(a, keep, splits, perms):
             if row is None:
                 continue
             f_rows[value] = row
+            per_geometry.setdefault(value, []).append(row["w2"])
             if model_ok:
                 p = gens[value]
                 m_rows[value] = geometry_row(g[ib], p[rng.choice(p.size, k, replace=False)], pooled_sd)
+                if m_rows[value] is None:
+                    del m_rows[value]
+                else:
+                    per_model.setdefault(value, []).append(m_rows[value]["w2"])
         if f_rows:
             floor.append(summarize(f_rows))
         if m_rows:
@@ -446,10 +457,16 @@ def split_noise(a, keep, splits, perms):
         out["w2_runs"] = [r["w2"] for r in runs]
         return out
 
+    def groups(per):
+        return {str(v): {"p50": float(np.median(w)), "p5": float(np.percentile(w, 5)),
+                         "p95": float(np.percentile(w, 95))} for v, w in per.items()}
+
     n_ref = sorted({gts[v].size - k for v in order})
     return {"version": NOISE_VERSION, "splits": splits, "seed": SPLIT_SEED, "k": k,
             "n_ref": n_ref[0] if len(n_ref) == 1 else n_ref,
-            "floor": stats(floor), "model": stats(model) if model_ok else None}
+            "floor": stats(floor), "model": stats(model) if model_ok else None,
+            "floor_groups": groups(per_geometry),
+            "model_groups": groups(per_model) if model_ok else None}
 
 
 def job_w2(job, spread, force, splits=SPLITS):
@@ -614,9 +631,11 @@ def main():
     if not sweep_dir.is_dir():
         sweep_dir = SWEEP_ROOT / args.round
     # Only mesh-field jobs (r17 also lists SDFFlow jobs, scored by its own brief.py, and
-    # fields_* jobs, one draw per scene scored by field_scores.py, not a spread).
+    # post_* jobs, the posterior encoder's fields, scored by field_scores.py --paired). A
+    # fields_* job (one draw per scene) has a spread file only if it was launched with
+    # make_histogram on (r17 since 2026-12-04); its noise block is then k = 128 vs n - k.
     jobs = [j for j in read_jobs(sweep_dir)
-            if j["method"] in METHOD_DIRS and not j["job"].startswith("fields_")
+            if j["method"] in METHOD_DIRS and not j["job"].startswith("post_")
             and (not args.jobs or j["job"] in args.jobs)]
     spread = None if args.no_hist else load_spread_module()
 

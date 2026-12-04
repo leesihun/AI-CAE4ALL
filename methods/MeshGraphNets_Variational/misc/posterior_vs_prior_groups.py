@@ -78,6 +78,15 @@ learned what it was shown (train bad) from one that does not carry over to
 new geometries (train good, test bad). Fewer FE results per geometry (64 on
 ex3's training file) give a higher floor; compare gaps within one split.
 
+WHOLE FIELDS  (--save-fields DIR)
+
+The posterior-sample field of every FE result (encode it, decode one z ~ q(z | y, g)) is also
+written to DIR as rollout_sample<scene>_steps1.h5, the layout of rollout.py's save_rollouts,
+so the sweeps' field_scores.py scores the fields with --paired: per split, the realism of the
+fields encoded from the reference-free half B against the reference half A, and the field W2
+of the fields encoded from A's first k against B's first k (the floor's pairing). A perfect
+encode/decode scores ratio 1 and W2 = floor. One file per FE result (~1 MB each on ex3).
+
 Writes posterior_vs_prior_groups_<tag>.json, one histogram figure, and ends
 with a ==== TYPE THIS BACK ==== block.
 """
@@ -309,8 +318,11 @@ def _per_graph(arr, name, m):
     return arr.reshape(m, -1, arr.shape[-1]) if arr.ndim == 2 else arr
 
 
-def run_group(model, prior, ctx, truths, fields, ch, stat, batch, temperature, lam):
-    """Spreads of the three model ensembles for one geometry, plus its latents."""
+def run_group(model, prior, ctx, truths, fields, ch, stat, batch, temperature, lam, save=None):
+    """Spreads of the three model ensembles for one geometry, plus its latents.
+
+    save(idx, phys): called with the posterior-sample fields [m, N, out_dim] of fields[idx].
+    """
     out_dim = fields[0].shape[1]
     dm = np.asarray(ctx.delta_mean, np.float32)
     dsd = np.asarray(ctx.delta_std, np.float32)
@@ -327,8 +339,11 @@ def run_group(model, prior, ctx, truths, fields, ch, stat, batch, temperature, l
             graphs.append(gi)
         return Batch.from_data_list(graphs)
 
-    def spreads(pred, m):
-        phys = pred.float().cpu().numpy().reshape(m, N, out_dim) * dsd + dm
+    def physical(pred, m):
+        return pred.float().cpu().numpy().reshape(m, N, out_dim) * dsd + dm
+
+    def spreads(pred, m, phys=None):
+        phys = physical(pred, m) if phys is None else phys
         return [_spread_stat(phys[j][:, ch], stat) for j in range(m)]
 
     def keep(store, z, m):
@@ -355,7 +370,10 @@ def run_group(model, prior, ctx, truths, fields, ch, stat, batch, temperature, l
             elif isinstance(mu, Latent) and mu.g is not None and mu.l is not None:
                 for part in ('g', 'l'):   # a lone graph has nothing to swap with: no entry
                     sp.setdefault(f'{part}_shuffle', []).append(float('nan'))
-        sp['posterior_sample'] += spreads(pred_z, m)
+        phys_z = physical(pred_z, m)
+        if save is not None:
+            save(idx, phys_z)
+        sp['posterior_sample'] += spreads(pred_z, m, phys_z)
         sp['posterior_mean'] += spreads(pred_mu, m)
         sp['prior'] += spreads(pred_p, m)
         sp['std_normal'] += spreads(pred_n, m)
@@ -429,6 +447,8 @@ def main():
     ap.add_argument('--n-groups', type=int, default=None, help='N geometries, evenly spaced')
     ap.add_argument('--max-groups', type=int, default=None, help='smoke tests only')
     ap.add_argument('--max-per-group', type=int, default=None, help='smoke tests only')
+    ap.add_argument('--save-fields', default=None,
+                    help="write each FE result's posterior-sample field here (rollout_sample<scene>_steps1.h5)")
     a = ap.parse_args()
 
     cfg = load_config(_abs(a.config))
@@ -485,6 +505,20 @@ def main():
     cond_var = int(cfg.get('cond_var', 0) or 0)
     rows = 3 + np.asarray(ch)
 
+    save_dir = _abs(a.save_fields)
+    if save_dir:
+        os.makedirs(save_dir, exist_ok=True)
+
+    def saver(ids, coords):
+        """save(idx, phys) of run_group: one rollout-layout file per FE result, [3 + out, 1, N]."""
+        def save(idx, phys):
+            for j, i in enumerate(idx):
+                sid = ids[i]
+                nodal = np.concatenate([coords, phys[j].T.astype(np.float32)])[:, None, :]
+                with h5py.File(os.path.join(save_dir, f'rollout_sample{sid}_steps1.h5'), 'w') as g:
+                    g.create_dataset(f'data/{sid}/nodal_data', data=nodal)
+        return save
+
     spreads, latents, nodes = {}, {}, {}
     with h5py.File(h5_path, 'r') as f:
         for v in order:
@@ -513,7 +547,8 @@ def main():
                                  part_ids, dev, cond_feat=cond)
             print(f'  {attr}={v}: {len(ids)} FE results, {ctx.num_nodes} nodes', flush=True)
             spreads[v], latents[v] = run_group(model, prior, ctx, truths, fields, ch, stat,
-                                               a.batch, temperature, lam)
+                                               a.batch, temperature, lam,
+                                               saver(ids, nd0[0:3].astype(np.float32)) if save_dir else None)
             nodes[v] = int(ctx.num_nodes)
 
     scores, med, w2parts, k = split_scores(spreads, order, a.splits)
@@ -568,7 +603,7 @@ def main():
                    'scores': scores, 'per_group_w2_median': med, 'per_group_parts_median': w2parts,
                    'paired_within_geometry': pair,
                    'latent': latents, 'latent_geomean_over_groups': lat_rms, 'verdict': lines,
-                   'figure': fig, 'nodes': nodes,
+                   'figure': fig, 'nodes': nodes, 'saved_fields': save_dir,
                    'spreads': {v: {e: s.tolist() for e, s in spreads[v].items()} for v in order}},
                   fh, indent=2)
 
