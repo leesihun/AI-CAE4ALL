@@ -86,7 +86,10 @@ def main(argv=None):
                                  mc_resolution=args.mc_resolution,
                                  shell_scale=space.get('shell_scale', 1.25),
                                  latent_range=space.get('latent_range'),
-                                 noise_param=space.get('noise_param', 'subspace_v1'))
+                                 noise_param=space.get('noise_param', 'subspace_v1'),
+                                 pool_seed=space.get('pool_seed', 0),
+                                 decode_stride=space.get('decode_stride', 0),
+                                 decode_band=space.get('decode_band', 1.5))
     if generator.n_design != len(best_x):
         raise SystemExit(f'reconstructed design space has {generator.n_design} variables '
                          f'but summary.json stores a {len(best_x)}-vector')

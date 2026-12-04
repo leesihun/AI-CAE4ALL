@@ -62,6 +62,11 @@ class _Generator:
     def bounds(self):
         return np.zeros(2), np.ones(2)
 
+    def population(self, size, seed=0, spread=1.0):
+        rng = np.random.default_rng(seed)
+        lo, hi = self.bounds()
+        return [rng.uniform(lo, hi) * spread for _ in range(size)]
+
     def generate(self, x):
         call, self.calls = self.calls, self.calls + 1
         if call in self.crash_at:

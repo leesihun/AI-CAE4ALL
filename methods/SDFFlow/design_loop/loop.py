@@ -97,11 +97,9 @@ def baseline_population(evaluator, size=12, seed=0, spread=1.0, on_record=None):
     attached (record['fields']) before they are dropped; without it no fields
     are kept, as before.
     """
-    rng = np.random.default_rng(seed)
-    lo, hi = evaluator.generator.bounds()
+    designs = evaluator.generator.population(size, seed=seed, spread=spread)
     records = []
-    for i in range(size):
-        x = rng.uniform(lo, hi) * spread
+    for i, x in enumerate(designs):
         record = evaluator.analyze(x, return_fields=on_record is not None)
         record['index'] = i
         if on_record is not None:

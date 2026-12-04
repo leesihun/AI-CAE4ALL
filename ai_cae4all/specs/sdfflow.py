@@ -61,7 +61,7 @@ SDFFLOW_KEYS = frozenset(
         "opt_subspace_dim", "opt_subspace_seed", "opt_condition_dims",
         "opt_latent_range", "opt_shell_scale",
         "opt_budget", "opt_popsize", "opt_sigma0", "opt_seed", "opt_baseline_size",
-        "opt_screen_batch",
+        "opt_screen_batch", "opt_noise_mode", "opt_decode_stride", "opt_decode_band",
         "opt_load_cases", "opt_length_scale", "opt_stress_percentile",
         "opt_mesh_size_max", "opt_target_faces",
         "opt_material_e", "opt_material_nu", "opt_material_rho", "opt_yield_stress",
@@ -946,8 +946,27 @@ def validate_sdfflow(ctx: SpecValidationContext) -> None:
             "SDF-OPT-POSITIVE-001",
         )
         # opt_budget 0 is a screen, not an empty search (optimize.py).
-        validate_nonnegative_int_fields(ctx, ("opt_budget", "opt_screen_batch"),
-                                        "SDF-OPT-NONNEG-001")
+        validate_nonnegative_int_fields(
+            ctx, ("opt_budget", "opt_screen_batch", "opt_decode_stride"), "SDF-OPT-NONNEG-001")
+        validate_positive_fields(ctx, ("opt_decode_band",), "SDF-OPT-POSITIVE-001")
+        noise_mode = str(values.get("opt_noise_mode", "chart")).strip().lower()
+        if noise_mode not in {"chart", "full"}:
+            ctx.add(
+                "SDF-OPT-NOISE-001",
+                Severity.ERROR,
+                "opt_noise_mode must be 'chart' (CMA-ES chart around one base noise) or "
+                "'full' (independent noise draws per design, screening only).",
+                field_name="opt_noise_mode",
+            )
+        elif noise_mode == "full" and integer(values.get("opt_budget", 120)) != 0:
+            ctx.add(
+                "SDF-OPT-NOISE-002",
+                Severity.ERROR,
+                "opt_noise_mode full screens a pool of independent noise draws (design i = "
+                "draw i of pool opt_seed); there is no coordinate for CMA-ES to search. "
+                "Set opt_budget 0.",
+                field_name="opt_noise_mode",
+            )
         if "opt_budget" in values and integer(values.get("opt_budget")) == 0:
             ctx.add(
                 "SDF-OPT-SCREEN-001",
@@ -1188,6 +1207,7 @@ def build_sdfflow_spec() -> MethodSpec:
                 "ode_steps": 50, "mc_resolution": 128, "opt_subspace_dim": 12,
                 "opt_condition_dims": "volume,area", "opt_budget": 120, "opt_popsize": 8,
                 "opt_sigma0": 1.0, "opt_baseline_size": 12, "opt_screen_batch": 64,
+                "opt_noise_mode": "chart", "opt_decode_stride": 0, "opt_decode_band": 1.5,
                 "opt_load_cases": "vertical,diagonal",
                 "opt_length_scale": 0.19 / 1.8, "opt_stress_percentile": 99.5,
                 "opt_mesh_size_max": 0.05, "opt_target_faces": 12000,

@@ -376,6 +376,21 @@ Per-dataset plan for the three raw sources staged at
   nut subset, so `scripts/add_mcb_class_conditions.py` writes five `class_*`
   one-hots (plus, with `--hole_count`, the surface genus as `hole_count`), and
   `ex3` conditions on them together with the five geometric descriptors.
+- **DrivAerNet++** (case 2 of the generative design study; three families
+  F_D_WM_WW / E_S_WWC_WM / E_S_WW_WM, the official split restricted to them).
+  The shapes are the MC512 GT-SDF shells of the HI-MGN surface build
+  (`D:/CAE_datasets_raw/drivaernetpp_build/out/shells/<car id>.ply`), so the
+  join key is the file stem. `scripts/add_drivaernetpp_conditions.py`
+  (registry `general_modules/drivaernetpp_conditions.py`) writes `cd`,
+  `frontal_area_m2`, `cd_a_m2` (all identity; C_D 0.21-0.34 is not skewed) and
+  three `family_*` one-hots (stratification / per-family evaluation, not meant
+  as FM inputs alone) from `DrivAerNetPlusPlus_Cd_8k_Updated.csv` and
+  `DrivAerNetPlusPlus_CarDesign_Areas.csv`; `DrivAerNet_ParametricData.csv` has
+  no fastback rows and is not used. Build with `build_dataset.py
+  --fixed_frame cx,cy,cz,s` (one frame for every car, from the union of the
+  build's bounds) so size and C_D stay coupled; per-shape normalization would
+  rescale every car to the same extent and erase the frontal-area signal.
+  Split with two `--include_list` runs (train+val ids, test ids).
 - **Thingi10K** metadata (`category`/`subcategory`/`tags`/`author`/`license`)
   is uploader-supplied, sparse, and inconsistent -- most shapes lack a clean
   category. Do not force a `cond_extra` out of it. Treat Thingi10K as an
@@ -806,6 +821,30 @@ that is the lightest design meeting the limits). What changes against a search:
   counted as a failure, not written. The Studio opens it from the CAD
   Generator's results and from the Optimization block's Pareto plot.
 
+**Independent screening pools -- `opt_noise_mode full` (default `chart`).**
+The charts share one base draw `eps_0` and a K-dim span, so two screening pools
+built from them overlap. Under `full` (`NoiseChart` kind `full_v1`) the one
+latent design coordinate is an **index**: design i of the pool is
+`np.random.default_rng([opt_seed, i]).standard_normal(D)`, a fresh N(0, I_D)
+draw, and `generator.population(size)` returns indices 0..size-1 (condition
+coordinates, if any, still uniform from `opt_seed`). An index is not searchable,
+so `full` requires `opt_budget 0` (`SDF-OPT-NOISE-002`, ERROR; the native side
+raises too). `summary['design_space']` records `pool_seed`, and
+`render_run.py` replays with it.
+
+**Banded decoding -- `opt_decode_stride` (default 0 = dense), `opt_decode_band`
+(1.5).** `mesh_extraction.decode_sdf_grid_banded` decodes every stride-th grid
+line (plus the last), marks a coarse block active when its corners change sign
+or come within `band x` its diagonal of zero, dilates by one block, decodes the
+active blocks' dense points exactly and trilinearly interpolates the rest (sign
+preserved). For a 1-Lipschitz SDF the Marching Cubes surface is identical to the
+dense one; `tests/test_banded_decoding.py` pins that on spheres, thin walls and a
+1.3x-steep field. At 256 / stride 5 (255 = 5 x 51) the bracket-like test field
+evaluates ~22% of the grid; the real-decoder wall time is not yet measured.
+`sdf_min`/`sdf_max` in the generation info become approximate, and
+`decode_fraction` is recorded. It applies to every `generate` call of the run,
+verify included.
+
 `opt_stress_margin 0` switches the stress constraint off
 (`SDF-OPT-MARGIN-002`, NOTICE; < 0 is `SDF-OPT-MARGIN-001`): `calibrate`
 returns `stress_allow` None, `MassObjective` then scores mass and deflection
@@ -1225,6 +1264,7 @@ did not see them; they had to be validated with per-file `--check`.
 | `scripts/build_dataset.py` | Real meshes or synthetic primitives to HDF5 |
 | `scripts/add_fea_conditions.py` | Appends DeepJEB's FEA labels to an HDF5 as the `cond_extra` sidecar (join on `source` basename == `item_name`) |
 | `scripts/add_drivaerml_conditions.py` | Appends DrivAerML geometry + aerodynamic labels as the `cond_extra` sidecar (join on run id; registry in `general_modules/drivaerml_conditions.py`) |
+| `scripts/add_drivaernetpp_conditions.py` | Appends DrivAerNet++ C_D, frontal area, C_D*A and family one-hots as the `cond_extra` sidecar (join on shell file stem = car id; registry in `general_modules/drivaernetpp_conditions.py`) |
 | `scripts/add_mcb_class_conditions.py` | Appends one-hot MCB nut-family classes (and, with `--hole_count`, the surface genus) as the `cond_extra` sidecar |
 | `scripts/merge_sdfflow_checkpoint.py` | One-shot merge of a legacy two-file VAE + FM checkpoint pair into the single combined FM checkpoint |
 | `general_modules/condition_names.py` | Registry of geometric and FEA condition names, stored-space transforms (`to_stored` / `from_stored`), units, load cases |

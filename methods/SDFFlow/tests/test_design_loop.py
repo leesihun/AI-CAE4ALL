@@ -463,6 +463,31 @@ def test_unknown_noise_param_is_rejected():
         _chart('gnomonic', dim=64)
 
 
+def test_full_noise_pool_is_independent_draws_by_index():
+    """full_v1: design i of pool s is default_rng([s, i]) -- fresh N(0, I_D), no shared eps_0."""
+    import torch
+    from design_loop.generator import full_noise
+    d = 4096
+    chart = _chart('full_v1', dim=d, pool_seed=3)
+    assert chart.subspace_dim == 1
+    expected = np.random.default_rng([3, 7]).standard_normal(d).astype(np.float32)
+    np.testing.assert_array_equal(chart([7.0]).squeeze(0).numpy(), expected)
+    np.testing.assert_array_equal(full_noise(d, 3, 7), expected)
+    a, b = chart([0]).squeeze(0), chart([1]).squeeze(0)
+    # Two independent draws: cosine ~ N(0, 1/D), |z|^2 / D ~ 1.
+    assert abs(float(torch.nn.functional.cosine_similarity(a, b, dim=0))) < 6 / np.sqrt(d)
+    assert abs(float(torch.linalg.norm(a)) / np.sqrt(d) - 1.0) < 0.1
+    other = _chart('full_v1', dim=d, pool_seed=4)
+    assert not torch.equal(other([7]).squeeze(0), chart([7]).squeeze(0))
+
+
+def test_full_noise_rejects_a_non_index_design():
+    chart = _chart('full_v1', dim=64)
+    for bad in ([0.5], [-1], [2.0 ** 31]):
+        with pytest.raises(ValueError, match='index'):
+            chart(bad)
+
+
 # ---- Selection and bookkeeping --------------------------------------------- #
 
 def _record(score, feasible, ok=True):

@@ -14,7 +14,7 @@ import numpy as np
 from design_loop import fea
 from design_loop.design_fields import DESIGNS_FILE, DesignFieldsWriter, screening_attrs
 from design_loop.deepjeb_bridge import LABEL_MESH_SIZE_MAX, LABEL_SURFACE_FACES, apply_frame
-from design_loop.generator import NOISE_PARAM_DEFAULT, SDFFlowGenerator
+from design_loop.generator import NOISE_FULL, NOISE_PARAM_DEFAULT, SDFFlowGenerator
 from design_loop.loop import (
     Evaluator, baseline_population, calibrate, run, save_history, select_best,
 )
@@ -126,6 +126,21 @@ def run_optimize(config, config_filename='config.txt'):
 
     # ---- Generator: the shape parameterization -------------------------- #
     subspace_dim = _int(config, 'opt_subspace_dim', 12)
+    # opt_noise_mode full: design i of the pool is a fresh N(0, I_D) draw seeded
+    # by (opt_seed, i) -- independent designs, no shared base noise or span.
+    # It is an index, not a coordinate, so it screens only (opt_budget 0).
+    noise_mode = str(config.get('opt_noise_mode', 'chart')).strip().lower()
+    if noise_mode not in ('chart', 'full'):
+        raise ValueError(f"opt_noise_mode must be 'chart' or 'full', got {noise_mode!r}")
+    if noise_mode == 'full' and _int(config, 'opt_budget', 120) != 0:
+        raise ValueError('opt_noise_mode full is a screen: each design is an index into '
+                         'independent noise draws, which CMA-ES cannot search; set opt_budget 0')
+    decode_stride = _int(config, 'opt_decode_stride', 0)
+    decode_band = _flt(config, 'opt_decode_band', 1.5)
+    if decode_stride is None or decode_stride < 0:
+        raise ValueError(f'opt_decode_stride must be >= 0 (0/1 = dense grid), got {decode_stride}')
+    if decode_band is None or decode_band <= 0:
+        raise ValueError(f'opt_decode_band must be > 0, got {decode_band}')
     generator = SDFFlowGenerator(
         config.get('vae_modelpath'),
         config.get('fm_modelpath', '../../output/geometry_generation/sdfflow_fm.pth'),
@@ -138,12 +153,25 @@ def run_optimize(config, config_filename='config.txt'):
         cond_dims=tuple(_as_list(config.get('opt_condition_dims', 'volume,area')) or ()),
         shell_scale=_flt(config, 'opt_shell_scale', 1.25),
         latent_range=_flt(config, 'opt_latent_range', None),
-        noise_param=NOISE_PARAM_DEFAULT,
+        noise_param=NOISE_FULL if noise_mode == 'full' else NOISE_PARAM_DEFAULT,
+        pool_seed=_int(config, 'opt_seed', 0),
+        decode_stride=decode_stride,
+        decode_band=decode_band,
     )
-    print(f'Design space: {subspace_dim} latent directions + '
-          f'{len(generator.cond_dims)} conditions {generator.cond_dims} '
-          f'= {generator.n_design} variables over a {generator.latent_flat_dim}-d '
-          f'flow-matching noise space ({generator.noise_param})', flush=True)
+    if noise_mode == 'full':
+        print(f'Design space: pool {generator.pool_seed} of independent '
+              f'{generator.latent_flat_dim}-d noise draws (design i = draw i) + '
+              f'{len(generator.cond_dims)} conditions {generator.cond_dims} '
+              f'({generator.noise_param})', flush=True)
+    else:
+        print(f'Design space: {subspace_dim} latent directions + '
+              f'{len(generator.cond_dims)} conditions {generator.cond_dims} '
+              f'= {generator.n_design} variables over a {generator.latent_flat_dim}-d '
+              f'flow-matching noise space ({generator.noise_param})', flush=True)
+    if generator.decode_stride > 1:
+        print(f'Banded SDF decoding: coarse stride {generator.decode_stride}, band '
+              f'{generator.decode_band:g} x block diagonal (exact values near the surface)',
+              flush=True)
 
     # ---- Structural problem --------------------------------------------- #
     material = fea.Material(
@@ -517,7 +545,10 @@ def run_optimize(config, config_filename='config.txt'):
         'shell_scale': generator.shell_scale,
         'subspace_seed': _int(config, 'opt_subspace_seed', 0),
         'base_seed': _int(config, 'seed', 0),
+        'pool_seed': generator.pool_seed,
         'ode_steps': generator.ode_steps,
+        'decode_stride': generator.decode_stride,
+        'decode_band': generator.decode_band,
     }
     summary['verification_settings'] = _verification_settings(
         analysis_backend, verify_res, verify_faces, verify_size,

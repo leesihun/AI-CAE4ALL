@@ -505,9 +505,7 @@ def surrogate_baseline_population(generator, surrogate, size=12, seed=0, verbose
     `batch_size` None or 0 keeps the whole population in one call. The designs
     are drawn up front, so the population does not depend on the chunking.
     """
-    rng = np.random.default_rng(seed)
-    lo, hi = generator.bounds()
-    designs = [rng.uniform(lo, hi) for _ in range(size)]
+    designs = generator.population(size, seed=seed)
     chunk = int(batch_size) if batch_size and int(batch_size) > 0 else max(size, 1)
     width = max(2, len(str(max(size - 1, 0))))
 

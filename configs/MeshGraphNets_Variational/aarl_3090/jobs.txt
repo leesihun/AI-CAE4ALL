@@ -7,6 +7,10 @@
 # hold: himgn_det_s42 configs/MeshGraphNets_Variational/aarl_3090/config_train_himgn_det_s42.txt configs/MeshGraphNets_Variational/aarl_3090/config_infer_himgn_det_s42.txt
 sar_s42 configs/SAR/aarl_3090/config_train_sar_s42.txt configs/SAR/aarl_3090/config_infer_sar_s42.txt
 ldgn_s42 configs/LDGN/aarl_3090/config_train_ldgn_s42.txt configs/LDGN/aarl_3090/config_infer_ldgn_s42.txt
+sar_s43 configs/SAR/aarl_3090/config_train_sar_s43.txt configs/SAR/aarl_3090/config_infer_sar_s43.txt
+ldgn_s43 configs/LDGN/aarl_3090/config_train_ldgn_s43.txt configs/LDGN/aarl_3090/config_infer_ldgn_s43.txt
+sar_s44 configs/SAR/aarl_3090/config_train_sar_s44.txt configs/SAR/aarl_3090/config_infer_sar_s44.txt
+ldgn_s44 configs/LDGN/aarl_3090/config_train_ldgn_s44.txt configs/LDGN/aarl_3090/config_infer_ldgn_s44.txt
 # hold: global_base_s42 configs/MeshGraphNets_Variational/aarl_3090/config_train_global_base_s42.txt configs/MeshGraphNets_Variational/aarl_3090/config_infer_global_base_s42.txt
 # hold: local_base_s42 configs/MeshGraphNets_Variational/aarl_3090/config_train_local_base_s42.txt configs/MeshGraphNets_Variational/aarl_3090/config_infer_local_base_s42.txt
 # hold: himgn_det_s43 configs/MeshGraphNets_Variational/aarl_3090/config_train_himgn_det_s43.txt configs/MeshGraphNets_Variational/aarl_3090/config_infer_himgn_det_s43.txt

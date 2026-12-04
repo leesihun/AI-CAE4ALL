@@ -22,8 +22,8 @@ HDF5 layout (one group per shape):
                 sharp_edge_angle, near_sigmas (float array), seed, sdf_backend
                 ('igl' | 'open3d' | 'trimesh' | 'analytic' for --synthetic),
                 plus repair, min_area_retention, repair_fallback,
-                winding_resolution, canonicalize, include_list, split_groups
-                for --mesh_dir builds
+                winding_resolution, canonicalize, include_list, split_groups,
+                fixed_frame (empty = per-shape normalization) for --mesh_dir builds
 
 Repair (--repair) runs trimesh's cheap tier, then MeshFix. MeshFix closes a
 mesh by keeping only what it can stitch and capping what it cannot, so its
@@ -144,6 +144,33 @@ def parse_near_sigmas(text):
     return values
 
 
+FIXED_FRAME_LIMIT = 0.95
+
+
+def parse_fixed_frame(text):
+    """'cx,cy,cz,scale' -> (cx, cy, cz, scale) with a positive finite scale."""
+    try:
+        values = tuple(float(p) for p in str(text).split(','))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f'--fixed_frame must be CX,CY,CZ,SCALE: {text!r}') from exc
+    if len(values) != 4 or not all(np.isfinite(values)) or values[3] <= 0:
+        raise argparse.ArgumentTypeError(f'--fixed_frame must be CX,CY,CZ,SCALE with SCALE > 0: {text!r}')
+    return values
+
+
+def apply_fixed_frame(mesh, frame):
+    """(mesh, center, scale) like normalize_mesh, but in one dataset-wide frame."""
+    center = np.asarray(frame[:3], dtype=np.float64)
+    scale = float(frame[3])
+    mesh = mesh.copy()
+    mesh.apply_translation(-center)
+    mesh.apply_scale(scale)
+    reach = float(np.abs(mesh.bounds).max())
+    if reach > FIXED_FRAME_LIMIT:
+        raise ValueError(f'leaves the fixed frame: |coord| reaches {reach:.3f} > {FIXED_FRAME_LIMIT}')
+    return mesh, center, scale
+
+
 def main():
     parser = argparse.ArgumentParser(description='SDFFlow dataset builder')
     parser.add_argument('--output', type=str, required=True, help='Output HDF5 path')
@@ -186,6 +213,11 @@ def main():
                         help='inertia: rotate each shape so its symmetry axis is z and its '
                              'outermost corner is +x before normalization (MCB nuts); none '
                              'keeps the file orientation')
+    parser.add_argument('--fixed_frame', type=parse_fixed_frame, default=None,
+                        help='CX,CY,CZ,SCALE: one frame for every shape, normalized = (x - C) * SCALE, '
+                             'instead of each shape centred and scaled to its own box. For families whose '
+                             'absolute size and placement are design quantities (cars: length, height, '
+                             'ground plane); a shape that leaves [-0.95, 0.95]^3 is skipped')
     parser.add_argument('--include_list', type=str, default=None,
                         help='Text file of mesh stems (file names without extension), one per '
                              'line; only these meshes are built')
@@ -273,6 +305,8 @@ def main():
             h5.attrs['repair_fallback'] = str(args.repair_fallback)
             h5.attrs['winding_resolution'] = int(args.winding_resolution)
             h5.attrs['canonicalize'] = str(args.canonicalize)
+            # [] = per-shape normalize_mesh; else (cx, cy, cz, scale) shared by every shape.
+            h5.attrs['fixed_frame'] = np.asarray(args.fixed_frame if args.fixed_frame else [], dtype=np.float64)
             h5.attrs['include_list'] = os.path.abspath(args.include_list) if args.include_list else ''
             h5.attrs['split_groups'] = os.path.abspath(args.split_groups) if args.split_groups else ''
 
@@ -349,6 +383,7 @@ def main():
               'repair_fallback': args.repair_fallback,
               'winding_resolution': args.winding_resolution,
               'canonicalize': args.canonicalize,
+              'fixed_frame': args.fixed_frame,
               'group': groups.get(_stem(path))})
             for i, path in enumerate(paths)
         ]
@@ -496,7 +531,10 @@ def _process_mesh(task):
             mesh.apply_transform(transform)
 
         processed_faces = len(mesh.faces)
-        mesh, center, scale = normalize_mesh(mesh)
+        if opts.get('fixed_frame') is not None:
+            mesh, center, scale = apply_fixed_frame(mesh, opts['fixed_frame'])
+        else:
+            mesh, center, scale = normalize_mesh(mesh)
         sample = sample_mesh_sdf(
             mesh, num_surface, num_near, num_uniform,
             near_sigmas=near_sigmas,

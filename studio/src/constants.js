@@ -450,6 +450,8 @@ export const CHOICES = {
   // forward pass -- see the Optimization block's own notes on when that
   // checkpoint's numbers can be trusted before switching a live run to it.
   opt_analysis: ["fea", "surrogate"],
+  // SDF-OPT-NOISE-001; full requires opt_budget 0 (SDF-OPT-NOISE-002).
+  opt_noise_mode: ["chart", "full"],
   decoder_type: ["mlp", "attention"],
   // SDFFlow v3 / evaluate-mode enums. Each is enforced by a spec validator
   // (SDF-EVAL-001, SDF-QUERY-001, and the interpolation_space check), so
@@ -551,6 +553,7 @@ export const SDFFLOW_OPTIMIZE_KEYS = [
   "opt_stress_weight", "opt_disp_weight", "opt_fea_verify",
   "opt_subspace_dim", "opt_subspace_seed", "opt_condition_dims", "opt_latent_range",
   "opt_shell_scale", "opt_sigma0", "opt_seed",
+  "opt_noise_mode", "opt_decode_stride", "opt_decode_band",
   "opt_verify_resolution", "opt_verify_target_faces", "opt_verify_mesh_size_max"
 ];
 // ... and the structural ones sample (and evaluate, through it) also read for
@@ -1547,6 +1550,9 @@ export const HELP = {
   opt_stress_percentile: "Nodal von Mises percentile treated as peak stress; a percentile is more robust than a single-node maximum.",
   opt_baseline_size: "Number of random generated designs analysed before the search. They calibrate the stress and displacement allowables; with opt_budget 0 they are the whole screen, and the lightest one meeting the limits is delivered.",
   opt_screen_batch: "opt_analysis surrogate only: designs predicted per HI-MGN call while the opt_baseline_size population is analysed. Each call pays one model load, so larger chunks are faster; progress is printed after every chunk. 0 = the whole population in one call.",
+  opt_noise_mode: "chart (default): CMA-ES searches a chart around one base noise draw. full: each screened design is its own independent noise draw (design i = draw i of pool opt_seed), so pools never overlap; screening only, needs opt_budget 0.",
+  opt_decode_stride: "Banded SDF decoding: evaluate the decoder on every n-th grid line, then exactly only in blocks near the surface; far-field values are interpolated. 0 = dense grid (default). 5 at mc_resolution 256 evaluates about a fifth of the grid.",
+  opt_decode_band: "Banded decoding margin: a block is decoded exactly when its corners change sign or come within this many block diagonals of the surface. Larger is safer and slower.",
   opt_stress_margin: "Multiplier applied to the baseline peak-stress allowance; values below one are stricter. 0 turns the stress constraint off: only mass and the deflection limit score a design, and peak stress is still reported.",
   opt_disp_margin: "Multiplier applied to the baseline displacement allowance; values below one are stricter. Ignored when opt_vertical_disp_max is set.",
   opt_vertical_disp_max: "Deflection requirement in millimetres: the largest |u_z| allowed under the vertical load case. Mass is minimized subject to it (and the stress allowable); it replaces the population-calibrated displacement allowance. 0 turns it off. Needs vertical in opt_load_cases.",
