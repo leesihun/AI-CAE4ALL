@@ -8,8 +8,9 @@
 #   2. rescores r16 and r17 on the CPU (minutes): ../plots.py --no-loss over both rounds (noise
 #      block version 4: the k = 128 '|a/b'), r17/ensemble.py (the det ensemble's k = 128).
 #   3. starts each of lane b (run_135_b.sh) and lane c (run_135_c.sh) that has a job left and is
-#      not running already (a running one, e.g. run_135_c.sh started by hand, is left alone), on
-#      exactly the jobs left (JOBS=...).
+#      not running already (a running one, e.g. run_135_c.sh started by hand, is left alone). No
+#      JOBS=: run_node.sh skips what is done, resumes an interrupted training from its .resume
+#      state (resume_training True) and never retrains a finished one.
 #      Lane b's job left = the six fields_sar/ldgn_s4X, whose configs git pull rewrote
 #      (make_histogram True: SAR/LDGN's k = 128 QoI needs their 256 draws per geometry). Lane c =
 #      the posterior encoder of r16's hybrid_e120 x3 (GPUs 5, 6, 7; needs only r16's checkpoints).
@@ -131,9 +132,23 @@ progress() {   # -> one line: how many of the jobs the lanes started with are do
     echo "  $d / $n done; running:${busy:- none}"
 }
 
-start_lane() {   # lane, jobs -> start that lane on exactly these jobs (JOBS: again even when run_node.sh
-                #   thinks them done), detached
-    DETACH=1 JOBS="$2" bash "$HERE/run_135_$1.sh" || echo "  lane $1 did not start (its checks above say why)"
+start_lane() {   # lane, jobs (lane_left) -> start that lane, detached, on the jobs run_node.sh finds left
+    # No JOBS=: run_node.sh trains a job named in JOBS again from scratch even when its training is
+    # done (e.g. a SAR whose days of training finished but whose inference died), and its resume state
+    # is gone by then. Without JOBS it skips what is trained, resumes an interrupted training from
+    # its .resume state, and infers what has no score. The one job lane_left adds beyond that (a
+    # fields_sar/ldgn scored without spread_values.npz) gets its infer config touched, so run_node.sh
+    # sees the score as stale and infers it again (an mtime change; git sees no diff).
+    local node jid method train infer lane dir
+    while read -r node jid method train infer lane; do
+        [ "$node" = "135" ] && [ "${lane:-}" = "$1" ] || continue
+        case " $2 " in *" $jid "*) ;; *) continue ;; esac
+        case "$jid" in fields_sar_*|fields_ldgn_*) ;; *) continue ;; esac
+        dir="$(sed -n 's/^inference_output_dir[[:space:]]\{1,\}\([^[:space:]%#]*\).*/\1/p' "$infer" | head -1)"
+        dir="${dir#../../}"
+        [ -f "$dir/field_scores.json" ] && [ ! -f "$dir/spread_values.npz" ] && touch "$infer"
+    done < <(grep -v '^#' "$HERE/jobs.txt")
+    DETACH=1 bash "$HERE/run_135_$1.sh" || echo "  lane $1 did not start (its checks above say why)"
 }
 
 # ------------------------------------------------------------------ the watcher (background)
