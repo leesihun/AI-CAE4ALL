@@ -14,12 +14,19 @@ shell file stem, e.g. ``shells/F_D_WM_WW_0864.ply`` -> ``F_D_WM_WW_0864``):
     DrivAerNetPlusPlus_CarDesign_Areas.csv   Car Design, Frontal Area (m^2)
 
 ``DrivAerNet_ParametricData.csv`` is NOT used: it has no row for the fastback
-family (F_D_WM_WW), one of the three built here.
+family (F_D_WM_WW), one of the three built here. Vehicle dimensions instead come
+from an optional third CSV measured on the closed shells themselves
+(``car_id,length_m,width_m,height_m,wheelbase_m,track_m,clearance_m``; the shell
+builder's per-part bounds: body = the part with the largest x extent, wheels =
+the other four, wheelbase / track = distance between the mean wheel centres
+front-rear / left-right, clearance = lowest body point above the ground plane).
 
 Names:
     cd                  C_D label (dimensionless, identity)
     frontal_area_m2     frontal area A [m^2] (identity)
     cd_a_m2             C_D * A [m^2], the drag area (identity)
+    length_m / width_m / height_m / wheelbase_m / track_m / clearance_m
+                        shell dimensions [m] from the dims CSV (identity)
     family_fastback / family_estate_wwc / family_estate_ww
                         one-hot of the id prefix; for stratified splits and
                         per-family evaluation, not meant as an FM input on
@@ -44,6 +51,10 @@ DRIVAERNETPP_CONDITIONS = {
     'frontal_area_m2': {'source': 'area_csv', 'transform': 'identity', 'unit': 'm2', 'kind': 'geometry'},
     'cd_a_m2': {'source': 'cd_csv*area_csv', 'transform': 'identity', 'unit': 'm2', 'kind': 'aero_area'},
 }
+DIM_NAMES = ('length_m', 'width_m', 'height_m', 'wheelbase_m', 'track_m', 'clearance_m')
+for _name in DIM_NAMES:
+    DRIVAERNETPP_CONDITIONS[_name] = {'source': 'dims_csv', 'transform': 'identity', 'unit': 'm',
+                                      'kind': 'geometry'}
 for _name, _prefix in FAMILIES.items():
     DRIVAERNETPP_CONDITIONS[_name] = {'source': f'id prefix {_prefix}', 'transform': 'identity',
                                       'unit': 'one_hot', 'kind': 'family'}
@@ -85,11 +96,18 @@ def car_id_from_source(source):
     return stem or None
 
 
-def value(name, car_id, cd_rows, area_rows):
-    """Raw value of ``name`` for one car, NaN when its label row is missing."""
+def value(name, car_id, cd_rows, area_rows, dims_rows=None):
+    """Raw value of ``name`` for one car, NaN when its label row is missing.
+
+    ``dims_rows`` maps car id -> {dim name: value}; needed only for ``DIM_NAMES``.
+    """
     nan = float('nan')
     if name in FAMILIES:
         return 1.0 if car_id.startswith(FAMILIES[name]) else 0.0
+    if name in DIM_NAMES:
+        if dims_rows is None:
+            raise KeyError(f'{name} needs the dims CSV')
+        return float(dims_rows.get(car_id, {}).get(name, nan))
     cd = cd_rows.get(car_id, nan)
     area = area_rows.get(car_id, nan)
     if name == 'cd':

@@ -1,0 +1,70 @@
+% gdo case 2 (DrivAerNet++ drag) surrogate: HI-MGN, from scratch, seed 42 (aarl, figure run).
+% Same architecture and optimizer as gdo case 1 Orig (gdo_T0); only the dataset, the feature
+%   rows and the Voronoi cluster counts change (4096, 256 = the ex7 AirfRANS recipe for meshes of
+%   ~10^5 nodes; case 1 used 512, 64 at ~5,000 nodes).
+% Data: dataset/deterministic/ex11_drivaernetpp.h5 = official train+val ids of F_D_WM_WW,
+%   E_S_WWC_WM, E_S_WW_WM (broken shells excluded); _infer = official test ids. Each vehicle is its
+%   closed MC512 shell decimated to ~50,000 nodes with p and tau L2-projected (P1).
+% Rows: 0:3 xyz [m] | 3:7 Cp, Cf_x, Cf_y, Cf_z (state, T=1: predicted) | 7:10 outward normals
+%   (cond_var 3, input only) | 10 node type (single class).
+% Epochs: 60 x 3,624 training samples (seeded 80% of the 4,531 train+val cars) = 217,440 gradient
+%   steps, the case 1 budget (218,400). 6 broken shells excluded (3 wrong part count, 3 no shell).
+% Reference: https://arxiv.org/abs/2406.09624 (DrivAerNet++) ; https://arxiv.org/abs/2010.03409
+
+model                            meshgraphnets
+mode                             train
+gpu_ids                          0
+parallel_mode                    ddp
+split_seed                       42
+dataset_dir                      ../../dataset/deterministic/ex11_drivaernetpp.h5
+infer_dataset                    ../../dataset/deterministic/ex11_drivaernetpp_infer.h5
+modelpath                        ../../output/gdo_C2/model.pth
+log_file_dir                     ../../output/gdo_C2/train.log
+inference_output_dir             ../../output/gdo_C2/infer
+infer_timesteps                  1
+input_var                        4
+output_var                       4
+cond_var                         3
+feature_loss_weights             1, 1, 1, 1
+use_node_types                   True
+positional_features              4
+time_integration                 ar_ot
+training_epochs                  60
+batch_size                       1
+learningr                        0.0001
+weight_decay                     0.0
+warmup_epochs                    2
+num_workers                      2
+prefetch_factor                  2
+grad_accum_steps                 1
+augment_geometry                 False
+std_noise                        0.0
+use_amp                          True
+use_checkpointing                True
+use_ema                          True
+ema_decay                        0.99
+use_parallel_stats               False
+val_interval                     2
+test_interval                    5
+test_batch_idx                   0, 1
+plot_feature_idx                 0
+display_trainset                 True
+display_testset                  True
+write_preprocessing              False
+use_world_edges                  False
+use_multiscale                   True
+edge_var                         8
+latent_dim                       128
+message_passing_num              28
+use_deformed_edge                False
+coarsening_type                  voronoi_seedmean
+multiscale_levels                2
+voronoi_clusters                 4096, 256
+mp_per_level                     4, 6, 8, 6, 4
+pool_type                        mean
+unpool_type                      sum
+learned_interpolation            True
+voronoi_branches                 1, 1
+coarse_world_edges               False
+resume_training                  true
+resume_interval_minutes          30

@@ -15,8 +15,10 @@
 #      the posterior encoder of r16's hybrid_e120 x3 (GPUs 5, 6, 7; needs only r16's checkpoints).
 #   4. prints the r16 and r17 briefs of what is done so far.
 #   5. while a lane runs: a watcher in the background (nohup, survives the terminal) looks every
-#      WATCH_MIN minutes (5); each time a job of lane b or c finishes it prints which one and the
-#      r17 brief again; when no lane runs any more and a job is still left (a fields_sar/ldgn scored
+#      WATCH_MIN minutes (5); each time a job of lane a, b or c finishes it prints which one and the
+#      r17 brief again. Lane a (run_135.sh: SDFFlow t256/t1024, det) and r16 (run_135.sh of r16,
+#      e.g. e360) are waited for while their pid runs, never started. When none of r16, a, b, c
+#      runs any more and a job of b or c is still left (a fields_sar/ldgn scored
 #      without spread_values.npz under a lane b started before git pull, or a failed job) it starts
 #      that lane once more on it; then it rescores once more and prints both briefs
 #      under "==== FINAL ====", then exits. Its log: output/b300_r17/finish_watch.out, shown here
@@ -56,8 +58,12 @@ export MGNV_PYTHON PYTHON WATCH_MIN
 alive() {   # pid file -> 0 when its process runs
     [ -f "$1" ] && kill -0 "$(tr -dc '0-9' < "$1")" 2>/dev/null
 }
-running_lanes() {   # -> "b c" / "b" / "c" / ""
+running_lanes() {   # -> the runs still going, e.g. "r16 a b c" / "b" / ""
+    # r16 (run_135.sh of r16, e.g. e360) and lane a (r17's run_135.sh: SDFFlow, det) are only waited
+    # for, never started; lanes b and c are started / restarted by this script.
     local l r=""
+    alive "output/b300_r16/run_135.pid" && r="$r r16"
+    alive "$OUT/run_135.pid" && r="$r a"
     for l in b c; do alive "$OUT/run_135_$l.pid" && r="$r $l"; done
     echo "${r# }"
 }
@@ -109,9 +115,9 @@ briefs() {   # $1 = all: r16 too
     echo "---- r17 brief ----"
     "$PYTHON" -B "$HERE/brief.py"
 }
-job_states() {   # -> "job=state" for every job of lanes b and c
+job_states() {   # -> "job=state" for every job of lanes a, b and c
     local j
-    for j in $(lane_jobs b) $(lane_jobs c); do
+    for j in $(lane_jobs "") $(lane_jobs b) $(lane_jobs c); do
         printf '%s=%s\n' "$j" "$(cat "$STATUS/$j.state" 2>/dev/null || echo none)"
     done
 }
@@ -150,9 +156,10 @@ if [ "${FINISH_WATCH:-0}" = "1" ]; then
             for j in $fresh; do printf '  %-26s %s\n' "$j" "$(took "$j")"; done
             briefs r17
         fi
-        if [ -z "$lanes" ]; then
+        if ! alive "$OUT/run_135_b.pid" && ! alive "$OUT/run_135_c.pid"; then
             # A job still left (it ran under a lane started before git pull, or failed): start its
-            # lane once more on it, at most once per lane, and keep watching.
+            # lane once more on it, at most once per lane, and keep watching. Does not wait for
+            # lane a or r16.
             again=""
             for lane in b c; do
                 case " $RESTARTED " in *" $lane "*) continue ;; esac
@@ -169,6 +176,8 @@ if [ "${FINISH_WATCH:-0}" = "1" ]; then
                 sleep 30
                 [ -n "$(running_lanes)" ] && { prev="$(job_states)"; continue; }
             fi
+        fi
+        if [ -z "$(running_lanes)" ]; then
             echo
             echo "==== $(date '+%m-%d %H:%M') no lane runs any more: last rescoring"
             rescore all
@@ -203,6 +212,12 @@ echo
 
 TRACK=""
 STARTED=""
+if alive "$OUT/run_135.pid"; then   # lane a: waited for, its jobs reported as they finish
+    echo "==== 3a. lane a running (pid $(tr -dc '0-9' < "$OUT/run_135.pid")): waited for, not touched ===="
+    TRACK="$TRACK $(lane_left "")"
+fi
+alive "output/b300_r16/run_135.pid" \
+    && echo "==== r16 still running (pid $(tr -dc '0-9' < output/b300_r16/run_135.pid)): waited for, not touched ===="
 for lane in b c; do
     echo "==== 3$lane. lane $lane ===="
     if alive "$OUT/run_135_$lane.pid"; then

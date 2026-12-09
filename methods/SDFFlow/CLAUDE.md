@@ -1264,7 +1264,7 @@ did not see them; they had to be validated with per-file `--check`.
 | `scripts/build_dataset.py` | Real meshes or synthetic primitives to HDF5 |
 | `scripts/add_fea_conditions.py` | Appends DeepJEB's FEA labels to an HDF5 as the `cond_extra` sidecar (join on `source` basename == `item_name`) |
 | `scripts/add_drivaerml_conditions.py` | Appends DrivAerML geometry + aerodynamic labels as the `cond_extra` sidecar (join on run id; registry in `general_modules/drivaerml_conditions.py`) |
-| `scripts/add_drivaernetpp_conditions.py` | Appends DrivAerNet++ C_D, frontal area, C_D*A and family one-hots as the `cond_extra` sidecar (join on shell file stem = car id; registry in `general_modules/drivaernetpp_conditions.py`) |
+| `scripts/add_drivaernetpp_conditions.py` | Appends DrivAerNet++ C_D, frontal area, C_D*A, family one-hots and (with `--dims_csv`) shell length/width/height/wheelbase/track/clearance as the `cond_extra` sidecar (join on shell file stem = car id; registry in `general_modules/drivaernetpp_conditions.py`) |
 | `scripts/add_mcb_class_conditions.py` | Appends one-hot MCB nut-family classes (and, with `--hole_count`, the surface genus) as the `cond_extra` sidecar |
 | `scripts/merge_sdfflow_checkpoint.py` | One-shot merge of a legacy two-file VAE + FM checkpoint pair into the single combined FM checkpoint |
 | `general_modules/condition_names.py` | Registry of geometric and FEA condition names, stored-space transforms (`to_stored` / `from_stored`), units, load cases |

@@ -73,7 +73,9 @@ and prints the r16 and r17 briefs of what is done. While a lane runs, a backgrou
 (`output/b300_r17/finish_watch.out`, shown with `tail -f`; Ctrl-C closes only the view) prints
 each finished job with the r17 brief, starts a lane once more on any job still left (a
 `fields_sar/ldgn` scored without `spread_values.npz` under a lane b started before `git pull`),
-and ends with both briefs under `==== FINAL ====`. Running it again shows the watcher's log:
+and ends with both briefs under `==== FINAL ====` once nothing runs any more: lane a
+(`run_135.sh`) and r16's runner (e.g. e360) are waited for while their pid runs, never started;
+their finished jobs are reported too. Running it again shows the watcher's log:
 
 ```bash
 bash configs/MeshGraphNets_Variational/hyperparameter_sweep/r17/finish.sh
