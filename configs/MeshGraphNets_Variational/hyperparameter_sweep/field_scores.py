@@ -40,6 +40,12 @@ fields of its scenes on the same mesh and node order:
              field W2 pairs the fields made from A's first k with B's first k (the
              floor's own pairing). A perfect encode/decode scores ratio 1 and W2 = floor.
 
+A geometry with ONE generated field (a deterministic model: MGN-V with
+use_vae False writes one field per scene, and a held-out set with one scene
+per geometry) is scored as that field drawn every time: it is repeated to the
+geometry's FE count, which is the ensemble such a model is. Geometries with 2
+to MIN_GEN - 1 fields are still skipped.
+
 Writes infer/field_scores.json and infer/field_realism.png (one split per
 geometry, the one with the median ratio) beside the job's other outputs, or
 in --out. --rollouts takes several directories: their fields are pooled per
@@ -252,11 +258,15 @@ def job_scores(job, spread, rollouts, splits, out=None, paired=False):
     per_geometry = {}
     for value in order:
         ids = sorted(s for s, v in groups.items() if v == value)
-        if len(ids) < MIN_FE or value not in gens or len(gens[value][0]) < MIN_GEN:
-            skipped[value] = f"{len(ids)} FE results, {len(gens[value][0]) if value in gens else 0} generated"
+        n_gen = len(gens[value][0]) if value in gens else 0
+        single = n_gen == 1 and not paired   # a deterministic model: its one field is every draw
+        if len(ids) < MIN_FE or (n_gen < MIN_GEN and not single):
+            skipped[value] = f"{len(ids)} FE results, {n_gen} generated"
             continue
         fe, fe_coords = load_fe(eval_h5, ids, output_var)
         gen, gen_coords, gen_ids = gens[value]
+        if single:
+            gen = np.repeat(gen, len(ids), axis=0)
         if paired:   # row i of gen = the field made from FE result ids[i]
             at = {s: i for i, s in enumerate(gen_ids)}
             missing = [s for s in ids if s not in at]
@@ -275,7 +285,7 @@ def job_scores(job, spread, rollouts, splits, out=None, paired=False):
         per, dist, info = scored
         per_geometry[value] = per
         dists[value] = dist
-        rows[value] = {key: _stats(per[key]) for key in per} | info
+        rows[value] = {key: _stats(per[key]) for key in per} | info | ({"repeated_single_field": True} if single else {})
     if not rows:
         raise ValueError("no geometry could be scored: " + "; ".join(f"{k}: {v}" for k, v in skipped.items()))
     result = {"attr": attr, "output_var": output_var, "splits": splits, "seed": plots.SPLIT_SEED, "paired": paired,

@@ -31,29 +31,28 @@
 #                   does the checkpoint of every inference-only job; the ex3 files
 #                   are the augmented ones (210 geometries, 13440 samples; held-out
 #                   16 geometries x 256 draws); ellipseflow.h5 has 57010
-#                   samples, the t = 0 inference files 50 / 200; the raw
-#                   truth of lino_scores.py is in dataset/probabilistic/lino_raw/.
+#                   samples, the t = 0 inference files 50 / 200.
 #   3. --check      the launcher's full preflight on every config of the queue,
 #                   8 at a time (inference configs without the path layer while
 #                   their checkpoint does not exist yet).
 #   Any failure in 0-3 aborts before a GPU-hour is spent, says why, and
 #   prints a one-line block to type back.
 #   4. jobs         per job: train (none for a '-' job, or when the checkpoint is there:
-#                   below), then its inference. eflow_* / eflowx_*: every draw is
-#                   saved, packed (pack_rollouts.py: one .npy per held-out simulation, the
-#                   .h5 files deleted) and scored against the raw upstream states
-#                   (lino_scores.py -> <inference_output_dir>/lino_scores.json: realism
-#                   ratio R, W2 of the joint field, W2 of the QoI). The Shell rows score as
-#                   in their round: spread_metrics.json (QoI W2 per geometry), and for
-#                   fields_* field_scores.py; ../plots.py and the det ensemble.py of
-#                   round 17 run after them.
+#                   below), then its inference. Every row is scored as HI-MGN-V's Shell
+#                   rows are: eflow_* / eflowx_* save every draw, ../field_scores.py
+#                   scores them against the states of ellipseflow(_extrap)_infer.h5
+#                   (field_scores.json: realism ratio R, W2 of the joint field, its floor;
+#                   the .h5 files are then deleted) and ../plots.py the QoI (spread_w2.json:
+#                   W2 of max|p| per simulation, its floor). The Shell rows score as in
+#                   their round: spread_metrics.json + plots.py, fields_* field_scores.py,
+#                   and round 17's det ensemble.py.
 #   5. summary      ok / the failed stage per job, r17's ensemble.py, then the brief.py block.
 #
 # A job that already finished is skipped. Its training: the checkpoint exists, there is
 # no <checkpoint>.resume (an unfinished run), and status/<job>.trained exists here or in
 # the round the checkpoint lives in (output/b300_r16|r17/run_logs/135/status/), and,
 # for this round's own jobs, the train config is not newer than that file. Its inference:
-# the score file (lino_scores.json, spread_metrics.json or field_scores.json) exists and,
+# the score file (field_scores.json or spread_metrics.json) exists and,
 # for this round's own jobs, is newer than the infer config. So after a stop or a
 # crash, run the same command again: finished jobs are skipped, unfinished
 # trainings continue from their resume state (resume_training True).
@@ -61,7 +60,7 @@
 # Status for brief.py: output/b300_r18/run_logs/<node>/status/
 # <job>.{state,err,trained,train_start,train_end,infer_start,infer_end,inferfail},
 # _start, _end, _abort. Stdout per stage:
-# run_logs/<node>/<job>.<train|infer|pack|lino|fields|plots>.out.
+# run_logs/<node>/<job>.<train|infer|fields|qoi_cd|plots>.out.
 #
 # Overrides, in front of the command (GPUS="0 2 3" bash run_135.sh):
 #   PYTHON (launcher), MGNV_PYTHON (default from ai_cae4all.local.toml),
@@ -191,14 +190,6 @@ is_foreign() {   # i -> 0 when the job's infer config is not in this round's fol
 cfg_round_dir() {   # i -> the folder of the job's infer config (its round: ../plots.py, field_scores.py)
     dirname "$REPO_ROOT/${JOB_INFER[$1]}"
 }
-lino_kind() {   # jid -> the lino_scores.py dataset of an EllipseFlow job, or ""
-    case "$1" in
-        eflowx_*) echo ellipseflow_extrap ;;
-        eflow_*)  echo ellipseflow ;;
-        *)        echo "" ;;
-    esac
-}
-LINO_RAW="dataset/probabilistic/lino_raw"
 # A run of round 16 / 17 still alive on this node owns the Shell rows' outputs.
 old_round_alive() {   # -> the pid file of a live r16 / r17 run, or nothing
     local f pid
@@ -226,8 +217,16 @@ producer_of() {   # infer cfg -> the job (any lane) whose training writes its ch
         [ "${ALL_TRAIN[$k]}" != "-" ] && [ "$(cfg_value "${ALL_TRAIN[$k]}" modelpath)" = "$ck" ] && { echo "${ALL_IDS[$k]}"; return; }
     done
 }
-is_fields() {   # jid -> 0 when it scores whole fields (field_scores.py) instead of the spread
-    case "$1" in fields_*|post_*) return 0 ;; esac; return 1
+is_fields() {   # jid -> 0 when it scores whole fields (field_scores.py); eflow* also run plots.py
+    case "$1" in fields_*|post_*|eflow_*|eflowx_*) return 0 ;; esac; return 1
+}
+# The Shell QoI rows draw 1024 (hybrid), 256 (det: one per scene) and 64 (SAR / LDGN,
+# r17 num_samples) values per geometry. W2 depends on the sample size, so all four are
+# scored at k = 64 against the same n - k reference states (plots.py --k). EllipseFlow
+# needs no cap: every method has >= n / 2 draws per simulation (det's one is repeated).
+SHELL_QOI_K=64
+qoi_k_args() {  # i -> "--k 64" for a Shell QoI row, else nothing
+    is_foreign "$1" && ! is_fields "${JOB_IDS[$1]}" && echo "--k $SHELL_QOI_K"
 }
 is_post() {     # jid -> 0 for the posterior encoder's fields (lane c)
     case "$1" in post_*) return 0 ;; esac; return 1
@@ -237,8 +236,7 @@ is_post() {     # jid -> 0 for the posterior encoder's fields (lane c)
 score_file() {   # i -> the file whose presence means the job's inference is done
     local jid="${JOB_IDS[$1]}" out
     out="$(cfg_value "${JOB_INFER[$1]}" inference_output_dir)"; out="${out#../../}"
-    if [ -n "$(lino_kind "$jid")" ]; then echo "$out/lino_scores.json"
-    elif is_fields "$jid"; then echo "$out/field_scores.json"
+    if is_fields "$jid"; then echo "$out/field_scores.json"
     else echo "$out/spread_metrics.json"; fi
 }
 # The training a finished run already did is re-used: the checkpoint is there, no
@@ -456,10 +454,10 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
             echo "infer" > "$st.state"
             date +%s > "$st.infer_start"
             echo "  [gpu $gpu] $jid  infer start  $(date '+%m-%d %H:%M')  ($ck)"
-            local score kind; score="$(score_file "$i")"; kind="$(lino_kind "$jid")"
-            # An earlier run's draws must not be packed with this one's.
-            if [ -n "$kind" ]; then rm -rf "$out_dir/packed" "$score"; rm -f "$out_dir"/rollout_sample*.h5; fi
-            is_fields "$jid" && rm -f "$out_dir"/rollout_sample*.h5 "$score"
+            local score; score="$(score_file "$i")"
+            # An earlier run's draws must not be scored with this one's.
+            is_fields "$jid" && rm -f "$out_dir"/rollout_sample*.h5 "$score" \
+                "$out_dir"/qoi_cd.json "$out_dir"/spread_values_native.npz
             if is_post "$jid"; then   # one posterior-encoder field per FE result, plus its QoI split score
                 CUDA_VISIBLE_DEVICES="$gpu" "$py" -B methods/MeshGraphNets_Variational/misc/posterior_vs_prior_groups.py \
                     --config "$icfg" --gpu 0 --out "$out_dir" --tag "$jid" --save-fields "$out_dir" > "$log" 2>&1
@@ -467,23 +465,6 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
                 CUDA_VISIBLE_DEVICES="$gpu" "$PYTHON" AI_CAE4ALL_main.py --python "$py" --config "$icfg" > "$log" 2>&1
             fi
             rc=$?
-            if [ -n "$kind" ] && [ "$rc" = "0" ]; then
-                # Every draw -> one [draws, nodes, fields] .npy per held-out simulation (the
-                # .h5 files go), then the scores against the raw upstream states.
-                local n_draws
-                n_draws="$(cfg_value "$icfg" inference_samples)"
-                [ -n "$n_draws" ] || n_draws="$(cfg_value "$icfg" num_samples)"
-                log="$LOG_ROOT/$jid.pack.out"
-                "$py" -B "$SCRIPT_DIR/pack_rollouts.py" "$out_dir" "$out_dir/packed" --delete \
-                    --expect "$n_draws" > "$log" 2>&1
-                rc=$?
-                if [ "$rc" = "0" ]; then
-                    log="$LOG_ROOT/$jid.lino.out"
-                    "$py" -B "$SCRIPT_DIR/lino_scores.py" "$kind" "$out_dir/packed" --raw-dir "$LINO_RAW" \
-                        --out "$score" --workers "${LINO_WORKERS:-8}" > "$log" 2>&1
-                    rc=$?
-                fi
-            fi
             if is_fields "$jid" && [ "$rc" = "0" ]; then
                 # Whole fields -> realism ratio and field W2 (field_scores.json), then the
                 # rollout files go (one per scene, GBs); field_scores.py prints, never exits 1.
@@ -492,8 +473,17 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
                 CUDA_VISIBLE_DEVICES="$gpu" "$py" -B "$(cfg_round_dir "$i")/../field_scores.py" "$(cfg_round_dir "$i")" "$jid" \
                     $(is_post "$jid" && echo --paired) > "$log" 2>&1
                 rc=$?
+                case "$jid" in   # EllipseFlow QoI = C_D from the same fields (replaces spread_values.npz; plots.py scores it)
+                    eflow_*|eflowx_*)
+                        if [ "$rc" = "0" ]; then
+                            "$py" -B "$(cfg_round_dir "$i")/../qoi_cd.py" "$(cfg_round_dir "$i")" "$jid" \
+                                > "$LOG_ROOT/$jid.qoi_cd.out" 2>&1 || { rc="qoi_cd"; log="$LOG_ROOT/$jid.qoi_cd.out"; }
+                        fi ;;
+                esac
                 case "$jid" in   # det's fields wait for ensemble.py's pooled score, which deletes them
                     fields_himgn_det_*) ;;
+                    eflow_*|eflowx_*) [ "$rc" = "0" ] && [ -f "$score" ] && [ "$score" -nt "$marker" ] \
+                        && rm -f "$out_dir"/rollout_sample*.h5 ;;   # kept when C_D failed, to rerun qoi_cd.py
                     *) [ -f "$score" ] && [ "$score" -nt "$marker" ] && rm -f "$out_dir"/rollout_sample*.h5 ;;
                 esac
             fi
@@ -508,11 +498,12 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
                 echo "  [gpu $gpu] $jid  infer done   $(date '+%m-%d %H:%M')"
             fi
         fi
-        if [ -z "$(lino_kind "$jid")" ] && ! is_post "$jid"; then
-            # Shell rows: loss curves, W2 against the FE results, per-geometry histograms, in
-            # the run dir, with their own round's plots setup (its jobs.txt names the job).
+        if ! is_post "$jid"; then
+            # Loss curves, QoI W2 against the reference states (spread_w2.json, with its
+            # noise floor), per-geometry histograms, in the run dir, with the job's own
+            # round's plots setup (its jobs.txt names the job).
             CUDA_VISIBLE_DEVICES="$gpu" "$py" -B "$(cfg_round_dir "$i")/../plots.py" "$(cfg_round_dir "$i")" "$jid" \
-                > "$LOG_ROOT/$jid.plots.out" 2>&1 \
+                $(qoi_k_args "$i") > "$LOG_ROOT/$jid.plots.out" 2>&1 \
                 || echo "  [gpu $gpu] $jid  plots failed, the job still counts -- $LOG_ROOT/$jid.plots.out"
         fi
         case "$jid" in   # r17's pooled W2 / field scores of the three det seeds, once the last one is in
@@ -526,7 +517,7 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
     QUEUE_DIR="$LOG_ROOT/queue_$TS"
     mkdir -p "$QUEUE_DIR"
     echo "---- 4. jobs: $NR over $NG GPU slot(s) -------------------------------"
-    echo "  stdout: $LOG_ROOT/<job>.<train|infer|pack|lino|fields|plots>.out   status: $STATUS_DIR/"
+    echo "  stdout: $LOG_ROOT/<job>.<train|infer|fields|qoi_cd|plots>.out   status: $STATUS_DIR/"
     for i in "${!JOB_IDS[@]}"; do
         case " ${RUN_IDX[*]} " in
             *" $i "*) echo "queued" > "$STATUS_DIR/${JOB_IDS[$i]}.state" ;;
@@ -640,6 +631,14 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
     done
     echo "Finished with rc=$rc   $(date '+%F %T')"
     echo
+    if [ -n "${MGNV_PYTHON:-}" ]; then   # Shell QoI rows finished in r16 / r17 are skipped above: rescore at k = 64
+        for i in "${!JOB_IDS[@]}"; do
+            [ -n "$(qoi_k_args "$i")" ] || continue
+            "$MGNV_PYTHON" -B "$(cfg_round_dir "$i")/../plots.py" "$(cfg_round_dir "$i")" "${JOB_IDS[$i]}" --no-loss \
+                $(qoi_k_args "$i") > "$LOG_ROOT/${JOB_IDS[$i]}.plots_k.out" 2>&1 \
+                || echo "  ${JOB_IDS[$i]}: plots.py --k failed -- $LOG_ROOT/${JOB_IDS[$i]}.plots_k.out"
+        done
+    fi
     if [ -n "${MGNV_PYTHON:-}" ] && [ -f "$SCRIPT_DIR/../r17/ensemble.py" ]; then   # the Shell det ensemble
         "$MGNV_PYTHON" -B "$SCRIPT_DIR/../r17/ensemble.py" > "$LOG_ROOT/_ensemble.out" 2>&1 \
             || echo "  r17 ensemble.py failed -- $LOG_ROOT/_ensemble.out"
@@ -932,22 +931,6 @@ for p in open(sys.argv[1]).read().split():
 sys.exit(1 if bad else 0)
 PY
 fi
-# lino_scores.py's truth: the raw upstream states of the held-out simulations.
-NEED_RAW=""
-for i in "${!JOB_IDS[@]}"; do
-    case "$(lino_kind "${JOB_IDS[$i]}")" in
-        ellipseflow) need_infer "$i" && NEED_RAW="$NEED_RAW uvpAroundEllipseInDist.h5 TimeEllipseInDist.npy" ;;
-        ellipseflow_extrap) need_infer "$i" && for s in LowRe HighRe Thin Thick; do
-            NEED_RAW="$NEED_RAW uvpAroundEllipse$s.h5 TimeEllipse$s.npy"; done ;;
-    esac
-done
-miss=""
-for f in $(printf '%s\n' $NEED_RAW | sort -u); do
-    [ -f "$LINO_RAW/$f" ] || miss="$miss $f"
-done
-[ -z "$miss" ] || die "missing in $LINO_RAW/ (lino_scores.py's truth, copy the folder from the r18 dataset upload):$miss"
-[ -n "$NEED_RAW" ] && echo "  $LINO_RAW: the $(printf '%s\n' $NEED_RAW | sort -u | wc -l | tr -d ' ') raw truth files present"
-
 # ----------------------------------------------------------------- 3. --check
 if [ "$PREFLIGHT" = "1" ] && [ -s "$CFG_LIST" ]; then
     echo "---- 3. launcher preflight (--check), $(wc -l < "$CFG_LIST") configs ----------"

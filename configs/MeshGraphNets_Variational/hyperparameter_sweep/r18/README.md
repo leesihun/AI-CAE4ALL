@@ -13,13 +13,25 @@ fifth state) is also not the upstream LDGN/SAR one (all 250 states per simulatio
 | EllipseFlow | `eflow_{m}_s*` train + interpolation (50 sims); `eflowx_{m}_s*` extrapolation (LowRe/HighRe/Thin/Thick, 200 sims) from the same checkpoint | yes |
 | Shell | r16 `hybrid_e120_s*`, r17 `himgn_det/sar/ldgn_s*` and their `fields_*` rows | no: the r16/r17 checkpoints and scores are re-used; only what is missing runs |
 
-Scores: EllipseFlow by `lino_scores.py` (R, W2 joint, W2 QoI: C_D) against the raw upstream states in `dataset/probabilistic/lino_raw/`,
-after `pack_rollouts.py` packs the rollouts per simulation; Shell by r16/r17's
-`plots.py` and `field_scores.py`. `brief.py` prints the lines to type back.
+Scores: both examples the same way, the HI-MGN-V scripts one level up. R and W2 joint:
+`field_scores.py` (`field_scores.json`, with its `w2_floor`); W2 QoI: `plots.py`
+(`spread_w2.json`, with its `noise.floor_groups`). Per geometry (an EllipseFlow simulation,
+a Shell shape), the reference states are cut into 200 random A/B halves (seed 0, the same
+for every job); every number is in units of that geometry's own reference scatter. QoI:
+EllipseFlow C_D, the ellipse's pressure drag coefficient (`qoi_cd.py`: -sum p dy over the
+wall nodes / (0.5 U^2 D), U the inlet speed, D the frontal height; it replaces the native
+`spread_values.npz`, kept as `spread_values_native.npz`, before `plots.py` scores it), Shell
+u_max. A deterministic model's
+one field per geometry is repeated (it is every draw such a model makes). `brief.py` prints
+the lines to type back.
+
+`lino_scores.py` / `pack_rollouts.py` (the upstream protocol: raw states, contiguous
+splits, C_D over upstream's raw states) are kept for reference; `run_node.sh` no longer calls them, and
+`lino_raw/` is not needed on the node.
 
 Data (copy to `dataset/probabilistic/` on the node): `ellipseflow.h5`,
 `ellipseflow_infer_t0.h5`, `ellipseflow_infer.h5`, `ellipseflow_extrap_infer_t0.h5`,
-`ellipseflow_extrap_infer.h5`, `lino_raw/` (10 files),
+`ellipseflow_extrap_infer.h5`,
 plus the Shell files of r17 (`ex3_shell_buckling.h5`, `ex3_shell_buckling_infer.h5`).
 
 Run: `bash configs/MeshGraphNets_Variational/hyperparameter_sweep/r18/run_135.sh`

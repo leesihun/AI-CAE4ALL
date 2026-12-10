@@ -395,16 +395,19 @@ def split_perms(a, splits):
             for value in a["order"]}
 
 
-def split_noise(a, keep, splits, perms):
+def split_noise(a, keep, splits, perms, k_cap=None):
     """The noise level of the held-out FE set itself, and the job at the same sample size.
 
     k = min(draws, n // 2), the smallest over geometries (n = a geometry's FE
-    results). Each split cuts the geometry's fixed permutation at k:
+    results), and at most k_cap: jobs of one table with different draw counts
+    are compared at the k of the one with the fewest (--k). Each split cuts the
+    geometry's fixed permutation at k:
     floor: the first k FE results scored as if they were the draws, against
            the other n - k. A perfect sampler with k draws scores about this.
     model: k of the job's draws (a random subset) against the same n - k, so
            it compares with floor directly. None when a geometry has fewer
-           than MIN_K draws.
+           than MIN_K draws; exactly one draw (a deterministic model) is
+           repeated, so it scores as that value drawn k times.
     Each is the root mean square over geometries, once per split; the spread
     over splits is the sampling noise of the score alone (not seed noise).
     floor_groups: each geometry's floor W2 over the splits (median, 5-95%).
@@ -414,6 +417,9 @@ def split_noise(a, keep, splits, perms):
     pooled_sd = float(a["gt"].std()) or 1.0
     gts = {v: a["gt"][a["gt_group"] == v] for v in a["order"]}
     gens = {v: a["gen"][keep & (a["gen_group"] == v)] for v in a["order"]}
+    # One draw in a geometry = a deterministic model (one scene per geometry): that
+    # value is every draw it makes, so it stands for k of them (field_scores.py does the same).
+    gens = {v: np.repeat(p, gts[v].size) if p.size == 1 else p for v, p in gens.items()}
     order = [v for v in a["order"] if gts[v].size >= 2]
     if not order:
         return None
@@ -421,6 +427,8 @@ def split_noise(a, keep, splits, perms):
     model_ok = min(gens[v].size for v in order) >= MIN_K
     if model_ok:
         k = min(k, min(gens[v].size for v in order))
+    if k_cap:
+        k = min(k, int(k_cap))
     rng = np.random.default_rng(SPLIT_SEED + 1)
     floor, model = [], []
     per_geometry, per_model = {}, {}
@@ -462,14 +470,14 @@ def split_noise(a, keep, splits, perms):
                          "p95": float(np.percentile(w, 95))} for v, w in per.items()}
 
     n_ref = sorted({gts[v].size - k for v in order})
-    return {"version": NOISE_VERSION, "splits": splits, "seed": SPLIT_SEED, "k": k,
+    return {"version": NOISE_VERSION, "splits": splits, "seed": SPLIT_SEED, "k": k, "k_cap": k_cap,
             "n_ref": n_ref[0] if len(n_ref) == 1 else n_ref,
             "floor": stats(floor), "model": stats(model) if model_ok else None,
             "floor_groups": groups(per_geometry),
             "model_groups": groups(per_model) if model_ok else None}
 
 
-def job_w2(job, spread, force, splits=SPLITS):
+def job_w2(job, spread, force, splits=SPLITS, k_cap=None):
     """Per-geometry W2 / FE sd, split into bias, sd and shape; writes spread_w2.json.
 
     Each geometry is normalized by its own FE sd, so per geometry
@@ -486,7 +494,8 @@ def job_w2(job, spread, force, splits=SPLITS):
     if path.is_file() and npz.is_file() and not force and path.stat().st_mtime >= npz.stat().st_mtime:
         cached = json.loads(path.read_text(encoding="utf-8"))
         noise = cached.get("noise") or {}
-        if noise.get("version") == NOISE_VERSION and noise.get("splits") == splits:
+        if (noise.get("version") == NOISE_VERSION and noise.get("splits") == splits
+                and noise.get("k_cap") == k_cap):
             return cached   # else written before this noise block: recompute
     a = spread_arrays(job, spread)
     if a is None:
@@ -517,7 +526,7 @@ def job_w2(job, spread, force, splits=SPLITS):
         for lam in np.unique(lams):
             s, _, _ = score(lams == lam)
             if s:
-                s["noise"] = split_noise(a, lams == lam, splits, perms)
+                s["noise"] = split_noise(a, lams == lam, splits, perms, k_cap)
                 by_inflation[f"{lam:g}"] = s
         keep = (lams == 1.0) if np.any(lams == 1.0) else every
     else:
@@ -528,7 +537,7 @@ def job_w2(job, spread, force, splits=SPLITS):
     out = {"attr": a["attr"], "norm": "each geometry's own FE sd",
            "identity": "w2^2 = bias^2 + (sd_ratio - 1)^2 + shape^2 (per geometry and for the rms summary)",
            "summary": summary, "groups": rows, "skipped_zero_sd": skipped,
-           "noise": split_noise(a, keep, splits, perms)}
+           "noise": split_noise(a, keep, splits, perms, k_cap)}
     if by_inflation:
         out["summary_draws"] = "latent_inflation 1" if keep is not every else "every latent_inflation pooled"
         out["by_inflation"] = by_inflation
@@ -625,6 +634,9 @@ def main():
     ap.add_argument("--no-hist", action="store_true")
     ap.add_argument("--splits", type=int, default=SPLITS,
                     help=f"random splits of the FE results for the noise level (default {SPLITS})")
+    ap.add_argument("--k", type=int, default=None,
+                    help="score the noise block (floor and model) at most k draws per geometry: the draw "
+                         "count of the job with the fewest, so every job of a table is compared at one k")
     args = ap.parse_args()
 
     sweep_dir = Path(args.round)
@@ -655,7 +667,7 @@ def main():
             if by:
                 table.append((job["job"], by["attr"], by["groups"]))
             try:
-                w2 = job_w2(job, spread, args.force, args.splits)
+                w2 = job_w2(job, spread, args.force, args.splits, args.k)
             except Exception as exc:
                 print(f"  {job['job']}: per-geometry W2 failed: {exc}")
                 w2 = None

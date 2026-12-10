@@ -23,14 +23,22 @@ Lines 2-3, one per table (E = EllipseFlow, S = Shell), x100. Each model entry is
         S  shape_idx 150-157 (inside the training range) | 200-207 (outside)
     fl = the reference alone (its own A/B halves), so R is '-'; model-independent, from the
     first scored job.
-    E: ./lino_scores.json, the pooled aggregate (summary.<group>.pooled.<metric>.p50:
-    RMS over the group's simulations, normalized by the group's RMS scatter, median over
-    splits), so the zero-scatter cases (EllipseFlow sim 10) count without
-    blowing up. R = summed generated-to-reference distance / summed reference-to-reference
-    distance. QoI: C_D.
-    S: R and W2 joint from the fields_* jobs (../field_scores.py: realism ratio, field W2;
-    r16 / r17 runs), W2 QoI = u_max W2 from the spread jobs (spread_w2.json; hybrid_e120 of
-    r16, himgn_det / sar / ldgn of r17). fl = field W2 floor / QoI W2 floor.
+    Both tables are scored by the same scripts. R and W2 joint: ../field_scores.py
+    (field_scores.json: realism ratio, mean over geometries; field W2, RMS over geometries;
+    fl = its w2_floor). W2 QoI: ../plots.py (spread_w2.json noise block: k draws per
+    geometry against the other n - k reference values, RMS over geometries; model_groups,
+    fl = floor_groups at the same k and halves). Shell is scored at k = 64 for every model
+    (SAR / LDGN draw 64 per geometry; run_node.sh plots.py --k 64; a Shell value at another
+    k shows as '-'), EllipseFlow at k = min n // 2. Every value is the median
+    over the 200 random A/B splits of plots.SPLIT_SEED, in units of each geometry's own
+    reference scatter. A deterministic model's one field per geometry is repeated (it is
+    every draw such a model makes).
+    E: one eflow_* / eflowx_* job writes both files; a geometry = one simulation (sim_idx),
+    its reference = that simulation's states in ellipseflow(_extrap)_infer.h5; QoI = C_D,
+    the pressure drag coefficient of the ellipse (../qoi_cd.py, which rewrites
+    spread_values.npz before plots.py scores it).
+    S: R / W2 joint from the fields_* jobs (r16 / r17 runs), W2 QoI = u_max from the spread
+    jobs (hybrid_e120 of r16, himgn_det / sar / ldgn of r17).
 """
 import importlib.util
 import math
@@ -50,15 +58,26 @@ NODE = "135"
 MODELS = [("hyb", "hybrid"), ("det", "himgn_det"), ("sar", "sar"), ("ldgn", "ldgn")]
 SHELL = {"hybrid_e120": "hybrid", "himgn_det": "himgn_det", "sar": "sar", "ldgn": "ldgn"}
 JID_RE = re.compile(r"^(.+)_s(\d+)$")
-LINO_GROUPS = {"E": ("all",), "X": ("all",)}
+EVERY = range(0, 1 << 30)   # every simulation of an Ellipse file (sim_idx, extrap 100j + i)
 
 
-def lino_vals(js, group):
-    """lino_scores.json -> ([R, W2 joint, W2 QoI], [None, W2 floor, QoI floor]) of one group."""
-    pooled = (((js or {}).get("summary") or {}).get(group) or {}).get("pooled") or {}
-    v = [B.get(pooled, k, "p50") for k in ("R", "w2_joint", "w2_qoi")]
-    f = [None] + [B.get(pooled, k, "p50") for k in ("w2_floor", "w2_qoi_floor")]
-    return v, f
+def ellipse_vals(fs, w2):
+    """field_scores.json + spread_w2.json of one eflow job, over every simulation ->
+    ([R, W2 joint, W2 QoI], [None, W2 joint floor, QoI floor])."""
+    rat, wj, wj_fl = B.field_over(fs, EVERY)
+    return ([rat, wj, B.floor_over(w2, EVERY, "model_groups")],
+            [None, wj_fl, B.floor_over(w2, EVERY)])
+
+
+SHELL_QOI_K = 64   # run_node.sh SHELL_QOI_K
+
+
+def shell_qoi(js):
+    """spread_w2.json of a Shell row -> ([model 150-157, 200-207], [floor ...]) at k = 64, else Nones."""
+    if ((js or {}).get("noise") or {}).get("k_cap") != SHELL_QOI_K:
+        return [None, None], [None, None]
+    return ([B.floor_over(js, h, "model_groups") for h in (B.HO_OLD, B.HO_NEW)],
+            [B.floor_over(js, h) for h in (B.HO_OLD, B.HO_NEW)])
 
 
 def classify(jid):
@@ -69,7 +88,7 @@ def classify(jid):
     name, seed = m.group(1), int(m.group(2))
     for pre, table, off in (("eflowx_", "E", 3), ("eflow_", "E", 0)):
         if name.startswith(pre):
-            return table, off, name[len(pre):], seed, "lino"
+            return table, off, name[len(pre):], seed, "eflow"
     if name.startswith("fields_") and name[7:] in SHELL:
         return "S", 0, SHELL[name[7:]], seed, "fields"
     if name in SHELL:
@@ -135,7 +154,7 @@ def main():
         ipath = infer if os.path.isabs(infer) else os.path.join(REPO, infer)
         infer_dir = B.method_path(B.cfg(ipath).get("inference_output_dir", "-"))
         kind = c[4] if c else None
-        score = {"lino": "lino_scores.json", "fields": "field_scores.json"}.get(kind, "spread_w2.json")
+        score = "field_scores.json" if kind in ("eflow", "fields") else "spread_w2.json"
         spath = os.path.join(infer_dir, score)
         have = os.path.isfile(spath)
         state = B.read_text(os.path.join(status_dir, f"{jid}.state"))
@@ -161,16 +180,16 @@ def main():
             noscore += 1
             continue
         tab, off, model, seed, kind = c
-        if kind == "lino":
-            groups = LINO_GROUPS["X" if jid.startswith("eflowx_") else tab]
-            for g_i, g in enumerate(groups):
-                v, f = lino_vals(js, g)
-                base = off + 3 * g_i
-                put(tab, model, seed, {base + k: v[k] for k in range(3)})
-                fl = floor.setdefault(tab, [None] * 6)
-                for k in range(3):
-                    if fl[base + k] is None:
-                        fl[base + k] = f[k]
+        if kind == "eflow":   # QoI '-' until qoi_cd.py (C_D) and then plots.py have run
+            w2p, cdp = (os.path.join(infer_dir, f) for f in ("spread_w2.json", "qoi_cd.json"))
+            fresh = os.path.isfile(w2p) and os.path.isfile(cdp) and os.path.getmtime(w2p) >= os.path.getmtime(cdp)
+            w2 = B.load_json(w2p) if fresh else None   # else still the native max|p| score
+            v, f = ellipse_vals(js, w2)
+            put(tab, model, seed, {off + k: v[k] for k in range(3)})
+            fl = floor.setdefault(tab, [None] * 6)
+            for k in range(3):
+                if fl[off + k] is None:
+                    fl[off + k] = f[k]
         elif kind == "fields":
             vals, fe = B.field_vals(js)   # [ratio in, ratio out, W2 in, W2 out], [floor in, out]
             put("S", model, seed, {0: vals[0], 1: vals[2], 3: vals[1], 4: vals[3]})
@@ -178,10 +197,11 @@ def main():
             if fl[1] is None and fe[0] is not None:
                 fl[1], fl[4] = fe
         else:
-            put("S", model, seed, {2: B.w2_over(js, B.HO_OLD), 5: B.w2_over(js, B.HO_NEW)})
+            v, f = shell_qoi(js)
+            put("S", model, seed, {2: v[0], 5: v[1]})
             fl = floor.setdefault("S", [None] * 6)
-            if fl[2] is None and B.floor_over(js, B.HO_OLD) is not None:
-                fl[2], fl[5] = B.floor_over(js, B.HO_OLD), B.floor_over(js, B.HO_NEW)
+            if fl[2] is None and f[0] is not None:
+                fl[2], fl[5] = f
 
     s, e = B.read_text(os.path.join(status_dir, "_start")), B.read_text(os.path.join(status_dir, "_end"))
     if alive:
