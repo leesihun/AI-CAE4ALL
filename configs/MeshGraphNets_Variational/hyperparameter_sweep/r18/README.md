@@ -1,23 +1,25 @@
-# Round 18 (B300 node 135): the paper's three tables, 3 seeds
+# Round 18 (B300 node 135): the paper's two tables, 3 seeds
 
-Every cell of the HI-MGN-V paper's tables (EllipseFlow, Wing, Shell buckling) as a
+Every cell of the HI-MGN-V paper's tables (EllipseFlow, Shell buckling) as a
 3-seed mean ± std: HI-MGN-V hybrid, deterministic HI-MGN, LDGN and SAR, seeds 42-44.
 aarl keeps only the s42 hybrid runs of Wing and EllipseFlow, for figures.
+
+Wing was dropped on 2026-12-10. There, W2 does not punish too little scatter: the mean
+field alone scores like the reference states. Its training file (`wing_s5.h5`, every
+fifth state) is also not the upstream LDGN/SAR one (all 250 states per simulation).
 
 | example | jobs | trains here |
 | --- | --- | --- |
 | EllipseFlow | `eflow_{m}_s*` train + interpolation (50 sims); `eflowx_{m}_s*` extrapolation (LowRe/HighRe/Thin/Thick, 200 sims) from the same checkpoint | yes |
-| Wing | `wing_{m}_s*` train + the 16 test wings (unsteady 8 / steady 8) | yes |
 | Shell | r16 `hybrid_e120_s*`, r17 `himgn_det/sar/ldgn_s*` and their `fields_*` rows | no: the r16/r17 checkpoints and scores are re-used; only what is missing runs |
 
-Scores: Wing / EllipseFlow by `lino_scores.py` (R, W2 joint, W2 QoI: Wing C_L,
-EllipseFlow C_D) against the raw upstream states in `dataset/probabilistic/lino_raw/`,
+Scores: EllipseFlow by `lino_scores.py` (R, W2 joint, W2 QoI: C_D) against the raw upstream states in `dataset/probabilistic/lino_raw/`,
 after `pack_rollouts.py` packs the rollouts per simulation; Shell by r16/r17's
 `plots.py` and `field_scores.py`. `brief.py` prints the lines to type back.
 
-Data (copy to `dataset/probabilistic/` on the node): `wing_s5.h5`, `wing_infer_t0.h5`,
-`wing_infer.h5`, `ellipseflow.h5`, `ellipseflow_infer_t0.h5`, `ellipseflow_infer.h5`,
-`ellipseflow_extrap_infer_t0.h5`, `ellipseflow_extrap_infer.h5`, `lino_raw/` (11 files),
+Data (copy to `dataset/probabilistic/` on the node): `ellipseflow.h5`,
+`ellipseflow_infer_t0.h5`, `ellipseflow_infer.h5`, `ellipseflow_extrap_infer_t0.h5`,
+`ellipseflow_extrap_infer.h5`, `lino_raw/` (10 files),
 plus the Shell files of r17 (`ex3_shell_buckling.h5`, `ex3_shell_buckling_infer.h5`).
 
 Run: `bash configs/MeshGraphNets_Variational/hyperparameter_sweep/r18/run_135.sh`
@@ -30,63 +32,51 @@ resumes from `<checkpoint>.resume`). It refuses to start while an r16/r17 runner
 
 | # | job | method | card | train | note |
 | --- | --- | --- | --- | --- | --- |
-| 0 | wing_hybrid_s42 | mgnv | 0 | yes |  |
-| 1 | wing_himgn_det_s42 | mgnv | 1 | yes |  |
-| 2 | wing_sar_s42 | sar | 2 | yes |  |
-| 3 | wing_ldgn_s42 | ldgn | 3 | yes |  |
-| 4 | eflow_hybrid_s42 | mgnv | 4 | yes |  |
-| 5 | eflow_himgn_det_s42 | mgnv | 5 | yes |  |
-| 6 | eflow_sar_s42 | sar | 6 | yes |  |
-| 7 | eflow_ldgn_s42 | ldgn | 7 | yes |  |
-| 8 | eflow_himgn_det_s43 | mgnv | 0 | yes |  |
-| 9 | eflow_sar_s43 | sar | 1 | yes |  |
-| 10 | eflow_ldgn_s43 | ldgn | 2 | yes |  |
-| 11 | wing_hybrid_s43 | mgnv | 3 | yes |  |
-| 12 | wing_himgn_det_s43 | mgnv | 4 | yes |  |
-| 13 | wing_sar_s43 | sar | 5 | yes |  |
-| 14 | wing_ldgn_s43 | ldgn | 6 | yes |  |
-| 15 | eflow_hybrid_s43 | mgnv | 7 | yes |  |
-| 16 | wing_sar_s44 | sar | 0 | yes |  |
-| 17 | wing_ldgn_s44 | ldgn | 1 | yes |  |
-| 18 | eflow_hybrid_s44 | mgnv | 2 | yes |  |
-| 19 | eflow_himgn_det_s44 | mgnv | 3 | yes |  |
-| 20 | eflow_sar_s44 | sar | 4 | yes |  |
-| 21 | eflow_ldgn_s44 | ldgn | 5 | yes |  |
-| 22 | wing_hybrid_s44 | mgnv | 6 | yes |  |
-| 23 | wing_himgn_det_s44 | mgnv | 7 | yes |  |
-| 24 | hybrid_e120_s42 | mgnv | 0 | yes | Shell, r16's config |
-| 25 | hybrid_e120_s43 | mgnv | 1 | yes | Shell, r16's config |
-| 26 | hybrid_e120_s44 | mgnv | 2 | yes | Shell, r16's config |
-| 27 | himgn_det_s42 | mgnv | 3 | yes | Shell, r17's config |
-| 28 | himgn_det_s43 | mgnv | 4 | yes | Shell, r17's config |
-| 29 | himgn_det_s44 | mgnv | 5 | yes | Shell, r17's config |
-| 30 | sar_s42 | sar | 6 | yes | Shell, r17's config |
-| 31 | sar_s43 | sar | 7 | yes | Shell, r17's config |
-| 32 | sar_s44 | sar | - | yes | Shell, r17's config |
-| 33 | ldgn_s42 | ldgn | - | yes | Shell, r17's config |
-| 34 | ldgn_s43 | ldgn | - | yes | Shell, r17's config |
-| 35 | ldgn_s44 | ldgn | - | yes | Shell, r17's config |
-| 36 | fields_hybrid_e120_s42 | mgnv | - | - | Shell, r17's config |
-| 37 | fields_hybrid_e120_s43 | mgnv | - | - | Shell, r17's config |
-| 38 | fields_hybrid_e120_s44 | mgnv | - | - | Shell, r17's config |
-| 39 | fields_himgn_det_s42 | mgnv | - | - | Shell, r17's config |
-| 40 | fields_himgn_det_s43 | mgnv | - | - | Shell, r17's config |
-| 41 | fields_himgn_det_s44 | mgnv | - | - | Shell, r17's config |
-| 42 | fields_sar_s42 | sar | - | - | Shell, r17's config |
-| 43 | fields_sar_s43 | sar | - | - | Shell, r17's config |
-| 44 | fields_sar_s44 | sar | - | - | Shell, r17's config |
-| 45 | fields_ldgn_s42 | ldgn | - | - | Shell, r17's config |
-| 46 | fields_ldgn_s43 | ldgn | - | - | Shell, r17's config |
-| 47 | fields_ldgn_s44 | ldgn | - | - | Shell, r17's config |
-| 48 | eflowx_hybrid_s42 | mgnv | - | - | waits for eflow_hybrid_s42 |
-| 49 | eflowx_hybrid_s43 | mgnv | - | - | waits for eflow_hybrid_s43 |
-| 50 | eflowx_hybrid_s44 | mgnv | - | - | waits for eflow_hybrid_s44 |
-| 51 | eflowx_himgn_det_s42 | mgnv | - | - | waits for eflow_himgn_det_s42 |
-| 52 | eflowx_himgn_det_s43 | mgnv | - | - | waits for eflow_himgn_det_s43 |
-| 53 | eflowx_himgn_det_s44 | mgnv | - | - | waits for eflow_himgn_det_s44 |
-| 54 | eflowx_sar_s42 | sar | - | - | waits for eflow_sar_s42 |
-| 55 | eflowx_sar_s43 | sar | - | - | waits for eflow_sar_s43 |
-| 56 | eflowx_sar_s44 | sar | - | - | waits for eflow_sar_s44 |
-| 57 | eflowx_ldgn_s42 | ldgn | - | - | waits for eflow_ldgn_s42 |
-| 58 | eflowx_ldgn_s43 | ldgn | - | - | waits for eflow_ldgn_s43 |
-| 59 | eflowx_ldgn_s44 | ldgn | - | - | waits for eflow_ldgn_s44 |
+| 0 | eflow_hybrid_s42 | mgnv | 0 | yes |  |
+| 1 | eflow_himgn_det_s42 | mgnv | 1 | yes |  |
+| 2 | eflow_sar_s42 | sar | 2 | yes |  |
+| 3 | eflow_ldgn_s42 | ldgn | 3 | yes |  |
+| 4 | eflow_hybrid_s43 | mgnv | 3 | yes |  |
+| 5 | eflow_himgn_det_s43 | mgnv | 4 | yes |  |
+| 6 | eflow_sar_s43 | sar | 5 | yes |  |
+| 7 | eflow_ldgn_s43 | ldgn | 6 | yes |  |
+| 8 | eflow_hybrid_s44 | mgnv | 6 | yes |  |
+| 9 | eflow_himgn_det_s44 | mgnv | 7 | yes |  |
+| 10 | eflow_sar_s44 | sar | 0 | yes |  |
+| 11 | eflow_ldgn_s44 | ldgn | 1 | yes |  |
+| 12 | hybrid_e120_s42 | mgnv | 2 | yes | Shell, r16's config |
+| 13 | hybrid_e120_s43 | mgnv | 4 | yes | Shell, r16's config |
+| 14 | hybrid_e120_s44 | mgnv | 5 | yes | Shell, r16's config |
+| 15 | himgn_det_s42 | mgnv | 7 | yes | Shell, r17's config |
+| 16 | himgn_det_s43 | mgnv | 0 | yes | Shell, r17's config |
+| 17 | himgn_det_s44 | mgnv | 1 | yes | Shell, r17's config |
+| 18 | sar_s42 | sar | 2 | yes | Shell, r17's config |
+| 19 | sar_s43 | sar | 3 | yes | Shell, r17's config |
+| 20 | sar_s44 | sar | 4 | yes | Shell, r17's config |
+| 21 | ldgn_s42 | ldgn | 5 | yes | Shell, r17's config |
+| 22 | ldgn_s43 | ldgn | 6 | yes | Shell, r17's config |
+| 23 | ldgn_s44 | ldgn | 7 | yes | Shell, r17's config |
+| 24 | fields_hybrid_e120_s42 | mgnv | 0 | - | Shell, r17's config |
+| 25 | fields_hybrid_e120_s43 | mgnv | 1 | - | Shell, r17's config |
+| 26 | fields_hybrid_e120_s44 | mgnv | 2 | - | Shell, r17's config |
+| 27 | fields_himgn_det_s42 | mgnv | 3 | - | Shell, r17's config |
+| 28 | fields_himgn_det_s43 | mgnv | 4 | - | Shell, r17's config |
+| 29 | fields_himgn_det_s44 | mgnv | 5 | - | Shell, r17's config |
+| 30 | fields_sar_s42 | sar | 6 | - | Shell, r17's config |
+| 31 | fields_sar_s43 | sar | 7 | - | Shell, r17's config |
+| 32 | fields_sar_s44 | sar | - | - | Shell, r17's config |
+| 33 | fields_ldgn_s42 | ldgn | - | - | Shell, r17's config |
+| 34 | fields_ldgn_s43 | ldgn | - | - | Shell, r17's config |
+| 35 | fields_ldgn_s44 | ldgn | - | - | Shell, r17's config |
+| 36 | eflowx_hybrid_s42 | mgnv | - | - | waits for eflow_hybrid_s42 |
+| 37 | eflowx_hybrid_s43 | mgnv | - | - | waits for eflow_hybrid_s43 |
+| 38 | eflowx_hybrid_s44 | mgnv | - | - | waits for eflow_hybrid_s44 |
+| 39 | eflowx_himgn_det_s42 | mgnv | - | - | waits for eflow_himgn_det_s42 |
+| 40 | eflowx_himgn_det_s43 | mgnv | - | - | waits for eflow_himgn_det_s43 |
+| 41 | eflowx_himgn_det_s44 | mgnv | - | - | waits for eflow_himgn_det_s44 |
+| 42 | eflowx_sar_s42 | sar | - | - | waits for eflow_sar_s42 |
+| 43 | eflowx_sar_s43 | sar | - | - | waits for eflow_sar_s43 |
+| 44 | eflowx_sar_s44 | sar | - | - | waits for eflow_sar_s44 |
+| 45 | eflowx_ldgn_s42 | ldgn | - | - | waits for eflow_ldgn_s42 |
+| 46 | eflowx_ldgn_s43 | ldgn | - | - | waits for eflow_ldgn_s43 |
+| 47 | eflowx_ldgn_s44 | ldgn | - | - | waits for eflow_ldgn_s44 |

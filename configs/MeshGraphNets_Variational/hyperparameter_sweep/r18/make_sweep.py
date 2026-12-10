@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
-"""Round 18 (B300 node 135): the HI-MGN-V paper's three benchmarks, 3 seeds each, one queue.
+"""Round 18 (B300 node 135): the HI-MGN-V paper's two benchmarks, 3 seeds each, one queue.
 
     python configs/MeshGraphNets_Variational/hyperparameter_sweep/r18/make_sweep.py [--plan]
 
 Writes the configs of this folder, jobs.txt, run_135.sh and the job block of README.md.
 
 Jobs (the paper's rows: HI-MGN det, LDGN, SAR, HI-MGN-V hybrid; seeds 42, 43, 44):
-  wing_<m>_s<seed>    train + infer on the upstream LDGN/SAR Wing (dataset/probabilistic/wing_s5.h5,
-                      16 held-out wings, 3,000 draws each; det: one field), scored by lino_scores.py.
-  eflow_<m>_s<seed>   the same on EllipseFlow (ellipseflow.h5; the 50 interpolation simulations,
-                      200 draws each), the interpolation column.
+  eflow_<m>_s<seed>   train + infer on the upstream LDGN/SAR EllipseFlow (dataset/probabilistic/
+                      ellipseflow.h5; the 50 interpolation simulations, 200 draws each; det: one
+                      field), scored by lino_scores.py: the interpolation column.
   eflowx_<m>_s<seed>  inference only, eflow_<m>_s<seed>'s checkpoint on the 200 extrapolation
                       simulations (LowRe / HighRe / Thin / Thick, pooled), 200 draws each.
   Shell rows          the ex3 jobs of rounds 16 / 17 under their own configs and names
                       (hybrid_e120, himgn_det, sar, ldgn and their fields_* jobs). run_node.sh
                       skips every one whose checkpoint and scores are there already, and trains
                       / scores the rest.
-MGN-V configs: configs/MeshGraphNets_Variational/validation/{wing,ellipseflow}/config_*_s42.txt
+Wing was dropped 2026-12-10: W2 does not punish too little scatter there (the mean field alone
+scores like the reference states), and its training file is a stride-5 subset upstream does not use.
+MGN-V configs: configs/MeshGraphNets_Variational/validation/ellipseflow/config_*_s42.txt
 (the aarl s42 recipe) with the data under dataset/probabilistic/, the run under output/b300_r18/ and
 training_seed = the seed (split_seed and hierarchy_seed stay 42: one split, one hierarchy).
-SAR / LDGN configs: the r17 Shell recipe's structure with the upstream Wing / EllipseFlow
+SAR / LDGN configs: the r17 Shell recipe's structure with the upstream EllipseFlow
 hyperparameters (BASELINES below).
 """
 import argparse
@@ -45,28 +46,16 @@ METHOD = {"hybrid": "mgnv", "himgn_det": "mgnv", "sar": "sar", "ldgn": "ldgn"}
 
 # ds -> the validation folder, the files, the draws, the MGN-V names of the aarl s42 runs.
 SETS = {
-    "wing": dict(src="wing", train="wing_s5.h5", infer="wing_infer_t0.h5", evals="wing_infer.h5",
-                 draws=3000, output_var=1, cond_var=3, node_types="False", channel="0", label="p",
-                 edge_r="0.0208", what="Wing (pressure on a wing)"),
     "eflow": dict(src="ellipseflow", train="ellipseflow.h5", infer="ellipseflow_infer_t0.h5",
                   evals="ellipseflow_infer.h5", draws=200, output_var=3, cond_var=1, node_types="True",
                   channel="2", label="p", edge_r="0.0353", what="EllipseFlow (u, v, p around an ellipse)"),
 }
 EXTRAP = dict(infer="ellipseflow_extrap_infer_t0.h5", evals="ellipseflow_extrap_infer.h5")
 
-# Upstream (tum-pbs dgn4cfd examples/Wing, examples/EllipseFlow) recipes. The epoch caps are the
+# Upstream (tum-pbs dgn4cfd examples/EllipseFlow) recipes. The epoch caps are the
 # upstream ones converted to this port's epoch (one state per training simulation); upstream stops
 # on the plateau LR threshold, so the cap is only a bound.
 BASELINES = {
-    ("sar", "wing"): dict(
-        vae=dict(vae_num_layers=2, vae_d_model=128, vae_dropout=0.1, vae_kl_weight="1e-6", vae_noise_std=0.01,
-                 vae_batch_size=32, vae_grad_accum=2, vae_learningr="1e-4", vae_lr_factor=0.1,
-                 vae_lr_patience=250, vae_lr_threshold="1e-6", vae_training_epochs=2251),
-        main=dict(sar_num_iters=3, sar_num_cond_layers=8, sar_num_ar_layers=8, sar_num_sampler_layers=8,
-                  sar_d_model=128, sar_num_slices=64, sar_num_heads=8, sar_dropout=0.1, sar_noise_std=0.01,
-                  sar_sampler_batch_size=4, sar_batch_size=8, sar_grad_accum=4, sar_learningr="1e-3",
-                  sar_lr_factor=0.1, sar_lr_patience=100, sar_lr_threshold="1e-5", sar_training_epochs=1708),
-        sample=dict(sample_steps="20, 11, 2")),
     ("sar", "eflow"): dict(
         vae=dict(vae_num_layers=2, vae_d_model=128, vae_dropout=0.1, vae_kl_weight="1e-6", vae_noise_std=0.01,
                  vae_batch_size=64, vae_grad_accum=1, vae_learningr="1e-4", vae_lr_factor=0.1,
@@ -76,17 +65,6 @@ BASELINES = {
                   sar_sampler_batch_size=4, sar_batch_size=8, sar_grad_accum=4, sar_learningr="1e-3",
                   sar_lr_factor=0.1, sar_lr_patience=20, sar_lr_threshold="1e-5", sar_training_epochs=294),
         sample=dict(sample_steps="10, 7, 4, 1")),   # upstream test_sar.ipynb: linspace(10, 1, 4)
-    ("ldgn", "wing"): dict(
-        vae=dict(vae_depths="2, 2, 1", vae_fnns_depth=2, vae_fnns_width=126, vae_latent_features=1,
-                 vae_aggr="sum", vae_dropout=0.1, vae_norm_latents="True", vae_kl_reg="1e-6",
-                 vae_batch_size=32, vae_grad_accum=1, vae_learningr="1e-4", vae_lr_factor=0.1,
-                 vae_lr_patience=250, vae_lr_threshold="1e-8", vae_training_epochs=4415),
-        main=dict(ldgn_depths="1, 2, 2, 2", ldgn_fnns_depth=2, ldgn_fnns_width=128, ldgn_aggr="sum",
-                  ldgn_dropout=0.1, ldgn_diffusion_steps=1000, ldgn_schedule="linear",
-                  ldgn_learnable_variance="True", ldgn_lambda_vlb="1e-3", ldgn_step_sampler="importance",
-                  ldgn_batch_size=32, ldgn_grad_accum=1, ldgn_learningr="1e-4", ldgn_lr_factor=0.1,
-                  ldgn_lr_patience=250, ldgn_lr_threshold="1e-8", ldgn_training_epochs=4006),
-        sample=dict(sample_steps=50, sample_step_schedule="linear")),
     ("ldgn", "eflow"): dict(
         extra=dict(rel_pos_ratios="1, 2, 4, 8, 16"),
         vae=dict(vae_depths="2, 2, 1", vae_fnns_depth=2, vae_fnns_width=126, vae_latent_features=1,
@@ -225,7 +203,7 @@ def baseline_text(ds, m, seed, kind):
     name = m.upper()
     head = [f"B300 round 18, job {ds}_{m}_s{seed}: {name} baseline on the upstream LDGN/SAR {s['what']}",
             f"benchmark, seed {seed}. {'Training' if kind == 'train' else 'Inference (save_rollouts; run_node.sh packs and scores them)'}.",
-            f"Upstream examples/{'Wing' if ds == 'wing' else 'EllipseFlow'} hyperparameters on the HI-MGN-V data and split",
+            "Upstream examples/EllipseFlow hyperparameters on the HI-MGN-V data and split",
             f"(dataset/probabilistic/{s['train']}, grouped by sim_idx, one random state per training",
             "simulation per epoch). Port deviations, as in the Shell runs: no Dirichlet mask (u, v at the",
             "inlet / wall are generated), the conditioner rows as node conditions, the grouped split, the",
@@ -264,16 +242,16 @@ def build_jobs():
                     xt = "\n".join(lines[:hl]) + "\n" + extrap_text("\n".join(lines[hl:]) + "\n",
                                                                      f"{OUT}/{jid}", f"{OUT}/{xid}")
                     written[xn] = extrap_head(xt, jid)
-    # Card of setting s (0-3 wing, 4-7 eflow) for seed index k: (s + 3 k) % 8, at slot 8 k + card.
-    order = [None] * 24
+    # Card of setting s (0-3) for seed index k: (s + 3 k) % 8, so the seeds of a setting sit on
+    # different cards; then the next jobs fill every card to PER_CARD slots (the least-loaded card
+    # first, never the card of another seed of the same job).
     settings = [(ds, m) for ds in SETS for m in MODELS]
+    jobs = []
     for k, seed in enumerate(SEEDS):
         for si, (ds, m) in enumerate(settings):
-            card = (si + 3 * k) % len(CARDS)
             job = trains[(ds, m, seed)]
-            job.card = CARDS[card]
-            order[8 * k + card] = job
-    jobs = list(order)
+            job.card = CARDS[(si + 3 * k) % len(CARDS)]
+            jobs.append(job)
     for rnd, jid in SHELL:
         d = f"configs/MeshGraphNets_Variational/hyperparameter_sweep/r{rnd}"
         meth = "sar" if "sar_" in jid else "ldgn" if "ldgn_" in jid else "mgnv"
@@ -284,9 +262,16 @@ def build_jobs():
             xid = f"eflowx_{m}_s{seed}"
             jobs.append(Job(xid, METHOD[m], "-", cfg_rel(f"config_infer_{xid}.txt"),
                             note=f"waits for eflow_{m}_s{seed}"))
-    # The first round of every slot: slots 24-31 (the fourth pass over the cards) take jobs 24-31.
-    for j, job in enumerate(jobs[24:32]):
-        job.card = CARDS[j % len(CARDS)]
+    n_slots = PER_CARD * len(CARDS)
+    load = {c: sum(j.card == c for j in jobs) for c in CARDS}
+    for job in jobs[len(trains):n_slots]:
+        stem = job.name.rsplit("_s", 1)[0]
+        taken = {j.card for j in jobs if j.card != "-" and j.name.rsplit("_s", 1)[0] == stem}
+        c = min((c for c in CARDS if load[c] < PER_CARD and c not in taken), key=lambda c: (load[c], c))
+        job.card = c
+        load[c] += 1
+    # Slot order = job order: GPUS in run_135.sh names the card of each first-round job.
+    jobs = [j for j in jobs if j.card != "-"] + [j for j in jobs if j.card == "-"]
     return jobs, written
 
 
@@ -298,7 +283,7 @@ def write_jobs(jobs):
     lines = [f"# B300 round 18 ({ROUND}): node job method train_config infer_config. Generated by make_sweep.py.",
              "# Job k starts on slot k (run_135.sh's GPUS names its card); train config '-' = inference only on",
              "# the checkpoint the infer config names (it waits when a job of this table trains it).",
-             "# wing_* / eflow_* / eflowx_* jobs are packed (pack_rollouts.py) and scored (lino_scores.py ->",
+             "# eflow_* / eflowx_* jobs are packed (pack_rollouts.py) and scored (lino_scores.py ->",
              "# <run>/lino_scores.json); the Shell rows keep the r16 / r17 names, configs and scoring.",
              "# A job whose checkpoint and score files exist already is skipped (run_node.sh need_train)."]
     lines += [f"{NODE} {j.name} {j.method} {j.train} {j.infer}" for j in jobs]
@@ -310,7 +295,7 @@ def write_run_135(jobs):
     per_card = "; ".join(f"{c}: {' + '.join(j.name for j in slots if j.card == c)}" for c in CARDS)
     text = f"""\
 #!/usr/bin/env bash
-# B300 round 18 (HI-MGN-V paper: Wing, EllipseFlow x {{HI-MGN det, LDGN, SAR, HI-MGN-V hybrid}} x 3 seeds,
+# B300 round 18 (HI-MGN-V paper: EllipseFlow x {{HI-MGN det, LDGN, SAR, HI-MGN-V hybrid}} x 3 seeds,
 # plus the Shell rows of rounds 16-17 where their results are missing), node 135: see run_node.sh
 # (order of work, overrides) and README.md (the jobs).
 # WRITTEN BY make_sweep.py: {len(jobs)} jobs over {len(slots)} slots ({PER_CARD} per card) on GPUs {', '.join(CARDS)}.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# B300 round 18 (the HI-MGN-V paper's three benchmarks x {HI-MGN det, LDGN, SAR, HI-MGN-V
-# hybrid} x seeds 42-44: Wing and EllipseFlow trained here, the Shell rows of rounds 16-17
+# B300 round 18 (the HI-MGN-V paper's two benchmarks x {HI-MGN det, LDGN, SAR, HI-MGN-V
+# hybrid} x seeds 42-44: EllipseFlow trained here, the Shell rows of rounds 16-17
 # re-used where they finished) on node 135's 8 cards as one queue.
 # Do not call this file directly; run, from the repo root or anywhere:
 #
@@ -30,8 +30,8 @@
 #   2. data         every dataset a config names exists (exact case), and so
 #                   does the checkpoint of every inference-only job; the ex3 files
 #                   are the augmented ones (210 geometries, 13440 samples; held-out
-#                   16 geometries x 256 draws); wing_s5.h5 has 50000 samples,
-#                   ellipseflow.h5 57010, the t = 0 inference files 16 / 50 / 200; the raw
+#                   16 geometries x 256 draws); ellipseflow.h5 has 57010
+#                   samples, the t = 0 inference files 50 / 200; the raw
 #                   truth of lino_scores.py is in dataset/probabilistic/lino_raw/.
 #   3. --check      the launcher's full preflight on every config of the queue,
 #                   8 at a time (inference configs without the path layer while
@@ -39,7 +39,7 @@
 #   Any failure in 0-3 aborts before a GPU-hour is spent, says why, and
 #   prints a one-line block to type back.
 #   4. jobs         per job: train (none for a '-' job, or when the checkpoint is there:
-#                   below), then its inference. wing_* / eflow_* / eflowx_*: every draw is
+#                   below), then its inference. eflow_* / eflowx_*: every draw is
 #                   saved, packed (pack_rollouts.py: one .npy per held-out simulation, the
 #                   .h5 files deleted) and scored against the raw upstream states
 #                   (lino_scores.py -> <inference_output_dir>/lino_scores.json: realism
@@ -191,9 +191,8 @@ is_foreign() {   # i -> 0 when the job's infer config is not in this round's fol
 cfg_round_dir() {   # i -> the folder of the job's infer config (its round: ../plots.py, field_scores.py)
     dirname "$REPO_ROOT/${JOB_INFER[$1]}"
 }
-lino_kind() {   # jid -> the lino_scores.py dataset of a Wing / EllipseFlow job, or ""
+lino_kind() {   # jid -> the lino_scores.py dataset of an EllipseFlow job, or ""
     case "$1" in
-        wing_*)   echo wing ;;
         eflowx_*) echo ellipseflow_extrap ;;
         eflow_*)  echo ellipseflow ;;
         *)        echo "" ;;
@@ -878,12 +877,12 @@ PY
 # Each file by name: the sample count it must have (the ex3 files of rounds 8-14 carry the
 # same names with fewer geometries).
 if [ -s "$TRAINSET_LIST" ]; then
-    "$MGNV_PYTHON" - "$TRAINSET_LIST" <<'PY' || die "a training file is not the right one (above): copy it again from the r18 dataset folder (ex3_shell_buckling.h5 10.08 GB / wing_s5.h5 9.83 GB / ellipseflow.h5 4.96 GB) to dataset/probabilistic/."
+    "$MGNV_PYTHON" - "$TRAINSET_LIST" <<'PY' || die "a training file is not the right one (above): copy it again from the r18 dataset folder (ex3_shell_buckling.h5 10.08 GB / ellipseflow.h5 4.96 GB) to dataset/probabilistic/."
 import os
 import sys
 import h5py
 WANT = {"ex3_shell_buckling.h5": dict(num_samples=13440, n_shapes_packed=210),
-        "wing_s5.h5": dict(num_samples=50000), "ellipseflow.h5": dict(num_samples=57010)}
+        "ellipseflow.h5": dict(num_samples=57010)}
 bad = False
 for line in open(sys.argv[1]).read().splitlines():
     p, attr = line.split("\t")
@@ -912,7 +911,6 @@ import os
 import sys
 import h5py
 WANT = {"ex3_shell_buckling_infer.h5": dict(draws_per_shape=256, num_samples=4096, n_shapes_packed=16),
-        "wing_infer_t0.h5": dict(num_samples=16), "wing_infer.h5": dict(num_samples=4000),
         "ellipseflow_infer_t0.h5": dict(num_samples=50), "ellipseflow_infer.h5": dict(num_samples=4146),
         "ellipseflow_extrap_infer_t0.h5": dict(num_samples=200),
         "ellipseflow_extrap_infer.h5": dict(num_samples=16256)}
@@ -938,7 +936,6 @@ fi
 NEED_RAW=""
 for i in "${!JOB_IDS[@]}"; do
     case "$(lino_kind "${JOB_IDS[$i]}")" in
-        wing) need_infer "$i" && NEED_RAW="$NEED_RAW pOnWingInDist.h5" ;;
         ellipseflow) need_infer "$i" && NEED_RAW="$NEED_RAW uvpAroundEllipseInDist.h5 TimeEllipseInDist.npy" ;;
         ellipseflow_extrap) need_infer "$i" && for s in LowRe HighRe Thin Thick; do
             NEED_RAW="$NEED_RAW uvpAroundEllipse$s.h5 TimeEllipse$s.npy"; done ;;

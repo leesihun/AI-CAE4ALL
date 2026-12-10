@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The lines to type back for B300 round 18: the paper's three tables (EllipseFlow, Wing,
-Shell buckling), every model cell a 3-seed mean ~ std.
+"""The lines to type back for B300 round 18: the paper's two tables (EllipseFlow, Shell
+buckling; Wing dropped 2026-12-10), every model cell a 3-seed mean ~ std.
 
     python configs/MeshGraphNets_Variational/hyperparameter_sweep/r18/brief.py
 
@@ -9,27 +9,25 @@ Standard library only, any Python 3.8+, while the jobs run or after.
     ==== TYPE THIS BACK ====
     R18 31h D40/60 F0 r8 q12
     E fl -/81/75|-/84/80 hyb 95/88/70|110/97/90~3/2/4|5/4/3 det 210/230/150|250/260/190 sar ... ldgn ...
-    W fl -/40/38|-/0/0 hyb ... det ... sar ... ldgn ...
     S fl -/140/30|-/138/28 hyb ... det ... sar ... ldgn ...
     ==== END ====
 
 Line 1: run hours; done / jobs; failures (the first one as F:<job#>:<stage>); r = training,
     inferring or waiting for a checkpoint; q = not started; s = was running when the run died
     (run run_135.sh again: it resumes); p = done, but the score file is missing.
-Lines 2-4, one per table (E = EllipseFlow, W = Wing, S = Shell), x100. Each model entry is
+Lines 2-3, one per table (E = EllipseFlow, S = Shell), x100. Each model entry is
     R/W2 joint/W2 QoI of the first group | the same of the second group, then '~' and the
     standard deviation over seeds (n - 1) of the same six values, then ':n' when only n < 3
     seeds are in. Groups:
         E  interpolation (InDist, 50 sims) | extrapolation (LowRe+HighRe+Thin+Thick, 200 pooled)
-        W  unsteady wings (0,1,2,3,5,7,9,11) | nearly steady wings (the other 8)
         S  shape_idx 150-157 (inside the training range) | 200-207 (outside)
     fl = the reference alone (its own A/B halves), so R is '-'; model-independent, from the
     first scored job.
-    E / W: ./lino_scores.json, the pooled aggregate (summary.<group>.pooled.<metric>.p50:
+    E: ./lino_scores.json, the pooled aggregate (summary.<group>.pooled.<metric>.p50:
     RMS over the group's simulations, normalized by the group's RMS scatter, median over
-    splits), so the zero-scatter cases (the steady wings, EllipseFlow sim 10) count without
+    splits), so the zero-scatter cases (EllipseFlow sim 10) count without
     blowing up. R = summed generated-to-reference distance / summed reference-to-reference
-    distance. QoI: EllipseFlow C_D, Wing C_L.
+    distance. QoI: C_D.
     S: R and W2 joint from the fields_* jobs (../field_scores.py: realism ratio, field W2;
     r16 / r17 runs), W2 QoI = u_max W2 from the spread jobs (spread_w2.json; hybrid_e120 of
     r16, himgn_det / sar / ldgn of r17). fl = field W2 floor / QoI W2 floor.
@@ -52,7 +50,7 @@ NODE = "135"
 MODELS = [("hyb", "hybrid"), ("det", "himgn_det"), ("sar", "sar"), ("ldgn", "ldgn")]
 SHELL = {"hybrid_e120": "hybrid", "himgn_det": "himgn_det", "sar": "sar", "ldgn": "ldgn"}
 JID_RE = re.compile(r"^(.+)_s(\d+)$")
-LINO_GROUPS = {"W": ("unsteady", "steady"), "E": ("all",), "X": ("all",)}
+LINO_GROUPS = {"E": ("all",), "X": ("all",)}
 
 
 def lino_vals(js, group):
@@ -69,7 +67,7 @@ def classify(jid):
     if not m:
         return None
     name, seed = m.group(1), int(m.group(2))
-    for pre, table, off in (("wing_", "W", 0), ("eflowx_", "E", 3), ("eflow_", "E", 0)):
+    for pre, table, off in (("eflowx_", "E", 3), ("eflow_", "E", 0)):
         if name.startswith(pre):
             return table, off, name[len(pre):], seed, "lino"
     if name.startswith("fields_") and name[7:] in SHELL:
@@ -203,7 +201,7 @@ def main():
 
     print("==== TYPE THIS BACK ====")
     print(line1)
-    for tab in ("E", "W", "S"):
+    for tab in ("E", "S"):
         fl = floor.get(tab)
         parts = [tab, "fl " + ("/".join(B.x100(x) for x in fl[:3]) + "|" + "/".join(B.x100(x) for x in fl[3:])
                                if fl else "-")]
