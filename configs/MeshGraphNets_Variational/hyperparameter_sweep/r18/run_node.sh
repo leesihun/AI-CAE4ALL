@@ -42,8 +42,9 @@
 #                   rows are: eflow_* / eflowx_* save every draw, ../field_scores.py
 #                   scores them against the states of ellipseflow(_extrap)_infer.h5
 #                   (field_scores.json: realism ratio R, W2 of the joint field, its floor;
-#                   the .h5 files are then deleted) and ../plots.py the QoI (spread_w2.json:
-#                   W2 of max|p| per simulation, its floor). The Shell rows score as in
+#                   ../qoi_cd.py the drag coefficient C_D of every field and state (into
+#                   spread_values.npz; the .h5 files are then deleted) and ../plots.py the
+#                   QoI (spread_w2.json: W2 of C_D per simulation, its floor). The Shell rows score as in
 #                   their round: spread_metrics.json + plots.py, fields_* field_scores.py,
 #                   and round 17's det ensemble.py.
 #   5. summary      ok / the failed stage per job, r17's ensemble.py, then the brief.py block.
