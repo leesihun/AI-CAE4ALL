@@ -99,7 +99,10 @@ def validate_sar(ctx: SpecValidationContext) -> None:
             ctx.add("SAR-STEPS-001", Severity.ERROR,
                     "sample_steps must be positive integers (flow-matching steps per scale).",
                     field_name="sample_steps")
-        elif len(steps) not in (1, num_iters):
+        # Inference reads the scale count from the checkpoint, so a config without
+        # sar_num_iters says nothing about it there (sampler.py checks at load).
+        elif len(steps) not in (1, num_iters) and (
+                "sar_num_iters" in values or ctx.mode in ("train", "train_sar")):
             ctx.add("SAR-STEPS-002", Severity.ERROR,
                     f"sample_steps lists {len(steps)} values but sar_num_iters is {num_iters}: "
                     "give one value per scale (coarse to fine) or a single value for all.",
