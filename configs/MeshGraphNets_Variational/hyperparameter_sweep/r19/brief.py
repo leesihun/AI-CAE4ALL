@@ -10,16 +10,17 @@ Without the node it takes the one whose run_logs/<node> exists here. Standard li
 any Python 3.8+, while the jobs run or after.
 
     ==== TYPE THIS BACK ====                ==== TYPE THIS BACK ====
-    R19 135 31h D20/48 F0 r8 q20            R19 136 31h D12/24 F0 r12 q0
-    S fl 30/97/96|28/97/97 hyb ...          E fl ... hyb ... det ... sar ... ldgn ...
-    SA fl ... loc ... glo ... kl ... e60 .. W fl ... hyb ... det ... sar ... ldgn ...
-    XE fl ... e240 ... b8 ... vx2 ... vh    ==== END ====
-    XW fl ... e240 ... b8 ... vx2 ... vh
+    R19 135 31h D20/81 F0 r8 q20            R19 136 31h D12/36 F0 r12 q0
+    S fl 30/97/96|28/97/97 hyb ...          SA fl ... e240 ... e360 ...
+    SA fl ... loc ... glo ... kl ... e60 .. E fl ... hyb ... det ... sar ... ldgn ...
+    XE fl ... e240 ... b8 ... vx2 ... vh    W fl ... hyb ... det ... sar ... ldgn ...
+    XW fl ... e240 ... b8 ... vx2 ... vh    ==== END ====
     ==== END ====
 
     (S line in full: S fl 30/97/96|28/97/97 hyb 45/96/80|60/90/70~3/2/4|5/4/3 det ... sar ... ldgn ...)
 
-Node 135 prints S, SA, XE, XW; node 136 prints E, W (a table line only when the node has its jobs).
+Node 135 prints S, SA, XE, XW; node 136 prints SA (e240, e360 only), E, W (a table line, and an
+entry of it, only when the node has its jobs).
 Line 1: round, node, run hours; done / jobs of this node; failures (the first one as
     F:<job#>:<stage>, # counted within this node); r = training, inferring or waiting for a
     checkpoint; q = not started; s = was running when the run died (run run_<node>.sh again:
@@ -193,6 +194,9 @@ def main():
             if len(parts) >= 5 and parts[0] == NODE:
                 rows.append(parts[:5])
     tables = [t for t in TABLES if any((classify(r[1]) or ("",))[0] == t for r in rows)]
+    # (table, model) pairs this node has rows for: a line lists only its node's entries
+    # (136 runs only the e240 / e360 rows of SA).
+    mine = {(c[0], c[1]) for c in map(classify, (r[1] for r in rows)) if c}
 
     abort = B.read_text(os.path.join(status_dir, "_abort"))
     if abort:
@@ -296,7 +300,7 @@ def main():
         fl_txt = "|".join("/".join(B.x100(x) for x in fl[i:i + 3]) for i in range(0, n, 3)) if fl else "-"
         parts = [tab, "fl " + fl_txt]
         parts += [fmt_entry(typed, cells.get((tab, model), {}), n)
-                  for typed, model in TABLE_MODELS.get(tab, MODELS)]
+                  for typed, model in TABLE_MODELS.get(tab, MODELS) if (tab, model) in mine]
         print(" ".join(parts))
     print("==== END ====")
     return 0

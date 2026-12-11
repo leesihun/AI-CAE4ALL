@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# B300 round 19, node 136: EllipseFlow (ex4), then Wing (ex5) x {HI-MGN-V hybrid, HI-MGN det, SAR, LDGN} x 3 seeds.
+# B300 round 19, node 136: the Shell (ex3) HI-MGN-V 360- and 240-epoch rows x 3 seeds (+ their whole-field
+# inference), then EllipseFlow (ex4), then Wing (ex5) x {HI-MGN-V hybrid, HI-MGN det,
+# SAR, LDGN} x 3 seeds.
 # All trained on 100 % of the training files; the other node runs the rest (jobs.txt column 1).
 # See run_node.sh (order of work, overrides) and README.md (the jobs).
-# WRITTEN BY make_sweep.py: 24 jobs over 24 slots (3 per card) on GPUs 0, 1, 2, 3, 4, 5, 6, 7.
-# Per card at the start: 0: eflow_sar_s42 + eflow_hybrid_s44 + wing_sar_s43; 1: eflow_sar_s43 + eflow_himgn_det_s42 + wing_sar_s44; 2: eflow_sar_s44 + eflow_himgn_det_s43 + wing_hybrid_s42; 3: eflow_ldgn_s42 + eflow_himgn_det_s44 + wing_hybrid_s43; 4: eflow_ldgn_s43 + wing_ldgn_s42 + wing_hybrid_s44; 5: eflow_ldgn_s44 + wing_ldgn_s43 + wing_himgn_det_s42; 6: eflow_hybrid_s42 + wing_ldgn_s44 + wing_himgn_det_s43; 7: eflow_hybrid_s43 + wing_sar_s42 + wing_himgn_det_s44.
+# WRITTEN BY make_sweep.py: 36 jobs over 24 slots (3 per card) on GPUs 0, 1, 2, 3, 4, 5, 6, 7.
+# Per card at the start: 0: shell_hybrid_e360_s42 + eflow_sar_s44 + eflow_himgn_det_s43; 1: shell_hybrid_e360_s43 + eflow_ldgn_s42 + eflow_himgn_det_s44; 2: shell_hybrid_e360_s44 + eflow_ldgn_s43 + wing_ldgn_s42; 3: shell_hybrid_e240_s42 + eflow_ldgn_s44 + wing_ldgn_s43; 4: shell_hybrid_e240_s43 + eflow_hybrid_s42 + wing_ldgn_s44; 5: shell_hybrid_e240_s44 + eflow_hybrid_s43 + wing_sar_s42; 6: eflow_sar_s42 + eflow_hybrid_s44 + wing_sar_s43; 7: eflow_sar_s43 + eflow_himgn_det_s42 + wing_sar_s44.
 # Then, in the slots that free up: the rest of this node's jobs.txt rows in order (skipped when done;
 # an inference-only Shell row runs right after its training, in that slot).
 # Every generated field is kept (KEEP_ROLLOUTS=1; KEEP_ROLLOUTS=0 deletes them once scored).
-# Data on this node (dataset/probabilistic/): ex4_ellipseflow.h5, ex4_ellipseflow_infer.h5, ex5_wing.h5, ex5_wing_infer.h5.
+# Data on this node (dataset/probabilistic/): ex3_shell_buckling.h5, ex3_shell_buckling_infer.h5, ex4_ellipseflow.h5, ex4_ellipseflow_infer.h5, ex5_wing.h5, ex5_wing_infer.h5.
 # Each job gets 2 torch threads. MPS is OFF.
 # The result: python configs/MeshGraphNets_Variational/hyperparameter_sweep/r19/brief.py 136 (the lines to type back).
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -4,10 +4,11 @@
     python configs/MeshGraphNets_Variational/hyperparameter_sweep/r19/make_sweep.py [--plan]
 
 Writes the configs of this folder, jobs.txt, run_135.sh, run_136.sh and the job block of README.md.
-Split by example (NODES): 135 = every Shell row (the paper models, the HI-MGN-V ablation and epoch
-rows, their whole-field / prior-free / posterior inference) and the whole low-priority hs_* sweep
-(user 2026-12-11: "저우선순위는 node 135에서만"); 136 = EllipseFlow, then Wing. Queue order on
-both: Shell, then EllipseFlow, then Wing (user 2026-12-11).
+Split by example (NODES): 135 = the Shell rows (the paper models, the HI-MGN-V ablation rows and
+the 60-epoch row, their whole-field / prior-free / posterior inference) and the whole low-priority
+hs_* sweep (user 2026-12-11: "저우선순위는 node 135에서만"); 136 = the two long Shell epoch rows
+(240, 360 epochs, + their whole-field inference; moved from 135 on 2026-12-12), then EllipseFlow,
+then Wing. Queue order on both: Shell, then EllipseFlow, then Wing (user 2026-12-11).
 
 Jobs: 3 examples x {HI-MGN-V hybrid, deterministic HI-MGN, SAR, LDGN} x seeds 42, 43, 44, all
 trained on 100 % of their training file (train_ratio left at its default 1.0: no validation or
@@ -78,10 +79,12 @@ METHOD = {"hybrid": "mgnv", "himgn_det": "mgnv", "sar": "sar", "ldgn": "ldgn"}
 # at ~260 GB of a B300).
 NODES = {
     "135": dict(order=[("shell", "sar"), ("shell", "ldgn"), ("shell", "hybrid"), ("shell", "himgn_det"),
-                       ("shell", "hybrid_e360"), ("shell", "hybrid_e240"), ("shell", "local"),
-                       ("shell", "global"), ("shell", "kl"), ("shell", "hybrid_e60")],
+                       ("shell", "local"), ("shell", "global"), ("shell", "kl"), ("shell", "hybrid_e60")],
                 hs=("eflow", "wing"), per_card=3),
-    "136": dict(order=[("eflow", "sar"), ("eflow", "ldgn"), ("eflow", "hybrid"), ("eflow", "himgn_det"),
+    # The two longest Shell epoch rows (240 / 360 epochs) moved here (user 2026-12-12): on 135
+    # they were the critical path, behind the paper rows; on 136 they start first.
+    "136": dict(order=[("shell", "hybrid_e360"), ("shell", "hybrid_e240"),
+                       ("eflow", "sar"), ("eflow", "ldgn"), ("eflow", "hybrid"), ("eflow", "himgn_det"),
                        ("wing", "ldgn"), ("wing", "sar"), ("wing", "hybrid"), ("wing", "himgn_det")],
                 hs=(), per_card=3),
 }
@@ -690,10 +693,12 @@ def write_run(jobs, node):
     gpus = node_slots(jobs, node)
     per_card = "; ".join(f"{c}: {' + '.join(j.name for j in dealt if j.card == c)}" for c in CARDS)
     what = {"135": "Shell (ex3) x {HI-MGN-V hybrid, HI-MGN det, SAR, LDGN} x 3 seeds, the Shell HI-MGN-V\n"
-                   "# ablation (local, global, kl) and epoch rows (60, 240, 360 epochs) x 3 seeds, their\n"
-                   "# whole-field / prior-free (noprior) / posterior (post) inference + the low-priority\n"
-                   "# HI-MGN-V recipe sweep (hs_*, EllipseFlow and Wing)",
-            "136": "EllipseFlow (ex4), then Wing (ex5) x {HI-MGN-V hybrid, HI-MGN det, SAR, LDGN} x 3 seeds"}[node]
+                   "# ablation (local, global, kl) and 60-epoch rows x 3 seeds, their whole-field /\n"
+                   "# prior-free (noprior) / posterior (post) inference + the low-priority HI-MGN-V\n"
+                   "# recipe sweep (hs_*, EllipseFlow and Wing)",
+            "136": "the Shell (ex3) HI-MGN-V 360- and 240-epoch rows x 3 seeds (+ their whole-field\n"
+                   "# inference), then EllipseFlow (ex4), then Wing (ex5) x {HI-MGN-V hybrid, HI-MGN det,\n"
+                   "# SAR, LDGN} x 3 seeds"}[node]
     text = f"""\
 #!/usr/bin/env bash
 # B300 round 19, node {node}: {what}.

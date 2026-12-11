@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # B300 round 19 (the HI-MGN-V paper's three examples -- Shell, EllipseFlow, Wing -- x {HI-MGN-V
 # hybrid, HI-MGN det, SAR, LDGN} x seeds 42-44, all trained on 100 % of the training files),
-# split over two B300 nodes: 135 = Shell + its whole-field inference + the low-priority hs_*
-# sweep, 136 = EllipseFlow + Wing (jobs.txt column 1). Each node runs its rows on its 8 cards
-# as one queue.
+# split over two B300 nodes: 135 = Shell (but the 240/360-epoch rows) + its whole-field
+# inference + the low-priority hs_* sweep, 136 = the Shell 240/360-epoch rows, EllipseFlow and
+# Wing (jobs.txt column 1). Each node runs its rows on its 8 cards as one queue.
 # Do not call this file directly; run, from the repo root or anywhere:
 #
 #   bash configs/MeshGraphNets_Variational/hyperparameter_sweep/r19/run_135.sh   (on node 135)
