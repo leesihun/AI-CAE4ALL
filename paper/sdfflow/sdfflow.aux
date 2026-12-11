@@ -1,0 +1,323 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand*\HyPL@Entry[1]{}
+\HyPL@Entry{0<</S/D>>}
+\Newlabel{cor1}{1}
+\HyPL@Entry{1<</S/D>>}
+\Newlabel{1}{a}
+\Newlabel{2}{b}
+\citation{oh2019deep,regenwetter2022deep}
+\citation{park2019deepsdf}
+\citation{kingma2014auto}
+\citation{lipman2023flow,liu2023flow}
+\citation{zhang2023vecset,zhang2024clay,zhao2025hunyuan3d,li2025triposg}
+\citation{park2019deepsdf}
+\citation{lorensen1987marching}
+\citation{remelli2020meshsdf}
+\citation{gropp2020implicit}
+\citation{talabot2025partsdf}
+\@writefile{toc}{\contentsline {section}{\numberline {1}서론}{4}{section.1}\protected@file@percent }
+\newlabel{sec:intro}{{1}{4}{서론}{section.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {1.1}관련 연구}{4}{subsection.1.1}\protected@file@percent }
+\newlabel{sec:related}{{1.1}{4}{관련 연구}{subsection.1.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{암시적 형상 표현}{4}{section*.2}\protected@file@percent }
+\citation{zhang2023vecset}
+\citation{qi2017pointnetpp}
+\citation{zhang2024clay}
+\citation{peebles2023scalable}
+\citation{zhao2025hunyuan3d}
+\citation{li2025triposg}
+\citation{esser2024scaling}
+\citation{xiang2025trellis}
+\citation{chen2025dora}
+\citation{zhang2025lagem}
+\citation{zhao2023michelangelo}
+\citation{chou2023diffusionsdf}
+\citation{ho2022classifier}
+\citation{yang2019pointflow}
+\citation{zhou2021pvd}
+\citation{zeng2022lion}
+\citation{zheng2023lasdiffusion}
+\citation{bagazinski2024cshipgen}
+\citation{threedid2025}
+\citation{hong2025deepjeb}
+\citation{bansal2024universal}
+\citation{feng2025guidance}
+\citation{benhamu2024dflow}
+\citation{jajal2025evolutionary}
+\@writefile{toc}{\contentsline {paragraph}{토큰 집합 잠재와 잠재 생성}{5}{section*.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{점군·복셀 생성 모델}{5}{section*.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{공학 설계를 위한 생성}{5}{section*.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{생성 과정의 유도와 잡음 공간 탐색}{5}{section*.6}\protected@file@percent }
+\citation{park2019deepsdf}
+\citation{chou2023diffusionsdf}
+\citation{talabot2025partsdf}
+\citation{zhang2023vecset}
+\citation{zhang2024clay}
+\citation{zhao2025hunyuan3d}
+\citation{li2025triposg}
+\citation{bagazinski2024cshipgen}
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces 기존 방법과의 비교. (i) SDF를 출력하고 marching cubes로 표면을 뽑는다. (ii) FPS로 고른 점을 질의로 쓰는 토큰 집합 잠재(VecSet 계열). (iii) 잠재 위의 flow matching 사전분포. (iv) 부피·치수 같은 스칼라 공학 지표를 조건으로 받는다. (v) 조건 지표를 생성 도중이나 직후에 미분 가능한 측정으로 보정한다. (vi) 실제 격자 생성과 해석기(FEA)를 탐색 루프 안에서 직접 부른다. 일부만 해당하면 $\times $로 표시했다. (i)--(iii)은 표준 부품이며 SDFFlow가 처음 쓴 것이 아니다.}}{6}{table.1}\protected@file@percent }
+\newlabel{tab:prior}{{1}{6}{기존 방법과의 비교. (i) SDF를 출력하고 marching cubes로 표면을 뽑는다. (ii) FPS로 고른 점을 질의로 쓰는 토큰 집합 잠재(VecSet 계열). (iii) 잠재 위의 flow matching 사전분포. (iv) 부피·치수 같은 스칼라 공학 지표를 조건으로 받는다. (v) 조건 지표를 생성 도중이나 직후에 미분 가능한 측정으로 보정한다. (vi) 실제 격자 생성과 해석기(FEA)를 탐색 루프 안에서 직접 부른다. 일부만 해당하면 \xmark 로 표시했다. (i)--(iii)은 표준 부품이며 SDFFlow가 처음 쓴 것이 아니다}{table.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {1.2}기여}{6}{subsection.1.2}\protected@file@percent }
+\newlabel{sec:contrib}{{1.2}{6}{기여}{subsection.1.2}{}}
+\citation{hansen2001completely}
+\citation{geuzaine2009gmsh}
+\@writefile{toc}{\contentsline {subsection}{\numberline {1.3}문서 구성}{7}{subsection.1.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {2}방법}{7}{section.2}\protected@file@percent }
+\newlabel{sec:method}{{2}{7}{방법}{section.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}개요}{7}{subsection.2.1}\protected@file@percent }
+\newlabel{sec:method-overview}{{2.1}{7}{개요}{subsection.2.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}형상 표현과 학습 표본}{7}{subsection.2.2}\protected@file@percent }
+\newlabel{sec:method-data}{{2.2}{7}{형상 표현과 학습 표본}{subsection.2.2}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces SDFFlow의 학습(위)과 생성(아래). ① 인코더는 표면 점과 법선을 받아 FPS로 고른 $T$개 토큰에 정보를 모으고 토큰마다 평균과 분산($T\times 32$)을 낸다. ② 디코더는 질의점마다 토큰에 교차 주의를 걸어 SDF를 낸다. ③ 1단계를 고정한 뒤 학습 형상의 잠재로 flow matching DiT를 학습한다. 생성은 잡음 $\rightarrow $ ODE 50걸음 $\rightarrow $ 잠재 $\rightarrow $ SDF 격자 $\rightarrow $ marching cubes 순서다.}}{8}{figure.1}\protected@file@percent }
+\newlabel{fig:framework}{{1}{8}{SDFFlow의 학습(위)과 생성(아래). ① 인코더는 표면 점과 법선을 받아 FPS로 고른 $T$개 토큰에 정보를 모으고 토큰마다 평균과 분산($T\times 32$)을 낸다. ② 디코더는 질의점마다 토큰에 교차 주의를 걸어 SDF를 낸다. ③ 1단계를 고정한 뒤 학습 형상의 잠재로 flow matching DiT를 학습한다. 생성은 잡음 $\rightarrow $ ODE 50걸음 $\rightarrow $ 잠재 $\rightarrow $ SDF 격자 $\rightarrow $ marching cubes 순서다}{figure.1}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces 주요 기호.}}{9}{table.2}\protected@file@percent }
+\newlabel{tab:notation}{{2}{9}{주요 기호}{table.2}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces 1단계의 입력과 감독. 표면 근처 질의점(80\%)과 공간 전체에 고르게 흩은 질의점(20\%), 형상 단면의 SDF, 생성 때 SDF를 평가하는 $256^3$ 격자, 그리고 1단계를 VAE로 두는 이유(생성 잠재는 학습 잠재 주변에 떨어지므로 디코더가 그 주변을 학습해야 한다).}}{10}{figure.2}\protected@file@percent }
+\newlabel{fig:queryvae}{{2}{10}{1단계의 입력과 감독. 표면 근처 질의점(80\%)과 공간 전체에 고르게 흩은 질의점(20\%), 형상 단면의 SDF, 생성 때 SDF를 평가하는 $256^3$ 격자, 그리고 1단계를 VAE로 두는 이유(생성 잠재는 학습 잠재 주변에 떨어지므로 디코더가 그 주변을 학습해야 한다)}{figure.2}{}}
+\citation{tancik2020fourier}
+\citation{qi2017pointnetpp}
+\citation{zhang2023vecset}
+\citation{gropp2020implicit}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.3}인코더}{11}{subsection.2.3}\protected@file@percent }
+\newlabel{sec:method-enc}{{2.3}{11}{인코더}{subsection.2.3}{}}
+\newlabel{eq:embed}{{1}{11}{인코더}{equation.1}{}}
+\newlabel{eq:encoder}{{2}{11}{인코더}{equation.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.4}디코더}{11}{subsection.2.4}\protected@file@percent }
+\newlabel{sec:method-dec}{{2.4}{11}{디코더}{subsection.2.4}{}}
+\newlabel{eq:decoder}{{3}{11}{디코더}{equation.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.5}1단계 학습: 손실, 학습 순서, 표준편차 하한}{11}{subsection.2.5}\protected@file@percent }
+\newlabel{sec:method-vae-train}{{2.5}{11}{1단계 학습: 손실, 학습 순서, 표준편차 하한}{subsection.2.5}{}}
+\@writefile{toc}{\contentsline {paragraph}{손실}{11}{section*.7}\protected@file@percent }
+\newlabel{eq:vae}{{4}{11}{손실}{equation.4}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces 1단계 VAE의 블록 구성과 텐서 크기. 인코더: 표면 점 임베딩 $\rightarrow $ FPS로 고른 $T$개 질의 $\rightarrow $ 교차 주의·자기 주의 4쌍 $\rightarrow $ 토큰별 $(\boldsymbol  {\mu },\log \boldsymbol  {\sigma }^2)$. 디코더: 잠재 토큰을 폭 256으로 올리고, 질의점마다 교차 주의 4블록 $\rightarrow $ 선형 $\rightarrow $ SDF 값 1개.}}{12}{figure.3}\protected@file@percent }
+\newlabel{fig:vaenet}{{3}{12}{1단계 VAE의 블록 구성과 텐서 크기. 인코더: 표면 점 임베딩 $\rightarrow $ FPS로 고른 $T$개 질의 $\rightarrow $ 교차 주의·자기 주의 4쌍 $\rightarrow $ 토큰별 $(\boldsymbol {\mu },\log \boldsymbol {\sigma }^2)$. 디코더: 잠재 토큰을 폭 256으로 올리고, 질의점마다 교차 주의 4블록 $\rightarrow $ 선형 $\rightarrow $ SDF 값 1개}{figure.3}{}}
+\citation{peebles2023scalable}
+\@writefile{toc}{\contentsline {paragraph}{표준편차 하한}{13}{section*.8}\protected@file@percent }
+\newlabel{eq:floor}{{5}{13}{표준편차 하한}{equation.5}{}}
+\@writefile{toc}{\contentsline {paragraph}{학습 순서}{13}{section*.9}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.6}2단계: flow matching 사전분포}{13}{subsection.2.6}\protected@file@percent }
+\newlabel{sec:method-fm}{{2.6}{13}{2단계: flow matching 사전분포}{subsection.2.6}{}}
+\@writefile{toc}{\contentsline {paragraph}{학습 목표 만들기}{13}{section*.10}\protected@file@percent }
+\citation{liu2023flow}
+\citation{esser2024scaling}
+\citation{esser2024scaling}
+\citation{ho2022classifier}
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces 1단계 학습 순서(MCB 너트, 1,000에폭). 사후분포 잡음 배율, KL 가중치, 학습률을 에폭에 따라 그렸다. 구간 경계는 50, 150, 250에폭이며, 250에폭 이후에야 모든 설정이 고정되어 검증 오차를 비교할 수 있다.}}{14}{figure.4}\protected@file@percent }
+\newlabel{fig:schedule}{{4}{14}{1단계 학습 순서(MCB 너트, 1,000에폭). 사후분포 잡음 배율, KL 가중치, 학습률을 에폭에 따라 그렸다. 구간 경계는 50, 150, 250에폭이며, 250에폭 이후에야 모든 설정이 고정되어 검증 오차를 비교할 수 있다}{figure.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{속도장 신경망}{14}{section*.11}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{학습 목표}{14}{section*.12}\protected@file@percent }
+\newlabel{eq:fm}{{6}{14}{학습 목표}{equation.6}{}}
+\newlabel{eq:shift}{{7}{14}{학습 목표}{equation.7}{}}
+\@writefile{toc}{\contentsline {paragraph}{조건}{14}{section*.13}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces 2단계 flow matching. (a) 학습 한 단계: 잡음 $\mathbf  {z}_0$와 학습 잠재 $\tilde  {\mathbf  {z}}_1$ 사이 직선 위의 점에서 속도 $\tilde  {\mathbf  {z}}_1-\mathbf  {z}_0$를 회귀한다. 시간은 잡음 쪽으로 이동한 logit-normal 분포에서 뽑는다($T=256$에서 중앙값 0.26). (b) 학습된 속도장. (c) 생성: 잡음에서 Euler 50걸음. 오른쪽은 DiT 블록(AdaLN-Zero로 시간·조건 임베딩이 들어간다).}}{15}{figure.5}\protected@file@percent }
+\newlabel{fig:fm}{{5}{15}{2단계 flow matching. (a) 학습 한 단계: 잡음 $\mathbf {z}_0$와 학습 잠재 $\tilde {\mathbf {z}}_1$ 사이 직선 위의 점에서 속도 $\tilde {\mathbf {z}}_1-\mathbf {z}_0$를 회귀한다. 시간은 잡음 쪽으로 이동한 logit-normal 분포에서 뽑는다($T=256$에서 중앙값 0.26). (b) 학습된 속도장. (c) 생성: 잡음에서 Euler 50걸음. 오른쪽은 DiT 블록(AdaLN-Zero로 시간·조건 임베딩이 들어간다)}{figure.5}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.7}생성과 표면 추출}{15}{subsection.2.7}\protected@file@percent }
+\newlabel{sec:method-sample}{{2.7}{15}{생성과 표면 추출}{subsection.2.7}{}}
+\newlabel{eq:euler}{{8}{15}{생성과 표면 추출}{equation.8}{}}
+\citation{lorensen1987marching}
+\@writefile{toc}{\contentsline {paragraph}{띠 복원}{16}{section*.14}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.8}조건 정확도 보정}{16}{subsection.2.8}\protected@file@percent }
+\newlabel{sec:method-cond}{{2.8}{16}{조건 정확도 보정}{subsection.2.8}{}}
+\@writefile{toc}{\contentsline {paragraph}{후보 순위}{16}{section*.15}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{미분 가능 지표와 보정}{16}{section*.16}\protected@file@percent }
+\citation{bansal2024universal,feng2025guidance}
+\@writefile{toc}{\contentsline {paragraph}{끝점 예측 유도}{17}{section*.17}\protected@file@percent }
+\newlabel{eq:x1hat}{{9}{17}{끝점 예측 유도}{equation.9}{}}
+\newlabel{eq:guidance}{{10}{17}{끝점 예측 유도}{equation.10}{}}
+\@writefile{toc}{\contentsline {paragraph}{뉴턴 보정}{17}{section*.18}\protected@file@percent }
+\newlabel{eq:newton}{{11}{17}{뉴턴 보정}{equation.11}{}}
+\@writefile{toc}{\contentsline {paragraph}{조건 감사}{17}{section*.19}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.9}보간과 역변환}{17}{subsection.2.9}\protected@file@percent }
+\newlabel{sec:method-interp}{{2.9}{17}{보간과 역변환}{subsection.2.9}{}}
+\citation{jajal2025evolutionary}
+\@writefile{loa}{\contentsline {algorithm}{\numberline {1}{\ignorespaces 조건부 생성(조건 보정 포함)}}{18}{algorithm.1}\protected@file@percent }
+\newlabel{alg:sample}{{1}{18}{조건 감사}{algorithm.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.10}해석 연동 형상 탐색}{18}{subsection.2.10}\protected@file@percent }
+\newlabel{sec:method-opt}{{2.10}{18}{해석 연동 형상 탐색}{subsection.2.10}{}}
+\@writefile{toc}{\contentsline {paragraph}{설계 변수는 잡음이다}{18}{section*.20}\protected@file@percent }
+\newlabel{eq:chart}{{12}{18}{설계 변수는 잡음이다}{equation.12}{}}
+\citation{geuzaine2009gmsh}
+\citation{hansen2001completely}
+\@writefile{toc}{\contentsline {paragraph}{경계 조건, 허용값, 해석}{19}{section*.21}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{선택 규칙}{19}{section*.22}\protected@file@percent }
+\citation{hong2025deepjeb}
+\citation{kim2020mcb}
+\citation{ashton2024drivaerml}
+\citation{kim2020mcb}
+\citation{ashton2024drivaerml}
+\@writefile{loa}{\contentsline {algorithm}{\numberline {2}{\ignorespaces 잡음 공간 CMA-ES 탐색(\texttt  {mode optimize})}}{20}{algorithm.2}\protected@file@percent }
+\newlabel{alg:opt}{{2}{20}{선택 규칙}{algorithm.2}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {3}실험 설정}{20}{section.3}\protected@file@percent }
+\newlabel{sec:setup}{{3}{20}{실험 설정}{section.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}데이터}{20}{subsection.3.1}\protected@file@percent }
+\newlabel{sec:data}{{3.1}{20}{데이터}{subsection.3.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{DeepJEB}{20}{section*.23}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{MCB 너트}{20}{section*.24}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{DrivAerML}{20}{section*.25}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}평가 지표}{20}{subsection.3.2}\protected@file@percent }
+\newlabel{sec:metrics}{{3.2}{20}{평가 지표}{subsection.3.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces 데이터. 학습 파일과 보류 파일은 데이터를 만들 때 나누고, 학습기는 학습 파일을 다시 학습 / 검증 / 시험으로 약 80 / 10 / 10 나눈다. 가중치 갱신에 쓰는 것은 학습 분할뿐이다. DeepJEB의 보류 파일은 어떤 학습 설정도 읽지 않으며, \S  \ref {sec:res-bench}의 기준 집합으로만 쓴다. DeepJEB은 같은 부모 형상에서 나온 형제 변형이 많으므로 두 번 모두 부모 단위로 나눈다. 무작위로 나누면 검증 집합에 학습 형상의 형제가 섞여 성능이 부풀려진다. DeepJEB 원본 해상도 데이터(12월 3일)는 STL이 잘린 형상 하나(131\_561)를 빼 보류 파일이 424개다. DrivAerML 데이터 파일은 이후 삭제되어 현재 저장소에는 없다.}}{21}{table.3}\protected@file@percent }
+\newlabel{tab:data}{{3}{21}{데이터. 학습 파일과 보류 파일은 데이터를 만들 때 나누고, 학습기는 학습 파일을 다시 학습 / 검증 / 시험으로 약 80 / 10 / 10 나눈다. 가중치 갱신에 쓰는 것은 학습 분할뿐이다. DeepJEB의 보류 파일은 어떤 학습 설정도 읽지 않으며, \S \ref {sec:res-bench}의 기준 집합으로만 쓴다. DeepJEB은 같은 부모 형상에서 나온 형제 변형이 많으므로 두 번 모두 부모 단위로 나눈다. 무작위로 나누면 검증 집합에 학습 형상의 형제가 섞여 성능이 부풀려진다. DeepJEB 원본 해상도 데이터(12월 3일)는 STL이 잘린 형상 하나(131\_561)를 빼 보류 파일이 424개다. DrivAerML 데이터 파일은 이후 삭제되어 현재 저장소에는 없다}{table.3}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces DeepJEB 브래킷. 위 줄은 부모 421번의 형제 5개, 아래 줄은 서로 다른 부모 5개에서 하나씩이다. 형제끼리는 같은 계열의 조금씩 다른 변형이다.}}{22}{figure.6}\protected@file@percent }
+\newlabel{fig:datajeb}{{6}{22}{DeepJEB 브래킷. 위 줄은 부모 421번의 형제 5개, 아래 줄은 서로 다른 부모 5개에서 하나씩이다. 형제끼리는 같은 계열의 조금씩 다른 변형이다}{figure.6}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {7}{\ignorespaces MCB 너트 5종(재구축 전). 종류마다 가장 흔한 방향과 다른 방향으로 놓인 실제 형상을 하나씩 보였다.}}{22}{figure.7}\protected@file@percent }
+\newlabel{fig:dataex3}{{7}{22}{MCB 너트 5종(재구축 전). 종류마다 가장 흔한 방향과 다른 방향으로 놓인 실제 형상을 하나씩 보였다}{figure.7}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}실험 목록과 기본 설정}{23}{subsection.3.3}\protected@file@percent }
+\newlabel{sec:runs}{{3.3}{23}{실험 목록과 기본 설정}{subsection.3.3}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces 실험 묶음. 각 묶음은 그 시점의 기본 설정에서 표에 적은 것만 바꿨다.}}{24}{table.4}\protected@file@percent }
+\newlabel{tab:runs}{{4}{24}{실험 묶음. 각 묶음은 그 시점의 기본 설정에서 표에 적은 것만 바꿨다}{table.4}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces 현재 기본 설정(12월 3일). DeepJEB의 $T=256$은 원본 해상도 데이터용으로 저장소에 넣은 값이며, 이 문서의 DeepJEB 실험은 이전 판 데이터에서 $T=32$, 128, 512로 했다(표~\ref {tab:runs}).}}{25}{table.5}\protected@file@percent }
+\newlabel{tab:train}{{5}{25}{현재 기본 설정(12월 3일). DeepJEB의 $T=256$은 원본 해상도 데이터용으로 저장소에 넣은 값이며, 이 문서의 DeepJEB 실험은 이전 판 데이터에서 $T=32$, 128, 512로 했다(표~\ref {tab:runs})}{table.5}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {4}결과}{26}{section.4}\protected@file@percent }
+\newlabel{sec:results}{{4}{26}{결과}{section.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}1단계 잠재 붕괴와 KL 예산}{26}{subsection.4.1}\protected@file@percent }
+\newlabel{sec:res-kl}{{4.1}{26}{1단계 잠재 붕괴와 KL 예산}{subsection.4.1}{}}
+\newlabel{eq:klbudget}{{13}{26}{1단계 잠재 붕괴와 KL 예산}{equation.13}{}}
+\@writefile{toc}{\contentsline {paragraph}{붕괴의 결과}{26}{section*.26}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}잠재 크기와 2단계 처방}{26}{subsection.4.2}\protected@file@percent }
+\newlabel{sec:res-tsize}{{4.2}{26}{잠재 크기와 2단계 처방}{subsection.4.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces 1단계 KL 가중치 실험. 살아 있는 차원은 마지막 에폭 기준이며, --는 기록하지 않은 값이다(학습 곡선상 붕괴 없음).}}{27}{table.6}\protected@file@percent }
+\newlabel{tab:kl}{{6}{27}{1단계 KL 가중치 실험. 살아 있는 차원은 마지막 에폭 기준이며, --는 기록하지 않은 값이다(학습 곡선상 붕괴 없음)}{table.6}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {8}{\ignorespaces KL 예산 지도. 가로축은 잠재 원소 수 $T\times 32$, 세로축은 $\beta $. 청록 실선(곱 $=10^{-3}$) 아래는 정상이 확인된 영역, 빨간 점선(곱 $=1.6\times 10^{-2}$)은 붕괴가 확인된 곳이다. 두 선 사이는 시험하지 않았다.}}{27}{figure.8}\protected@file@percent }
+\newlabel{fig:klbudget}{{8}{27}{KL 예산 지도. 가로축은 잠재 원소 수 $T\times 32$, 세로축은 $\beta $. 청록 실선(곱 $=10^{-3}$) 아래는 정상이 확인된 영역, 빨간 점선(곱 $=1.6\times 10^{-2}$)은 붕괴가 확인된 곳이다. 두 선 사이는 시험하지 않았다}{figure.8}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {9}{\ignorespaces 1단계 학습 기록. (a) 살아 있는 잠재 차원의 비율(로그 눈금). 붕괴한 두 실행(MCB $\beta =10^{-4}$, DeepJEB J0)은 사후분포 잡음을 키우는 구간(50--150에폭)에서 떨어진다. (b) 검증 SDF 오차. J0는 75에폭에 가장 낮았다가 붕괴와 함께 10배 커진다.}}{28}{figure.9}\protected@file@percent }
+\newlabel{fig:collapse}{{9}{28}{1단계 학습 기록. (a) 살아 있는 잠재 차원의 비율(로그 눈금). 붕괴한 두 실행(MCB $\beta =10^{-4}$, DeepJEB J0)은 사후분포 잡음을 키우는 구간(50--150에폭)에서 떨어진다. (b) 검증 SDF 오차. J0는 75에폭에 가장 낮았다가 붕괴와 함께 10배 커진다}{figure.9}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces DeepJEB 1단계 설정별 생성 결과(각 32개; 보간 24개, 복원 16개). J1·J2의 ``거의 같은 비율''(괄호)은 판정할 수 없다. 잠재가 16,384차원이면 형상 간 거리가 모두 비슷해져 기준선(검증 형상 거리의 하위 5\%)이 중앙값과 거의 같아진다.}}{28}{table.7}\protected@file@percent }
+\newlabel{tab:jebeval}{{7}{28}{DeepJEB 1단계 설정별 생성 결과(각 32개; 보간 24개, 복원 16개). J1·J2의 ``거의 같은 비율''(괄호)은 판정할 수 없다. 잠재가 16,384차원이면 형상 간 거리가 모두 비슷해져 기준선(검증 형상 거리의 하위 5\%)이 중앙값과 거의 같아진다}{table.7}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces MCB(재구축 전) 2단계 생성. ``정답 격자''는 정답 SDF를 같은 $128^3$ 격자로 뽑았을 때의 한 조각 비율로, 생성이 도달할 수 있는 상한에 해당한다.}}{28}{table.8}\protected@file@percent }
+\newlabel{tab:uncond}{{8}{28}{MCB(재구축 전) 2단계 생성. ``정답 격자''는 정답 SDF를 같은 $128^3$ 격자로 뽑았을 때의 한 조각 비율로, 생성이 도달할 수 있는 상한에 해당한다}{table.8}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}새 기본값의 재현}{29}{subsection.4.3}\protected@file@percent }
+\newlabel{sec:res-default}{{4.3}{29}{새 기본값의 재현}{subsection.4.3}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {9}{\ignorespaces DeepJEB 잠재 크기와 2단계 처방(백분율, 쏠림 제외). 같은 묶음 안의 실험은 1단계가 같고 2단계만 다르다. 생성 32개, 보간 중간 형상 24--48개. 검증 형상 복원의 한 조각 비율은 $T=32$와 512에서 81\%, 128에서 94\%다.}}{30}{table.9}\protected@file@percent }
+\newlabel{tab:tsizejeb}{{9}{30}{DeepJEB 잠재 크기와 2단계 처방(백분율, 쏠림 제외). 같은 묶음 안의 실험은 1단계가 같고 2단계만 다르다. 생성 32개, 보간 중간 형상 24--48개. 검증 형상 복원의 한 조각 비율은 $T=32$와 512에서 81\%, 128에서 94\%다}{table.9}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {10}{\ignorespaces 다른 데이터에서의 잠재 크기 비교(두 단계 모두 새로 학습). 조각 수는 평균이다. DrivAerML은 부품이 여러 개라 한 조각 비율을 쓰지 않는다.}}{30}{table.10}\protected@file@percent }
+\newlabel{tab:tsizeother}{{10}{30}{다른 데이터에서의 잠재 크기 비교(두 단계 모두 새로 학습). 조각 수는 평균이다. DrivAerML은 부품이 여러 개라 한 조각 비율을 쓰지 않는다}{table.10}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {10}{\ignorespaces 잠재 크기 연구의 요약. (a) DeepJEB 주요 실험(점선은 J3). (b) 학습 형상 쏠림 지수(진한 막대: 기본, 옅은 막대: 처방). (c) 1단계 마지막 에폭의 검증 복원 오차.}}{31}{figure.10}\protected@file@percent }
+\newlabel{fig:tsize}{{10}{31}{잠재 크기 연구의 요약. (a) DeepJEB 주요 실험(점선은 J3). (b) 학습 형상 쏠림 지수(진한 막대: 기본, 옅은 막대: 처방). (c) 1단계 마지막 에폭의 검증 복원 오차}{figure.10}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {11}{\ignorespaces 새 기본값($T=128$ + 처방 셋)을 처음부터 학습한 결과(생성 32개).}}{31}{table.11}\protected@file@percent }
+\newlabel{tab:defaultgen}{{11}{31}{새 기본값($T=128$ + 처방 셋)을 처음부터 학습한 결과(생성 32개)}{table.11}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.4}조건 제어}{31}{subsection.4.4}\protected@file@percent }
+\newlabel{sec:res-cond}{{4.4}{31}{조건 제어}{subsection.4.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{CFG 배율}{31}{section*.27}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {11}{\ignorespaces 새 기본값에서 \texttt  {mode interpolate}(\texttt  {slerp\_noise})를 돌린 결과. 파랑은 생성 표본 두 개, 주황은 중간($\alpha =0.5$)이다. 제목의 숫자는 기록된 조각 수다.}}{32}{figure.11}\protected@file@percent }
+\newlabel{fig:defaultnative}{{11}{32}{새 기본값에서 \texttt {mode interpolate}(\texttt {slerp\_noise})를 돌린 결과. 파랑은 생성 표본 두 개, 주황은 중간($\alpha =0.5$)이다. 제목의 숫자는 기록된 조각 수다}{figure.11}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces 보간 경로별 중간 형상. DeepJEB와 MCB는 한 조각 비율(\%), DrivAerML은 큰 조각 수의 평균이다. 중간 형상 하나는 약 4\%(잡음 쌍 2\%)에 해당한다.}}{33}{table.12}\protected@file@percent }
+\newlabel{tab:defaultinterp}{{12}{33}{보간 경로별 중간 형상. DeepJEB와 MCB는 한 조각 비율(\%), DrivAerML은 큰 조각 수의 평균이다. 중간 형상 하나는 약 4\%(잡음 쌍 2\%)에 해당한다}{table.12}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {13}{\ignorespaces 조건 보정 도구의 예비 실험(DeepJEB, 옛 체크포인트). \textcolor {red}{[현재 모델에서 재측정 예정.]}}}{33}{table.13}\protected@file@percent }
+\newlabel{tab:guidance}{{13}{33}{조건 보정 도구의 예비 실험(DeepJEB, 옛 체크포인트). \pend {[현재 모델에서 재측정 예정.]}}{table.13}{}}
+\@writefile{toc}{\contentsline {paragraph}{보정 도구}{33}{section*.28}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{조건만 옮기기}{33}{section*.29}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{MCB 재구축 후}{33}{section*.30}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {14}{\ignorespaces 조건만 옮기기(MCB 재구축 전, 8경로 $\times $ 9비율, $w\in \{1,2\}$). 범위는 세 모델과 두 배율에 걸친 값이다.}}{34}{table.14}\protected@file@percent }
+\newlabel{tab:csweep}{{14}{34}{조건만 옮기기(MCB 재구축 전, 8경로 $\times $ 9비율, $w\in \{1,2\}$). 범위는 세 모델과 두 배율에 걸친 값이다}{table.14}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {12}{\ignorespaces 조건만 옮기기, 육각 443(세움)$\rightarrow $육각 938(누움), 잡음 하나. 행은 세 모델 $\times $ $w\in \{1,2\}$, 열은 비율 9칸. 양 끝은 실제 형상과 잘 맞지만 비율 0.25--0.5에서 거의 모든 행이 깨진다. 칸 위 숫자는 비율, 조각 수(b), 구멍 수(g).}}{34}{figure.12}\protected@file@percent }
+\newlabel{fig:csweep}{{12}{34}{조건만 옮기기, 육각 443(세움)$\rightarrow $육각 938(누움), 잡음 하나. 행은 세 모델 $\times $ $w\in \{1,2\}$, 열은 비율 9칸. 양 끝은 실제 형상과 잘 맞지만 비율 0.25--0.5에서 거의 모든 행이 깨진다. 칸 위 숫자는 비율, 조각 수(b), 구멍 수(g)}{figure.12}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {13}{\ignorespaces MCB 재구축 후 형상별 분포(검증 형상 64개마다 하나씩 생성). (a) 데이터에서 바뀐 것과 1단계 검증 오차. (b) 구멍 수 $-$ 정답 구멍 수. (c) 면 0.5\% 미만 부스러기를 뺀 조각 수. (d) 상대 부피 오차(닫힌 형상만). 파랑: 1단계 복원, 주황·진한 주황: 실제 조건 11개로 $w=1,2$ 생성, 회색: 조건 없는 생성.}}{35}{figure.13}\protected@file@percent }
+\newlabel{fig:mcbrebuild}{{13}{35}{MCB 재구축 후 형상별 분포(검증 형상 64개마다 하나씩 생성). (a) 데이터에서 바뀐 것과 1단계 검증 오차. (b) 구멍 수 $-$ 정답 구멍 수. (c) 면 0.5\% 미만 부스러기를 뺀 조각 수. (d) 상대 부피 오차(닫힌 형상만). 파랑: 1단계 복원, 주황·진한 주황: 실제 조건 11개로 $w=1,2$ 생성, 회색: 조건 없는 생성}{figure.13}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {15}{\ignorespaces 보간 경로의 두 끝 방향에 따른 튐 지수(MCB 재구축 전, 모든 모델과 경로 종류를 합침). 두 끝 중 하나라도 비스듬하면 ``다름''으로 셌다.}}{35}{table.15}\protected@file@percent }
+\newlabel{tab:orient}{{15}{35}{보간 경로의 두 끝 방향에 따른 튐 지수(MCB 재구축 전, 모든 모델과 경로 종류를 합침). 두 끝 중 하나라도 비스듬하면 ``다름''으로 셌다}{table.15}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.5}보간과 형상 방향}{35}{subsection.4.5}\protected@file@percent }
+\newlabel{sec:res-interp}{{4.5}{35}{보간과 형상 방향}{subsection.4.5}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {14}{\ignorespaces 형상 방향. (a) MCB 종류별 구멍 축 방향($z$ / $x$ / $y$ / 비스듬). (b) DeepJEB은 모든 형상의 세 주축이 같다.}}{36}{figure.14}\protected@file@percent }
+\newlabel{fig:orient}{{14}{36}{형상 방향. (a) MCB 종류별 구멍 축 방향($z$ / $x$ / $y$ / 비스듬). (b) DeepJEB은 모든 형상의 세 주축이 같다}{figure.14}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {16}{\ignorespaces 조건을 쓰는 세 방식(MCB 재구축 전). 변화는 $1-$겹침률의 경로별 중앙값이다. (c)는 모든 이웃 변화가 커서 튐 지수가 작게 나오므로 가장 큰 한 번 변화로 읽는다.}}{36}{table.16}\protected@file@percent }
+\newlabel{tab:condcmp}{{16}{36}{조건을 쓰는 세 방식(MCB 재구축 전). 변화는 $1-$겹침률의 경로별 중앙값이다. (c)는 모든 이웃 변화가 커서 튐 지수가 작게 나오므로 가장 큰 한 번 변화로 읽는다}{table.16}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.6}실패 원인 분석}{36}{subsection.4.6}\protected@file@percent }
+\newlabel{sec:res-fail}{{4.6}{36}{실패 원인 분석}{subsection.4.6}{}}
+\@writefile{toc}{\contentsline {paragraph}{인코더 병목}{36}{section*.31}\protected@file@percent }
+\citation{park2019deepsdf}
+\citation{yang2019pointflow}
+\citation{zhou2021pvd}
+\citation{zeng2022lion}
+\citation{zheng2023lasdiffusion}
+\citation{zhang2023vecset}
+\@writefile{toc}{\contentsline {paragraph}{정답 자체의 한계}{37}{section*.32}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{데이터 결함}{37}{section*.33}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{검증 집합 중복}{37}{section*.34}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.7}기존 생성 모델과의 비교}{37}{subsection.4.7}\protected@file@percent }
+\newlabel{sec:res-bench}{{4.7}{37}{기존 생성 모델과의 비교}{subsection.4.7}{}}
+\@writefile{toc}{\contentsline {paragraph}{데이터와 분할}{37}{section*.35}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{비교 모델}{37}{section*.36}\protected@file@percent }
+\citation{kazhdan2013screened}
+\citation{yang2019pointflow}
+\citation{achlioptas2018learning}
+\citation{geuzaine2009gmsh}
+\@writefile{toc}{\contentsline {paragraph}{계산 예산}{38}{section*.37}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{생성과 측정}{38}{section*.38}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{지표}{38}{section*.39}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {17}{\ignorespaces 조건 없는 생성의 분포 지표(DeepJEB, 425개씩 두 번 생성한 평균). 1-NNA는 50\%에 가까울수록, COV는 클수록, MMD는 작을수록 좋다. 위 두 줄은 생성 모델 대신 실제 형상을 넣은 값으로, 이 데이터 크기에서 얻을 수 있는 수준을 보여 준다(첫 줄은 학습 분할에서 무작위로 뽑은 425개). $^{a}$보류 집합 열에는 검증+시험 형상 342개를, 검증+시험 열에는 보류 집합 형상 425개를 생성 결과 대신 넣었다. 보류 집합 열의 MMD에는 모든 줄에 잘린 형상 하나의 몫(약 $0.2\times 10^{-3}$)이 들어 있다(본문 참고). $^{b}$EMA가 아닌 학습 가중치로 생성했다(본문 참고). 굵은 글씨는 생성 모델 가운데 가장 좋은 값이다. 두 번 생성 사이의 차이는 1-NNA 최대 3.5\%p, COV 최대 3.2\%p였다.}}{39}{table.17}\protected@file@percent }
+\newlabel{tab:bench}{{17}{39}{조건 없는 생성의 분포 지표(DeepJEB, 425개씩 두 번 생성한 평균). 1-NNA는 50\%에 가까울수록, COV는 클수록, MMD는 작을수록 좋다. 위 두 줄은 생성 모델 대신 실제 형상을 넣은 값으로, 이 데이터 크기에서 얻을 수 있는 수준을 보여 준다(첫 줄은 학습 분할에서 무작위로 뽑은 425개). $^{a}$보류 집합 열에는 검증+시험 형상 342개를, 검증+시험 열에는 보류 집합 형상 425개를 생성 결과 대신 넣었다. 보류 집합 열의 MMD에는 모든 줄에 잘린 형상 하나의 몫(약 $0.2\times 10^{-3}$)이 들어 있다(본문 참고). $^{b}$EMA가 아닌 학습 가중치로 생성했다(본문 참고). 굵은 글씨는 생성 모델 가운데 가장 좋은 값이다. 두 번 생성 사이의 차이는 1-NNA 최대 3.5\%p, COV 최대 3.2\%p였다}{table.17}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {18}{\ignorespaces 학습 형상 복제와 해석 가능성. 근접 복제는 본문의 정의로, 실제 데이터 줄(학습에 쓰지 않은 실제 형상)이 기준이다. 둘째, 셋째 줄은 실제 형상 100개를 점군으로 바꿔 같은 방법으로 메쉬화한 값이다. 닫힘, 한 조각(떠 있는 조각 제거 전), 사면체 격자는 메쉬를 내는 모델은 850개(두 번 생성), 점군 모델은 100개(회차당 50개) 기준이다. $^{\dagger }$점군 모델은 점 16,384개를 screened Poisson으로 메쉬화한 뒤 잰 값이라, Poisson 재구성의 손실(둘째 줄)이 함께 들어 있다. $^{\ddagger }$LION은 분포 지표에 쓴 2,048점 샘플을 그대로 메쉬화했으므로(본문 참고), 셋째 줄이 대조다.}}{40}{table.18}\protected@file@percent }
+\newlabel{tab:benchmesh}{{18}{40}{학습 형상 복제와 해석 가능성. 근접 복제는 본문의 정의로, 실제 데이터 줄(학습에 쓰지 않은 실제 형상)이 기준이다. 둘째, 셋째 줄은 실제 형상 100개를 점군으로 바꿔 같은 방법으로 메쉬화한 값이다. 닫힘, 한 조각(떠 있는 조각 제거 전), 사면체 격자는 메쉬를 내는 모델은 850개(두 번 생성), 점군 모델은 100개(회차당 50개) 기준이다. $^{\dagger }$점군 모델은 점 16,384개를 screened Poisson으로 메쉬화한 뒤 잰 값이라, Poisson 재구성의 손실(둘째 줄)이 함께 들어 있다. $^{\ddagger }$LION은 분포 지표에 쓴 2,048점 샘플을 그대로 메쉬화했으므로(본문 참고), 셋째 줄이 대조다}{table.18}{}}
+\@writefile{toc}{\contentsline {paragraph}{결과}{41}{section*.40}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {15}{\ignorespaces 모델별 조건 없는 생성 예시. 맨 위 줄은 시험 분할의 실제 형상이고, 나머지 각 줄은 한 모델이 첫 번째 생성에서 낸 처음 6개로 고르지 않았다. 형상마다 가장 긴 변을 같은 길이로 맞춰 같은 시점에서 그렸으므로, 떠 있는 조각이 있으면 본체가 작게 보인다. 점군 모델은 Poisson 재구성 결과이며, LION은 2,048점 샘플을 메쉬화했다.}}{43}{figure.15}\protected@file@percent }
+\newlabel{fig:benchsamples}{{15}{43}{모델별 조건 없는 생성 예시. 맨 위 줄은 시험 분할의 실제 형상이고, 나머지 각 줄은 한 모델이 첫 번째 생성에서 낸 처음 6개로 고르지 않았다. 형상마다 가장 긴 변을 같은 길이로 맞춰 같은 시점에서 그렸으므로, 떠 있는 조각이 있으면 본체가 작게 보인다. 점군 모델은 Poisson 재구성 결과이며, LION은 2,048점 샘플을 메쉬화했다}{figure.15}{}}
+\citation{bansal2024universal,feng2025guidance}
+\citation{benhamu2024dflow,jajal2025evolutionary}
+\citation{threedid2025}
+\@writefile{lof}{\contentsline {figure}{\numberline {16}{\ignorespaces 생성 형상마다 가장 가까운 학습 형상까지의 Chamfer 거리(850개, 두 번 생성). 회색 선은 학습에 쓰지 않은 실제 형상(검증+시험 342개)의 같은 거리, 점선은 근접 복제 문턱(보류 집합 형상들의 같은 거리의 하위 5\%)이다. 점선 왼쪽 비율이 근접 복제 비율이다. 오른쪽 끝 막대는 전체의 상위 2\%를 넘는 값을 모은 것이다.}}{44}{figure.16}\protected@file@percent }
+\newlabel{fig:benchnn}{{16}{44}{생성 형상마다 가장 가까운 학습 형상까지의 Chamfer 거리(850개, 두 번 생성). 회색 선은 학습에 쓰지 않은 실제 형상(검증+시험 342개)의 같은 거리, 점선은 근접 복제 문턱(보류 집합 형상들의 같은 거리의 하위 5\%)이다. 점선 왼쪽 비율이 근접 복제 비율이다. 오른쪽 끝 막대는 전체의 상위 2\%를 넘는 값을 모은 것이다}{figure.16}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5}논의}{44}{section.5}\protected@file@percent }
+\newlabel{sec:discussion}{{5}{44}{논의}{section.5}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}무엇이 표준이고 무엇이 다른가}{44}{subsection.5.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}작은 공학 데이터를 위한 설정 지침}{44}{subsection.5.2}\protected@file@percent }
+\newlabel{sec:guide}{{5.2}{44}{작은 공학 데이터를 위한 설정 지침}{subsection.5.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3}한계}{45}{subsection.5.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {6}결론}{46}{section.6}\protected@file@percent }
+\newlabel{sec:conclusion}{{6}{46}{결론}{section.6}{}}
+\@writefile{toc}{\let\numberline\tmptocnumberline}
+\@writefile{toc}{\contentsline {section}{\numberline {부록~A}config 키와 권장값}{46}{appendix.A}\protected@file@percent }
+\newlabel{app:config}{{부록~A}{46}{config 키와 권장값}{appendix.A}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {A.19}{\ignorespaces 주요 config 키. 유도·보정 관련 키는 기본값이 꺼짐이다.}}{47}{table.19}\protected@file@percent }
+\newlabel{tab:config}{{A.19}{47}{주요 config 키. 유도·보정 관련 키는 기본값이 꺼짐이다}{table.19}{}}
+\bibstyle{elsarticle-num}
+\bibdata{sdfflow_refs}
+\@writefile{toc}{\contentsline {section}{\numberline {부록~B}용어 대조}{48}{appendix.B}\protected@file@percent }
+\newlabel{app:glossary}{{부록~B}{48}{용어 대조}{appendix.B}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {B.20}{\ignorespaces 용어 대조.}}{49}{table.20}\protected@file@percent }
+\newlabel{tab:glossary}{{B.20}{49}{용어 대조}{table.20}{}}
+\bibcite{oh2019deep}{{1}{}{{}}{{}}}
+\bibcite{regenwetter2022deep}{{2}{}{{}}{{}}}
+\bibcite{park2019deepsdf}{{3}{}{{}}{{}}}
+\bibcite{kingma2014auto}{{4}{}{{}}{{}}}
+\bibcite{lipman2023flow}{{5}{}{{}}{{}}}
+\bibcite{liu2023flow}{{6}{}{{}}{{}}}
+\bibcite{zhang2023vecset}{{7}{}{{}}{{}}}
+\bibcite{zhang2024clay}{{8}{}{{}}{{}}}
+\bibcite{zhao2025hunyuan3d}{{9}{}{{}}{{}}}
+\bibcite{li2025triposg}{{10}{}{{}}{{}}}
+\bibcite{lorensen1987marching}{{11}{}{{}}{{}}}
+\bibcite{remelli2020meshsdf}{{12}{}{{}}{{}}}
+\bibcite{gropp2020implicit}{{13}{}{{}}{{}}}
+\bibcite{talabot2025partsdf}{{14}{}{{}}{{}}}
+\bibcite{qi2017pointnetpp}{{15}{}{{}}{{}}}
+\bibcite{peebles2023scalable}{{16}{}{{}}{{}}}
+\bibcite{esser2024scaling}{{17}{}{{}}{{}}}
+\bibcite{xiang2025trellis}{{18}{}{{}}{{}}}
+\bibcite{chen2025dora}{{19}{}{{}}{{}}}
+\bibcite{zhang2025lagem}{{20}{}{{}}{{}}}
+\bibcite{zhao2023michelangelo}{{21}{}{{}}{{}}}
+\bibcite{chou2023diffusionsdf}{{22}{}{{}}{{}}}
+\bibcite{ho2022classifier}{{23}{}{{}}{{}}}
+\bibcite{yang2019pointflow}{{24}{}{{}}{{}}}
+\bibcite{zhou2021pvd}{{25}{}{{}}{{}}}
+\bibcite{zeng2022lion}{{26}{}{{}}{{}}}
+\bibcite{zheng2023lasdiffusion}{{27}{}{{}}{{}}}
+\bibcite{bagazinski2024cshipgen}{{28}{}{{}}{{}}}
+\bibcite{threedid2025}{{29}{}{{}}{{}}}
+\bibcite{hong2025deepjeb}{{30}{}{{}}{{}}}
+\bibcite{bansal2024universal}{{31}{}{{}}{{}}}
+\bibcite{feng2025guidance}{{32}{}{{}}{{}}}
+\bibcite{benhamu2024dflow}{{33}{}{{}}{{}}}
+\bibcite{jajal2025evolutionary}{{34}{}{{}}{{}}}
+\bibcite{hansen2001completely}{{35}{}{{}}{{}}}
+\bibcite{geuzaine2009gmsh}{{36}{}{{}}{{}}}
+\bibcite{tancik2020fourier}{{37}{}{{}}{{}}}
+\bibcite{kim2020mcb}{{38}{}{{}}{{}}}
+\bibcite{ashton2024drivaerml}{{39}{}{{}}{{}}}
+\bibcite{kazhdan2013screened}{{40}{}{{}}{{}}}
+\bibcite{achlioptas2018learning}{{41}{}{{}}{{}}}
+\providecommand\NAT@force@numbers{}\NAT@force@numbers
+\gdef \@abspage@last{55}

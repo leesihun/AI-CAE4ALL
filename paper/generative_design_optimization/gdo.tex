@@ -1,0 +1,875 @@
+%% Generative design optimization with a mesh-based graph surrogate:
+%% re-discretization in training and inference.
+%% Draft 2026-12-02 (case-1 clean restart), written against PROGRESS.md (same folder).
+%% 12-02 restart of the bracket example (case 1):
+%%   - 12-03: the bracket generator is UNCONDITIONAL (no volume/area conditions; user decision);
+%%     a design is a fresh noise draw over the full latent (pool = sample of the generator);
+%%     the vehicle generator (case 2) stays conditional on the drag coefficient;
+%%   - global selection (generate-and-screen) is the only search; 12-03: no CMA-ES / local search at all (user decision);
+%%   - every model is retrained from scratch (SDFFlow G1/G2, HI-MGN Orig/Remesh-size/Remesh-grid); no number of the earlier
+%%     (12-03: three HI-MGN surrogates, all from scratch, equal gradient steps; no control model;
+%%      aarl run names gdo_T0 / gdo_T2 / gdo_T3)
+%%     runs is cited; every case-1 result below is a placeholder;
+%%   - SDFFlow has no separate paper, so Section 2.2 describes it in full; HI-MGN is cited.
+%% Case 2 (DrivAerNet++) is unchanged from the 12-02 morning draft.
+%% Old draft: junk/gdo_before_case1_restart_1202.tex.
+%% Style follows the EAAI HI-MGN submission (elsarticle, numbered, double blind).
+%% Red text (\pend) = placeholder, planned value, or open decision; resolve before submission.
+%% XX = number not yet measured.
+\documentclass[preprint,12pt,doubleblind]{elsarticle}
+
+\usepackage{amssymb}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage[normalem]{ulem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{graphicx}
+\renewcommand{\arraystretch}{1.2}
+\graphicspath{{figures/}}
+
+\usepackage{lineno}
+\journal{Engineering Applications of Artificial Intelligence}
+\emergencystretch=1em
+
+\newcommand{\pend}[1]{\textcolor{red}{#1}}
+\newcommand{\cmark}{$\checkmark$}
+\newcommand{\xmark}{$\times$}
+\newcommand{\uz}{\max|u_z|}
+\newcommand{\smax}{\sigma_{\mathrm{vM,max}}}
+\newcommand{\figpend}[1]{\fbox{\parbox[c][5cm][c]{0.9\textwidth}{\centering\pend{#1}}}}
+\DeclareMathOperator*{\argmin}{arg\,min}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Re-discretization of mesh-based graph surrogates for generative design optimization with solver verification}
+
+\author[1]{SiHun Lee}
+\ead{kevin1007kr@gmail.com}
+\author[2]{Dong-Hyuk Park}
+\author[2]{Taesoo Bang}
+\author[2]{Seung-Hoon Kang\corref{cor1}}
+\cortext[cor1]{Corresponding author}
+
+\affiliation[1]{organization={Mobile Experience, Digital Twin AX Lab., Samsung Electronics Co.},
+            addressline={129, Samsung-ro, Yeongtong-gu},
+            city={Suwon-si},
+            postcode={16677},
+            state={Gyeonggi-do},
+            country={Republic of Korea}}
+\affiliation[2]{organization={Department of Aerospace System Engineering, Sejong University},
+            addressline={209, Neungdong-ro, Gwangjin-gu},
+            city={Seoul},
+            postcode={05006},
+            country={Republic of Korea}}
+
+\begin{abstract}
+Deep generative models of three-dimensional shape and mesh-based graph neural network (GNN) surrogates can be combined into a design loop in which a generator proposes geometries, a surrogate predicts their physical fields, and the best designs are selected without calling a numerical solver. In such a loop, the surrogate does not see the mesh it was trained on. It is trained on the boundary meshes of finite element analyses (FEA), whereas it is evaluated on surfaces extracted from an implicit field by marching cubes. Since the input of a mesh-based GNN is a discretization of the shape rather than the shape itself, this change of discretization alone shifts the predictions, and the selection then favours designs whose predictions happen to be optimistic. Studies of such loops typically confirm one or a few final designs with a solver; how large the gap between predicted and confirmed performance is, where it comes from, and how many solver runs it costs are rarely reported. We decompose this gap into four sources, (a) a discretization shift between training and search meshes, (b) a selection bias toward the mesh on which the selection was made, (c) extrapolation beyond the training data, and (d) a difference between the solver that produced the training labels and the solver used for verification. We measure each of them and reduce the first two.
+
+The design loop consists of a flow-matching generator over signed distance functions (SDFFlow), which we describe in full, and a hierarchical multiscale mesh GNN (HI-MGN). For the bracket, which has no parametric design variables, the generator is trained without conditions, and every design is a fresh sample of the learned distribution of shapes. Pools of $10^4$ designs are drawn from the generator, screened by the surrogate, and the lightest predicted-feasible designs are verified with FEA (global selection). We use re-discretization on both sides of the surrogate. During training, each existing FEA solution is re-meshed with marching cubes, either at several cell sizes or at one cell size with several grid offsets, and its fields are interpolated to the new nodes, so new training samples are obtained without any new analysis. During inference, each design on the short list is re-meshed several times at the search cell size with fresh grid offsets, and the predictions are averaged; the mesh on which the selection was made is left out.
+
+On the bracket example (DeepJEB, 35.6~kN vertical load, $\uz\le0.25$~mm), \pend{[results pending: held-out error XX\% $\rightarrow$ XX\% (size augmentation) and XX\% (offset augmentation); FEA-confirmed mass reduction XX\% $\pm$ XX\% over ten pools of two independently trained generators; FEA runs to the first feasible design XX without and XX with averaging.]} \pend{In the second example, the total drag coefficient of DrivAerNet++ vehicles is minimized under packaging constraints: a large pool is sampled from the generator conditionally on a low drag coefficient with independent noise, screened by the surrogate, the best designs are selected globally, and the short list is verified with our own Reynolds-averaged Navier--Stokes (RANS) analysis. Since the labels of DrivAerNet++ come from a different solver setup, the solver difference is measured beforehand on XX calibration vehicles (Pearson XX, slope XX). [Result pending: confirmed drag reduction XX\% against the lowest-drag vehicle of the dataset, predicted-versus-RANS gap XX\%, XX seeds.]}
+\end{abstract}
+
+\begin{highlights}
+\item The surrogate--solver gap at the optimum is split into discretization, selection, extrapolation, and solver difference.
+\item Samples of an unconditional SDF flow-matching generator are screened globally in pools of $10^4$ designs.
+\item Re-meshing existing solutions augments the surrogate without any new analysis.
+\item Predictions on fresh re-meshes are free of the selection bias of the search mesh.
+\item \pend{FEA runs needed to confirm a feasible design drop by XX\%.}
+\end{highlights}
+
+\begin{keyword}
+Generative Design \sep Graph Neural Network \sep Surrogate-based Optimization \sep Data Augmentation \sep Test-time Augmentation \sep Structural Optimization \sep Aerodynamic Drag
+\end{keyword}
+
+\end{frontmatter}
+
+\linenumbers
+
+%% =====================================================================================
+\section{Introduction}\label{sec:1}
+
+Design optimization with numerical simulation is expensive because every candidate design requires a new analysis. Surrogate-based optimization replaces the solver by a model trained on previous analyses, so that a large number of candidates can be evaluated at a small cost \cite{queipo2005surrogate,forrester2009recent}. Classical surrogates, such as response surfaces and Gaussian processes used in efficient global optimization \cite{jones1998efficient}, predict a few scalar quantities from a low-dimensional parameter vector. They require the designer to parameterize the shape in advance, which restricts the search to variations of a single topology.
+
+Deep generative models remove this restriction. Oh et al.~\cite{oh2019deep} combined topology optimization with generative models to explore a wider design space, and a review by Regenwetter et al.~\cite{regenwetter2022deep} summarizes how variational autoencoders, generative adversarial networks, and diffusion models are used in engineering design. For three-dimensional shapes, implicit representations based on signed distance functions (SDFs) have become common since DeepSDF \cite{park2019deepsdf}. 3DShape2VecSet \cite{zhang2023vecset} encodes a surface into a set of latent tokens with cross-attention and decodes an SDF with attention, and CLAY \cite{zhang2024clay} trains a diffusion transformer over this latent set. Flow matching \cite{lipman2023flow,liu2023flow} with a diffusion transformer (DiT) \cite{peebles2023scalable} provides a simple training objective and a deterministic sampler, which makes the generator a smooth map from a noise vector, and optionally a condition, to a shape.
+
+The physics side has also changed. Mesh-based GNNs such as MeshGraphNets (MGN) \cite{pfaff2020learning} learn the nodal fields of a simulation directly on its mesh by message passing \cite{battaglia2018relational}. Multiscale variants \cite{fortunato2022multiscale,cao2023efficient} and transformer solvers \cite{wu2024transolver} extend these models to large meshes and to varying geometries. Unlike scalar surrogates, they predict full fields, so constraints such as peak stress or maximum displacement can be evaluated on any geometry that can be meshed.
+
+Combining the two gives a design loop in which a generator proposes a geometry, the geometry is meshed, and a field surrogate scores it. MeshSDF \cite{remelli2020meshsdf} first made the iso-surface extraction differentiable so that a GNN drag surrogate could be optimized through the latent code of an SDF generator. PartSDF \cite{talabot2025partsdf}, FCSO \cite{fcso2026}, and 3DID \cite{threedid2025} follow the same pattern with part-based or token-based generators and mesh GNN surrogates, all on aerodynamic drag and with gradient-based search on a single mesh per design. PhysGen \cite{physgen2025} and TripOptimizer \cite{tripoptimizer2025} attach the physics head to the latent space of the generator instead of using a separate mesh surrogate. A consistent observation in these studies is that the improvement predicted by the surrogate is larger than the one confirmed by the solver; in FCSO, for example, a predicted drag reduction of 30\% was confirmed as 17\% by computational fluid dynamics \cite{fcso2026}.
+
+Recent studies have applied such loops to the datasets considered here. Mesh2Shell \cite{li2026mesh2shell} optimizes DeepJEB brackets for peak displacement with gradients through a neural operator and reports a 14.3\% reduction over the best training design under an independent finite element evaluation. CAST \cite{kim2026cast} generates SimJEB brackets with a diffusion model and refines them with FEA directly, without a surrogate. GANO \cite{sun2026gano} reduces the drag of DrivAerNet++ \cite{elrefaie2024drivaernetpp} vehicles by about 7\% through gradients of a geometry-informed transformer surrogate, TripOptimizer \cite{tripoptimizer2025} reports 11.8\% on the same dataset by fine-tuning a triplane encoder toward a lower predicted drag, and Fan et al.~\cite{fan2026knowledge} gate out-of-distribution vehicle shapes by a Mahalanobis distance before confirming 4--10\% drag reductions with CFD. ShapeBench \cite{fazliani2026shapebench} pairs a search surrogate with a high-fidelity verification pipeline to analyze the fidelity gap of shape optimizers. In the surrogate-based studies, the improvement is typically confirmed for one or a few final designs. The distribution of the gap between predicted and confirmed values, its variation over optimization seeds, and the number of solver runs spent to obtain a confirmed design are, to our knowledge, not reported, and the constraints are soft or absent. Moreover, when a surrogate is trained on a public dataset, the labels come from the dataset's solver, while the confirmation is done with the authors' own solver setup. The two do not agree on the same vehicle: the start vehicles of TripOptimizer, re-simulated by its authors, have drag coefficients 3\% and 12\% below their dataset labels \cite{tripoptimizer2025}. A reduction measured by one solver relative to a baseline computed by the other mixes the improvement with this difference, and reductions reported with different solvers cannot be compared with each other.
+
+This gap is the subject of the present study. We consider four effects that contribute to it. The first is a distribution shift in the input. A mesh GNN is trained on the meshes of the analyses that produced its labels, but in the loop it receives meshes extracted from an implicit field by marching cubes \cite{lorensen1987marching}. Since the input of a mesh GNN is a discretization of the shape, not the shape itself, the predictions move when only the mesh changes. The second is selection. Choosing the best designs by their surrogate predictions preferentially selects designs whose predictions are optimistic, a phenomenon known as the optimizer's curse in decision analysis \cite{smith2006optimizer} and studied in offline model-based optimization \cite{trabucco2021conservative,trabucco2022design}. Because each design is evaluated on one particular mesh, the error that is selected for is partly an error of that mesh. The third is extrapolation. The selection is rewarded for designs that are better than those in the training data, which is where a surrogate is least reliable, and no change of the mesh can correct an error in the geometry itself. The fourth is the solver difference described above, which is absent when the labels and the verification come from the same analysis, as in our structural example, but present in the vehicle example, where relabeling thousands of vehicles with our own solver is not affordable.
+
+The first two effects concern the discretization, and both can be addressed with the discretization. Data augmentation with transformations that preserve the label is standard in image learning \cite{shorten2019survey}; for a mesh GNN, re-meshing the same geometry is such a transformation, because the physical field on the geometry does not depend on the mesh used to represent it. Jacob et al.~\cite{jacob2021deep} re-meshed vehicle geometries to augment a voxel-based drag regressor, Lötzsch et al.~\cite{lotzsch2022learning} augmented a GNN with differently meshed solutions, and BMO-GNN \cite{park2024bmo} selected a single best re-meshing resolution for a structural GNN by Bayesian optimization. Test-time augmentation \cite{wang2019aleatoric}, i.e., averaging the predictions over transformed copies of the input, has been applied to point cloud classification \cite{vu2024tta}. However, to the best of our knowledge, re-discretization has not been used at inference time in a design loop, where its role is not only to reduce variance but to replace the mesh on which the selection was made. Table~\ref{tab:prior} compares the related studies with respect to the properties considered in this study.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccccccc}
+\hline
+Method & (i) & (ii) & (iii) & (iv) & (v) & (vi) & (vii) & (viii) \\
+\hline
+MeshSDF \cite{remelli2020meshsdf} & \cmark & \cmark & \xmark & \xmark & \xmark & \xmark & \xmark & \pend{?} \\
+PartSDF \cite{talabot2025partsdf} & \cmark & \cmark & \xmark & \xmark & \xmark & \xmark & \xmark & \pend{?} \\
+FCSO \cite{fcso2026} & \cmark & \cmark & \xmark & \xmark & \xmark & \xmark & \xmark & \pend{?} \\
+3DID \cite{threedid2025} & \cmark & \cmark & \xmark & \pend{\xmark} & \xmark & \xmark & \xmark & \pend{?} \\
+PhysGen \cite{physgen2025} & \cmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \pend{?} \\
+TripOptimizer \cite{tripoptimizer2025} & \cmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark \\
+GANO \cite{sun2026gano} & \cmark & \cmark & \xmark & \xmark & \xmark & \xmark & \xmark & \pend{\xmark} \\
+Fan et al. \cite{fan2026knowledge} & \xmark & \pend{\cmark} & \xmark & \xmark & \xmark & \xmark & \pend{\xmark} & \pend{?} \\
+Mesh2Shell \cite{li2026mesh2shell} & \xmark & \cmark & \cmark & \xmark & \xmark & \xmark & \xmark & \pend{?} \\
+CAST \cite{kim2026cast} & \cmark & \xmark & \cmark & \xmark & \xmark & \xmark & \xmark & -- \\
+Jacob et al. \cite{jacob2021deep} & \xmark & \xmark & \xmark & \xmark & \cmark & \xmark & \xmark & -- \\
+BMO-GNN \cite{park2024bmo} & \xmark & \cmark & \pend{\cmark} & \xmark & \xmark & \xmark & \xmark & -- \\
+\textbf{Ours} & \cmark & \cmark & \cmark & \cmark & \cmark & \cmark & \cmark & \cmark \\
+\hline
+\end{tabular*}
+\caption{Comparison with related studies. (i) Generative geometry model; (ii) separate mesh-based field surrogate; (iii) structural analysis; (iv) gradient-free (global) selection with solver verification of a short list; (v) discretization diversity in training without new analyses; (vi) re-discretization averaging at inference; (vii) distribution of the predicted-versus-solver gap over several pools or seeds and verified designs, with the solver budget reported; (viii) the verification solver is the one that produced the training labels, or its difference from that solver is measured on a set of dataset designs (a single re-simulated start design counts as partial). A property that is only partially satisfied is marked \xmark; -- = no solver verification. \pend{[(viii) to be checked for the rows marked ?.]}}
+\label{tab:prior}
+\end{table}
+
+In this study, we combine a flow-matching SDF generator (SDFFlow) with a hierarchical multiscale mesh GNN (HI-MGN) \cite{himgn_anon} in two examples, using only analyses that already exist in the datasets for training. SDFFlow has not been published separately, and Section~\ref{sec:2.2} describes it in full. The bracket dataset has no parametric design variables: its geometries are variants of hand-made parents. We therefore train the generator without conditions: it learns the distribution of the brackets, and every design is a new sample of it. A condition such as a target volume would only restrict the samples to a region chosen in advance, whereas the mass and the field constraints are evaluated on the generated mesh in any case. Since both the generator and the surrogate are cheap to evaluate, we do not run an iterative search. Pools of $10^4$ designs are drawn from the generator, every design is evaluated by the surrogate, and the best are selected globally. This makes the selection explicit, a maximum over the pool, and its bias grows with the size of the pool. In the first example, the mass of jet engine brackets from the DeepJEB dataset \cite{hong2025deepjeb} is minimized under a displacement constraint. In the second, the total drag coefficient of DrivAerNet++ vehicles \cite{elrefaie2024drivaernetpp} is minimized under packaging constraints, and the pool is sampled conditionally on a low drag coefficient. In both, the final design is chosen by verifying a short list of candidates with the solver. We treat the gap between the surrogate and the solver at the selected designs as an error budget, and we report it as a distribution over several pools and all verified candidates, together with the number of solver runs it costs. Every model is trained twice or more from independent initializations, so that the results do not rest on one training run. We do not compare our reductions with those of GANO and TripOptimizer, since they are measured with different solvers, as discussed above, and their optimized shapes are not available for re-analysis; we compare instead with the best design of the dataset under our own solver. The contributions of this study are summarized as follows:
+\begin{itemize}
+\item \textbf{(a) Discretization shift.} We measure how much the change from FEA meshes to marching cubes meshes shifts the predictions of a mesh GNN while the ground truth is unchanged (\pend{XX\%} against \pend{XX\%}), and we propose \emph{re-discretization augmentation}, which re-meshes existing FEA solutions and transfers their fields, to remove this shift without any new analysis. We compare two forms, re-meshing at several cell sizes and re-meshing at one cell size with several grid offsets, against a surrogate trained on the original data alone for the same number of gradient steps.
+\item \textbf{(b) Selection bias.} We measure the bias of the prediction on the mesh on which a design was selected and on fresh re-meshes of the same design (\pend{XX\%} against \pend{XX\%}), i.e., the part of the optimizer's curse that is specific to the search mesh, and how it grows with the pool size. \emph{Re-discretization averaging} after the selection, which re-meshes each short-listed design at the same cell size with new grid offsets before verification, changes the number of FEA runs needed to confirm a feasible design from \pend{XX} to \pend{XX}; it is compared with a model ensemble of equal inference cost.
+\item \textbf{(c) Global selection at scale.} We report the generate-and-screen selection over pools of $10^4$ designs from two independently trained generators, verified by FEA, and how the best confirmed design depends on the pool size.
+\end{itemize}
+The third entry of the budget, extrapolation beyond the training data, is not addressed by re-discretization; we quantify how much of the remaining error it accounts for and leave it to the solver verification. The fourth, the solver difference, is measured before the optimization on a calibration set of dataset vehicles analyzed with our solver at several mesh positions, together with a grid-refinement study, so that the confirmed reduction is stated relative to a baseline computed with the same solver and the threshold for a significant reduction is known in advance.
+
+The remainder of this paper is organized as follows. Section~\ref{sec:2} presents the design problem, the generator, the surrogate, the global selection loop, the two uses of re-discretization, and the calibration of the verification solver. Section~\ref{sec:3} describes the two numerical examples, a structural bracket (DeepJEB) and a passenger vehicle (DrivAerNet++), and the training settings. Section~\ref{sec:4} presents the accuracy of the surrogate under re-discretization, the quality of the generator, the results of the global selection, the selection bias and its removal by re-discretization averaging, the remaining extrapolation error, and the vehicle example. Section~\ref{sec:5} discusses the limitations, and Section~\ref{sec:6} concludes the paper.
+
+%% =====================================================================================
+\section{Methodology}\label{sec:2}
+
+\subsection{Problem statement}\label{sec:2.1}
+
+Both examples have the form $\min_{\mathbf{x}} f(\Omega(\mathbf{x}))$ subject to $g_j(\Omega(\mathbf{x}))\le0$, where the geometry $\Omega$ is produced by the generator from the design vector $\mathbf{x}$, and the surrogate enters either a constraint (bracket) or the objective (vehicle, Section~\ref{sec:3.4}). We describe the method on the bracket.
+
+We consider a bracket $\Omega\subset\mathbb{R}^3$ fixed at its mounting pads and loaded at its lug by a vertical force of 35.6~kN. The design problem is to find the lightest bracket whose maximum vertical displacement stays below a limit,
+\begin{equation}
+\min_{\mathbf{x}\in\mathcal{X}}\; m(\Omega(\mathbf{x}))
+\quad\text{s.t.}\quad
+\uz(\Omega(\mathbf{x})) \le \delta_{\max},
+\label{eq:problem}
+\end{equation}
+where $m$ is the mass and $\uz$ the largest magnitude of the vertical displacement over the surface nodes, evaluated in the same way in the prediction and in the FEA verification. The displacement limit is $\delta_{\max}=0.25$~mm.
+
+A stress constraint, the largest von Mises stress below $\sigma_y/S_f=451.5$~MPa ($\sigma_y=903$~MPa, safety factor $S_f=2$), is not imposed, for three reasons measured on the FEA solutions of all 2120 dataset geometries (Section~\ref{sec:3.1}). First, the largest nodal von Mises stress over the surface exceeds this limit in every geometry. It lies at the walls of the clamped bolt bores, where the idealized support makes the stress singular, so its value is set by the mesh and not by the design. Second, by Saint-Venant's principle, the difference between the idealized and the actual support decays within a distance of the order of the size of the supported region, here the bore diameter $D=10.1$~mm. Beyond one bore diameter from the bolt bores and the lug bore, the stress exceeds the limit in 8 of the 384 geometries that satisfy the displacement limit (2\%), none of them among the 25 lightest, and the same 8 geometries are found for an exclusion distance of $D/2$ and $3D/2$. The lightest training geometry that satisfies the displacement limit also satisfies this stress limit (Section~\ref{sec:3.1}), so the reference design is the same with or without it. Third, where the stress limit is active, the surrogate mesh does not resolve it: a surface mesh of about 5000 nodes retains a median of 92\% of the largest stress beyond one bore diameter, but only 27--95\% in the 8 geometries above, all of which lie below the limit on that mesh, so a surrogate trained on it cannot detect them. The largest stress beyond one bore diameter is reported for the designs verified by FEA (Section~\ref{sec:4.3}).
+
+\subsection{Generative geometry model: SDFFlow}\label{sec:2.2}
+
+SDFFlow is a latent generative model of closed surfaces. A variational autoencoder (VAE) \cite{kingma2014auto} maps a surface to a set of latent tokens and back to its SDF, and a flow-matching prior \cite{lipman2023flow,liu2023flow} generates new latent sets from Gaussian noise. The bracket generator is unconditional; the vehicle generator adds a condition vector (Section~\ref{sec:2.2.5}). The design follows 3DShape2VecSet \cite{zhang2023vecset} for the autoencoder and CLAY \cite{zhang2024clay} for the latent prior, with flow matching in place of diffusion. Fig.~\ref{fig:sdfflow} gives an overview, and the settings are listed in Table~\ref{tab:train}.
+
+\begin{figure}[htbp]
+\centering
+\figpend{SDFFlow overview (to be drawn). Top, training: surface points and normals $\rightarrow$ FPS tokens $\rightarrow$ encoder $\rightarrow$ $(\boldsymbol{\mu},\boldsymbol{\sigma})$, $T\times32$ $\rightarrow$ attention decoder $\rightarrow$ SDF at query points; frozen encoder $\rightarrow$ latent cache $\rightarrow$ flow-matching DiT (unconditional). Bottom, sampling: noise $\mathbf{z}_0$ $\rightarrow$ 50 Euler steps $\rightarrow$ latent $\rightarrow$ banded SDF decoding $\rightarrow$ marching cubes $\rightarrow$ bracket. Real bracket renders, minimal text.}
+\caption{SDFFlow: the SDF autoencoder and the flow-matching prior.}
+\label{fig:sdfflow}
+\end{figure}
+
+\subsubsection{Shape representation and training samples}\label{sec:2.2.1}
+
+Each training surface is translated and scaled uniformly so that its bounding box is centred at the origin with a half extent of 0.9, i.e., it lies in $[-0.9,0.9]^3$, and SDF queries cover $[-1,1]^3$. The SDF is negative inside and positive outside. The surface meshes are used at their original resolution, without decimation. From each surface, 16{,}384 points with their unit normals are sampled uniformly by area and stored, and at every training step a new random subset of $N_e=8192$ of them, $\mathbf{p}_j$ with normals $\mathbf{n}_j$, is the input of the encoder; this subsampling is the only augmentation of the surface. For the supervision, 81{,}920 query points with their exact signed distances are stored per shape in two groups: 65{,}536 near-surface points, obtained by perturbing surface samples with Gaussian noise of standard deviation 0.01 or 0.05 (chosen at random per point), and 16{,}384 points distributed uniformly in $[-1,1]^3$. At every step, $N_q=8192$ of them are drawn at random.
+
+\subsubsection{Encoder}\label{sec:2.2.2}
+
+Every input point is embedded as
+\begin{equation}
+\mathbf{h}_j = W_p\big[\gamma(\mathbf{p}_j),\,\mathbf{n}_j\big],\qquad
+\gamma(\mathbf{p})=\big[\mathbf{p},\,\sin(2^{k}\pi\mathbf{p}),\,\cos(2^{k}\pi\mathbf{p})\big]_{k=0}^{F-1},
+\label{eq:embed}
+\end{equation}
+with Fourier features \cite{tancik2020fourier} of $F=8$ frequency bands and a linear map $W_p$ to the model width $d_e=256$. The latent queries are not learned parameters but are anchored to the shape: $T=\pend{256 \text{ or } 1024}$ of the input points are selected by farthest point sampling (FPS) \cite{qi2017pointnetpp}, and their embeddings $\mathbf{h}_{j_1},\ldots,\mathbf{h}_{j_T}$ initialize the queries $\mathbf{Q}^{(0)}$. The queries are refined by $B_e=4$ pairs of blocks, each a cross-attention block from the queries to all $N_e$ embedded points followed by a self-attention block among the queries,
+\begin{equation}
+\mathbf{Q}^{(b)} = \mathrm{SA}\big(\mathrm{CA}(\mathbf{Q}^{(b-1)},\mathbf{H})\big),\qquad b=1,\ldots,B_e,
+\label{eq:encoder}
+\end{equation}
+where every block is a pre-normalized multi-head attention (8 heads) with a residual connection and a feed-forward layer. A final layer normalization and a linear map give, for every token, the mean $\boldsymbol{\mu}_t$ and the log-variance $\log\boldsymbol{\sigma}^2_t$ of a diagonal Gaussian posterior of dimension $d=32$. The latent set is thus $\mathbf{Z}\in\mathbb{R}^{T\times d}$, with $D=T\cdot d=8192$ elements for $T=256$. We chose $T$ between 256 and 1024 by training both with otherwise identical settings. On the 424 held-out shapes (Section~\ref{sec:4.2}), $T=1024$ reconstructs the surface more closely: the distance from the input surface to the decoded mesh has a mean of $0.51\times10^{-3}$ against $0.74\times10^{-3}$ and a 95th percentile of $1.6\times10^{-3}$ against $2.3\times10^{-3}$ (medians over the shapes, normalized frame). Both are small compared with the cell of the search mesh, $7.8\times10^{-3}$ (Section~\ref{sec:3.3}). On $10^3$ samples of each, the two settings do not differ consistently: the 1-NNA is 58.4\% for $T=1024$ and 60.7\% for $T=256$ against the held-out shapes, but 62.9\% and 56.1\% against the validation and test shapes of the training split, and 97.5\% and 98.1\% of the samples are watertight. Integrating the prior takes 5.4 times longer for $T=1024$, and the decoder cost also grows with $T$. We therefore use $T=256$. Since FPS is deterministic for a given point set, the encoder is deterministic for a fixed input sample.
+
+\subsubsection{Decoder}\label{sec:2.2.3}
+
+The SDF at a query point $\mathbf{q}$ is predicted by cross-attention from the query to the latent tokens,
+\begin{equation}
+f_\psi(\mathbf{q};\mathbf{Z}) = \mathbf{w}^\top\mathrm{LN}\Big(\mathrm{CA}_{L}\circ\cdots\circ\mathrm{CA}_{1}\big(W_q\gamma(\mathbf{q}),\,W_z\mathbf{Z}\big)\Big),
+\label{eq:decoder}
+\end{equation}
+with $L=4$ cross-attention blocks of width 256 and 8 heads. The query points do not attend to each other, so the SDF can be evaluated at any set of points independently, which is used for the banded decoding in Section~\ref{sec:2.2.6}. The output layer is initialized close to zero.
+
+\subsubsection{Autoencoder training}\label{sec:2.2.4}
+
+A latent is sampled from the posterior by $\mathbf{Z}=\boldsymbol{\mu}+s\,\boldsymbol{\epsilon}\odot\max(\boldsymbol{\sigma},\,\rho\,\boldsymbol{\sigma}_{\mu})$, $\boldsymbol{\epsilon}\sim\mathcal{N}(\mathbf{0},\mathbf{I})$, where $\boldsymbol{\sigma}_\mu$ is a running estimate of the spread of $\boldsymbol{\mu}$ over the batch and the tokens for each of the $d$ channels, and $\rho=0.05$ floors the posterior standard deviation at 5\% of that spread. The floor keeps the decoder robust to small perturbations of the latent, which the prior will produce, even when the KL term is weak. The loss is
+\begin{equation}
+\mathcal{L}_{\mathrm{VAE}} =
+\mathbb{E}_{\mathbf{q}}\big|f_\psi(\mathbf{q})-\mathrm{clip}(s(\mathbf{q}),\pm\tau)\big|
++ \lambda_{s}\,\mathbb{E}_{\mathbf{p}\in\partial\Omega}|f_\psi(\mathbf{p})|
++ \lambda_{n}\,\mathbb{E}_{\mathbf{p}\in\partial\Omega}\big(1-\cos(\nabla f_\psi(\mathbf{p}),\mathbf{n}(\mathbf{p}))\big)
++ \lambda_{e}\,\mathbb{E}_{\mathbf{q}}\big(\|\nabla f_\psi(\mathbf{q})\|-1\big)^2
++ \beta\,\mathrm{KL},
+\label{eq:vae}
+\end{equation}
+where $s(\mathbf{q})$ is the exact signed distance and $\tau=0.1$ the truncation distance. Only the target is truncated, so a decoder that predicts values outside the band is still pulled back. The second and third terms place the zero level set on the surface with the correct orientation, and the fourth is the eikonal regularization \cite{gropp2020implicit}, which keeps $f_\psi$ a metric distance away from the surface; the gradient terms are evaluated on 1024 random points per shape. The weights are $\lambda_s=1$, $\lambda_n=\lambda_e=0.1$, and $\beta=10^{-8}$, with the KL divergence to $\mathcal{N}(\mathbf{0},\mathbf{I})$ summed over all $D$ elements. Three schedules are applied: the first 50 epochs are deterministic ($s=0$), the posterior noise scale $s$ is then raised linearly to 1 over 100 epochs, and $\beta$ is raised linearly to its final value over 200 epochs. The VAE is trained for 1500 epochs with batch size 8 and AdamW (learning rate $10^{-4}$, weight decay $10^{-4}$, 20 warm-up epochs), and an exponential moving average (EMA) of the weights with decay 0.99 is used for all later steps.
+
+\subsubsection{Flow-matching prior}\label{sec:2.2.5}
+
+After the autoencoder is trained, it is frozen, and every training shape is encoded. Instead of the posterior mean only, $K=8$ posterior samples are drawn per shape, each from a different random subsample of its surface points, so that the prior is trained on the region of the latent space that the decoder has seen. The latents are flattened and standardized element-wise with the mean and standard deviation of the training set, $\tilde{\mathbf{z}}=(\mathbf{z}-\mathbf{m})/\mathbf{s}\in\mathbb{R}^{D}$. The standardization statistics are stored with the model and inverted after sampling.
+
+The velocity field $v_\theta(\tilde{\mathbf{z}},t)$ is a DiT \cite{peebles2023scalable} over the $T$ tokens of the latent set. Each token is projected to the width 512 and a learned positional embedding is added; the tokens pass through 12 transformer blocks (8 heads) and are projected back to $d=32$. The time $t$ is embedded by sinusoidal features and an MLP of width 128, and the embedding modulates every block through adaptive layer normalization with zero-initialized gates (AdaLN-Zero) \cite{peebles2023scalable}. The prior is trained with the rectified-flow objective
+\begin{equation}
+\mathcal{L}_{\mathrm{FM}} = \mathbb{E}_{t,\mathbf{z}_0,\tilde{\mathbf{z}}_1}
+\big\|v_\theta\big((1-t)\mathbf{z}_0+t\tilde{\mathbf{z}}_1,\,t\big)-(\tilde{\mathbf{z}}_1-\mathbf{z}_0)\big\|^2,
+\qquad \mathbf{z}_0\sim\mathcal{N}(\mathbf{0},\mathbf{I}_D),
+\label{eq:fm}
+\end{equation}
+where $\tilde{\mathbf{z}}_1$ is a standardized training latent, and $t=\mathrm{sigmoid}(u)$ with $u\sim\mathcal{N}(\mu_u,1)$, a logit-normal schedule \cite{esser2024scaling}. Its centre is shifted toward the noise end by $\mu_u=-\ln\sqrt{T/32}$ (\pend{$-1.04$ or $-1.73$}), the resolution-dependent shift of \cite{esser2024scaling} with the latent size $D$ in place of the image size, so that a larger latent set spends more training steps at high noise. The prior is trained for 250 epochs with AdamW (learning rate $10^{-4}$, 10 warm-up epochs, batch size 64, mixed precision) and an EMA with decay 0.99.
+
+The vehicle generator (Section~\ref{sec:3.4}) is conditional. Its condition vector $\mathbf{c}$ of scalar quantities of the training shape is standardized like the latents and clipped at $\pm5$, embedded by an MLP of width 128, and added to the time embedding, so that the velocity becomes $v_\theta(\tilde{\mathbf{z}},t,\mathbf{c})$. With probability 0.2, the condition embedding of a training sample is replaced by a learned null embedding, so that the same network also learns the unconditional velocity \cite{ho2022classifier}.
+
+\subsubsection{Sampling and surface extraction}\label{sec:2.2.6}
+
+A shape is generated from a noise vector $\mathbf{z}_0\in\mathbb{R}^D$ by integrating $\mathrm{d}\mathbf{z}/\mathrm{d}t=v_\theta(\mathbf{z},t)$ from $t=0$ to $1$ with $S=50$ explicit Euler steps,
+\begin{equation}
+\mathbf{z}_{i+1}=\mathbf{z}_i+\tfrac{1}{S}\,v_\theta\big(\mathbf{z}_i,\,\tfrac{i}{S}\big),\qquad i=0,\ldots,S-1,
+\label{eq:euler}
+\end{equation}
+Since the integration is deterministic, the shape is a fixed function $G(\mathbf{z}_0)$ of the noise; for the conditional vehicle generator, it is $G(\mathbf{z}_0,\mathbf{c})$, sampled without classifier-free guidance. The result is de-standardized and reshaped to $\mathbf{Z}$, the SDF is evaluated on a regular grid of $n^3$ points over $[-1,1]^3$, and the zero level set is extracted by marching cubes \cite{lorensen1987marching}; the largest connected component is kept.
+
+Evaluating the attention decoder at $256^3\approx1.7\times10^7$ points dominates the cost of a design. Since only cells near the zero level set affect the surface, we use a banded evaluation: the SDF is first evaluated on a coarse grid with a stride of 5 cells, and the full-resolution grid is evaluated only in the blocks whose coarse values lie within a band around zero; elsewhere, the coarse values are interpolated, which keeps their sign. \pend{[Implemented (opt\_decode\_stride 5, band 1.5 block diagonals); on synthetic SDFs the extracted meshes are identical to the dense ones and about 22\% of the $256^3$ points are evaluated. Mesh identity and decoding time on the retrained decoder (dense vs.\ banded, s per shape, XX shapes) still to be measured on GPU.]}
+
+\subsection{Mesh-based surrogate: HI-MGN}\label{sec:2.3}
+
+The surrogate is HI-MGN \cite{himgn_anon}, a multiscale extension of MGN \cite{pfaff2020learning}. The input graph is the surface mesh of the bracket. Each node carries its coordinates, positional features, and a one-hot node type (clamped bolt bore wall, loaded lug bore wall, or free surface), and each edge carries the relative displacement vector and its length. The processor passes messages on the original graph and on coarser graphs obtained by FPS and graph-based Voronoi partitioning, and the coarse-level features are returned to the fine level by learned interpolation. The decoder predicts the displacement components $(u_x,u_y,u_z)$ and the von Mises stress at every node for the vertical load case; only $\uz$ enters the selection (Section~\ref{sec:2.1}). For the vehicles, it predicts the surface pressure and the wall shear stress vector at every node, from which the total drag force is integrated (Section~\ref{sec:3.4}). HI-MGN is used without modification; only its training data differ between the models compared in Section~\ref{sec:4}.
+
+\subsection{Design space and selection}\label{sec:2.4}
+
+\paragraph{Design variables} The bracket dataset has no parametric design variables, and the bracket generator is unconditional, so a design is identified by its noise vector alone, $\mathbf{x}=\mathbf{z}_0$, and $\mathcal{X}$ in Eq.~(\ref{eq:problem}) is the set of shapes the generator produces. We do not treat the noise as a design variable to be optimized. It is drawn afresh from $\mathcal{N}(\mathbf{0},\mathbf{I}_D)$ over all $D$ elements for every design, so that a pool samples the whole distribution of shapes that the generator has learned, and two pools with different seeds share no shapes. The selection over a pool is thus a generate-and-screen procedure: it searches the learned distribution by sampling, and the result depends on the pool only through the luck of the draw, which we measure with several pools. The generator is not told the objective or the constraints; it supplies the variety, and the surrogate and the solver decide.
+
+\paragraph{Evaluation} For a design $\mathbf{z}_0$, the generator produces an SDF grid at the search resolution, marching cubes extracts the surface, and the largest connected component is kept. The surface is registered to the frame of the training data by a similarity transformation fitted to the bolt bores and the lug bore, the node types are assigned by a geometric rule on the registered surface, and the mesh is decimated to about 5000 nodes. A design for which the bores are not found is discarded. HI-MGN predicts the fields on this \emph{search mesh}, from which $\uz$ is computed. The mass is computed from the enclosed volume of the generated surface and the material density.
+
+\paragraph{Global selection} A pool of $N$ designs is drawn with independent noise vectors $\mathbf{z}_{0,b}\sim\mathcal{N}(\mathbf{0},\mathbf{I}_D)$, every design is generated, meshed, and evaluated by the surrogate, and the designs are ranked by mass among those predicted feasible on their search mesh, $\uz\le\delta_{\max}(1+\mu_s)$. The lightest $L$ of them form the short list. The selection is a maximum over the pool and is made on the search mesh, which is the setting in which the optimizer's curse is expected (Section~\ref{sec:2.6}); the size $N$ controls how strongly the prediction errors are selected. Since a pool does not depend on the surrogate, the same generated meshes are screened by every surrogate compared in Section~\ref{sec:4}, and differences between surrogates are not confounded with differences between pools.
+
+\paragraph{Conditional sampling} When the generator is conditioned on the objective itself, as the vehicle generator is on the drag coefficient (Section~\ref{sec:3.4}), the pool can be drawn with that condition set to low target values instead of uniformly, those violating the geometric constraints are discarded by exact measurements on the generated mesh, and the surrogate evaluates the rest. The condition only steers the sampling toward a promising region; since a generator tends to ignore conditions outside its training range, the further reduction is left to the selection by the surrogate.
+
+\paragraph{Verification} The surrogate is not trusted to deliver the final design. Each design on the short list is re-meshed $R$ times and its prediction is averaged (Section~\ref{sec:2.6}). The designs whose averaged prediction satisfies $\uz\le\delta_{\max}(1+\mu)$ are sorted by mass and verified with FEA in this order; the result after $k$ verifications is the lightest FEA-feasible design among the first $k$. The margin $\mu$ admits designs whose predictions lie slightly above the limit, since the surrogate may also be pessimistic; we report $\mu=0$ and $\mu=0.05$. The main cost measure of this study is the number of FEA runs until the first feasible design is found, i.e., how many analyses are needed to confirm a design; the second is the FEA-confirmed mass within a fixed number of analyses. The overall procedure is summarized in Algorithm~\ref{alg:loop}.
+
+\begin{algorithm}[htbp]
+\caption{Generative design by global selection with re-discretization averaging}
+\label{alg:loop}
+\begin{algorithmic}[1]
+\Require Generator $G$ (SDFFlow), surrogate $F$ (HI-MGN), limit $\delta_{\max}$, pool size $N$, short list size $L$, number of re-meshes $R$, margins $\mu_s,\mu$, pool seed
+\For{$b=1,\ldots,N$} \Comment{pool}
+  \State Draw $\mathbf{c}_b\sim\mathcal{U}(\mathcal{X})$ and $\mathbf{z}_{0,b}\sim\mathcal{N}(\mathbf{0},\mathbf{I}_D)$; $\Omega_b\gets G(\mathbf{z}_{0,b},\mathbf{c}_b)$
+  \State $\hat{\mathbf{y}}_b \gets F(\mathcal{M}_{h_0,\boldsymbol{\xi}_0}(\Omega_b))$ \Comment{search mesh}
+\EndFor
+\State Short list: the $L$ lightest $\Omega_b$ with $\uz(\hat{\mathbf{y}}_b)\le\delta_{\max}(1+\mu_s)$
+\For{each $\Omega_b$ on the short list} \Comment{re-discretization averaging}
+  \State Draw grid offsets $\boldsymbol{\xi}_1,\ldots,\boldsymbol{\xi}_R$ independently
+  \State $\bar{\mathbf{y}}_b \gets \frac{1}{R}\sum_{r=1}^{R}F(\mathcal{M}_{h_0,\boldsymbol{\xi}_r}(\Omega_b))$ \Comment{fresh meshes only}
+\EndFor
+\State Sort $\{\Omega_b : \uz(\bar{\mathbf{y}}_b)\le\delta_{\max}(1+\mu)\}$ by mass
+\State Verify with FEA in this order; \Return the first FEA-feasible design
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Re-discretization augmentation}\label{sec:2.5}
+
+The training data of the surrogate consist of geometries with FEA solutions $\{(\Omega_i,\mathcal{T}_i,\mathbf{y}_i)\}_{i=1}^{N_{\mathrm{tr}}}$, where $\mathcal{T}_i$ is the tetrahedral FEA mesh and $\mathbf{y}_i$ the nodal fields on its boundary $\partial\mathcal{T}_i$. A mesh GNN is a function of the graph $\mathcal{M}$ that discretizes $\partial\Omega$, not of $\Omega$ itself. Ideally, $F(\mathcal{M})$ should not depend on which discretization of the same geometry is given, as the fields $\mathbf{y}$ on $\Omega$ do not. When all training graphs are FEA boundary meshes of one mesher and one element size, nothing in the data enforces this.
+
+We generate new discretizations of the existing geometries. For each training sample, the signed distance to $\partial\mathcal{T}_i$ is evaluated on a regular grid with cell size $h$ and an offset $\boldsymbol{\xi}$ of the grid origin, drawn uniformly within one cell, and marching cubes extracts a new surface. The fields are transferred from $\partial\mathcal{T}_i$ to the new surface by interpolation $\mathcal{I}$: each new node takes the fields at its closest point on $\partial\mathcal{T}_i$, interpolated linearly with the barycentric coordinates of that point in its boundary triangle. The new surface is then post-processed exactly as in the search (largest component, node-type rule, decimation to about 5000 nodes); the decimation keeps one existing node per cluster, so it carries the fields without further interpolation:
+\begin{equation}
+\mathcal{D}_{\mathrm{aug}} = \mathcal{D}\;\cup\;\Big\{\big(\mathcal{P}(\mathrm{MC}(\phi_i;h_j,\boldsymbol{\xi}_{ij})),\;\mathcal{I}(\mathbf{y}_i)\big) \;:\; i\le N_{\mathrm{tr}},\; j=1,\ldots,J\Big\},
+\label{eq:aug}
+\end{equation}
+where $\phi_i$ is the SDF of $\partial\mathcal{T}_i$, $\mathrm{MC}$ denotes marching cubes, and $\mathcal{P}$ the post-processing. Neither a new geometry nor a new analysis is required. The labels are preserved in the sense that matters for the constraint: $\uz$ changes by 0.15\% on average, and by at most 1.1\%, between the FEA boundary and the marching cubes meshes of the same geometry (Section~\ref{sec:4.1}).
+
+We compare two forms with the same number $J=3$ of new meshes per sample. \emph{Size augmentation} uses three cell sizes, $h_j\in\{0.8,1.29,1.6\}$~mm, where 0.8~mm is the cell size of the search mesh, with one random offset each. \emph{Offset augmentation} keeps the cell size of the search mesh, $h_j=h_0=0.8$~mm, and uses three independent random offsets. Size augmentation exposes the surrogate to coarser and finer meshes than it will see in the search; offset augmentation exposes it to exactly the type of mesh it will see, with its local variations, which is also the type of mesh used by the averaging at inference.
+
+\subsection{Re-discretization averaging at inference}\label{sec:2.6}
+
+At inference, each candidate geometry is re-meshed with the same procedure, i.e., its decoded SDF is resampled at the cell size $h_0$ of the search mesh with $R$ independent random grid offsets $\boldsymbol{\xi}_r$, and the predictions on these $R$ fresh meshes are averaged as in Algorithm~\ref{alg:loop}. The cell size is kept, so the re-meshes differ from the search mesh only in the position of the grid, and the search mesh itself is left out of the average. For a model with a random, unbiased error with respect to the discretization, the averaging reduces the variance of the prediction, as in test-time augmentation \cite{wang2019aleatoric,vu2024tta}. In the design loop, there is a second effect. Let the prediction on a mesh $\mathcal{M}$ be $\hat{u}(\mathcal{M}) = u + e_{\Omega} + e_{\mathcal{M}}$, where $e_\Omega$ is the error attributed to the geometry and $e_{\mathcal{M}}$ the error attributed to the discretization. The selection, a maximum over a pool, picks designs with small $\hat{u}(\mathcal{M}_0)$ on their search mesh $\mathcal{M}_0$, so that, conditioned on selection, $\mathbb{E}[e_{\mathcal{M}_0}]<0$ even if $\mathbb{E}[e_{\mathcal{M}}]=0$ for an arbitrary mesh. This is the optimizer's curse \cite{smith2006optimizer} restricted to the discretization, and it grows with the pool size $N$. A fresh mesh $\mathcal{M}_r$ is drawn after the selection, so its error $e_{\mathcal{M}_r}$ is not selected, and the averaged prediction over fresh meshes is free of this part of the bias. Including the search mesh in the average would bring part of it back.
+
+The geometric part $e_\Omega$ is also selected, and re-meshing does not remove it. Section~\ref{sec:4.6} examines where this remaining error is concentrated.
+
+\subsection{Calibration of the verification solver}\label{sec:2.7}
+
+When the training labels $y^{\mathrm{lab}}$ come from a dataset and the verification $y^{\mathrm{ver}}$ from our own solver, the gap at a candidate contains, in addition to the three entries above, the difference between the two solvers on the same geometry. We measure this difference before the optimization on a calibration set $\mathcal{C}$ of dataset designs analyzed with the verification solver, and summarize it by the affine fit $y^{\mathrm{ver}}\approx a+b\,y^{\mathrm{lab}}$, the Pearson correlation, and the rank correlation over $\mathcal{C}$. The fit is not used to correct the surrogate. Its role is to decide whether the verification solver ranks designs as the labels do, which is the precondition for using it to confirm a surrogate-based improvement, and to locate the difference by comparing the surface fields of both solvers.
+
+Two further quantities are fixed on the calibration set. First, the result of a meshed flow analysis depends on the position of the geometry relative to the background grid. Each verification is therefore repeated at $P$ grid offsets, and an improvement is accepted only if the mean over the offsets is lower than that of the reference by more than twice the standard deviation of this mean, estimated on $\mathcal{C}$. Second, the verification grid is chosen from a grid-refinement study on one vehicle, and the best design found is analyzed again on the same sequence of grids, so that the confirmed improvement can be shown to be independent of the grid. Every reduction in Section~\ref{sec:4.7} is relative to the lowest-drag vehicles of $\mathcal{C}$ under the verification solver, not to their labels.
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][6cm][c]{0.9\textwidth}{\centering\pend{Framework figure (to be drawn). Top row, Training: FEA solution $\rightarrow$ SDF $\rightarrow$ marching cubes (three cell sizes, or one cell size with three grid offsets) $\rightarrow$ field transfer $\rightarrow$ HI-MGN. Bottom row, Inference: fresh noise $\rightarrow$ SDFFlow $\rightarrow$ pool of $10^4$ $\rightarrow$ search mesh $\rightarrow$ HI-MGN $\rightarrow$ global selection (lightest feasible); short list $\rightarrow$ re-meshes at new grid offsets $\rightarrow$ averaged prediction $\rightarrow$ FEA in order of mass. Real bracket renders, minimal text.}}}
+\caption{Overview of the generative design loop and the two uses of re-discretization.}
+\label{fig:framework}
+\end{figure}
+
+%% =====================================================================================
+\section{Numerical setup}\label{sec:3}
+
+\subsection{Dataset and analysis}\label{sec:3.1}
+
+The DeepJEB dataset \cite{hong2025deepjeb} contains 2138 synthetic jet engine brackets generated as variants of 263 parent geometries. All shapes are aligned so that the long axis is $y$; each bracket is clamped at the walls of the four bolt bores in its two end pads and loaded at the wall of the lug bore through a distributing (RBE3) element, as illustrated in Fig.~\ref{fig:framework}. We re-analyzed all geometries for the vertical load case of 35.6~kN in $+z$ with an implicit linear static analysis in OpenRadioss \cite{openradioss}, using linear tetrahedral elements with a characteristic length of 0.7~mm. Of the 2138 geometries, 2121 were solved. The material is Ti-6Al-4V (Table~\ref{tab:material}). The same solver and settings are used to verify the designs found by the selection, so the surrogate and the verification share one definition of the ground truth. One analysis takes about \pend{10}~min on \pend{XX} CPU cores.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lc}
+\hline
+Property & Value \\
+\hline
+Young's modulus & 113.8 GPa \\
+Poisson's ratio & 0.342 \\
+Density & 4470 kg/m$^3$ \\
+Yield stress & 903 MPa \\
+\hline
+\end{tabular*}
+\caption{Material properties of Ti-6Al-4V.}
+\label{tab:material}
+\end{table}
+
+The data are split by parent geometry, so that no variant of a held-out parent appears in training. The surrogate is trained on 1697 samples (1365 training, 146 validation, and 186 test samples), and 423 samples from 54 further parents are held out entirely (Table~\ref{tab:data} in the Appendix; one further held-out geometry has a truncated source file and is excluded). The generator is trained on 1713 shapes from the same 209 parents, so the 54 held-out parents are unseen by both the generator and the surrogate.
+
+The reference for all mass reductions is the lightest design of the training set that satisfies the displacement constraint under our FEA, 1.124~kg (sample 38\_77, $\uz=0.243$~mm; largest von Mises stress beyond one bore diameter of the bores 249~MPa). It is a design that exists without any optimization, and it is the same for every setting.
+
+\subsection{Models and training}\label{sec:3.2}
+
+All models are trained from scratch for this study.
+
+\paragraph{Generators} Two SDFFlow generators, G1 and G2, are trained with the settings of Section~\ref{sec:2.2} and Table~\ref{tab:train} from different random initializations (seeds \pend{XX} and \pend{XX}); the data split is the same. Each consists of a VAE (1500 epochs) and a flow-matching prior (250 epochs) and takes about \pend{XX}~h on one GPU. The two generators are used to show that the results do not depend on one training run of the generator.
+
+\paragraph{Surrogates} HI-MGN uses two coarse levels with 512 and 64 Voronoi clusters and a latent dimension of 128. Three surrogates are compared, all trained from a random initialization and evaluated on the same meshes:
+\begin{itemize}
+\item \textbf{Orig} is trained on the 1365 original training samples, i.e., on the FEA boundary meshes only.
+\item \textbf{Remesh-size} is trained on the original samples and their marching cubes re-meshes at three cell sizes (0.8, 1.29, and 1.6~mm), $4\times1365=5460$ samples.
+\item \textbf{Remesh-grid} is trained on the original samples and three marching cubes re-meshes of each at the search cell size of 0.8~mm that differ only in the offset of the grid, also 5460 samples. These re-meshes follow the same distribution as the search meshes.
+\end{itemize}
+The fields of every re-mesh are transferred from the FEA solution of its original sample (Section~\ref{sec:2.5}), so the augmentation requires no new analysis. The three surrogates are trained with the same learning rate schedule (learning rate $10^{-4}$, linear warm-up followed by decay) and the same number of gradient steps, $218{,}400$ at a batch size of one: 160 epochs with four warm-up epochs for Orig, and 40 epochs with one warm-up epoch for Remesh-size and Remesh-grid, so that the warm-up also covers the same number of steps. A difference between Orig and the augmented surrogates is therefore attributed to the data, not to a longer training, and Remesh-size and Remesh-grid differ only in the kind of mesh variation. The validation and test samples are not augmented. Each surrogate is trained with one seed \pend{[further seeds of the best surrogate for the ensemble comparison of Section~\ref{sec:4.4}]}.
+
+\paragraph{Inference settings} \textbf{I0} uses the prediction on the search mesh. \textbf{I1} uses the average over $R$ fresh re-meshes at the search cell size (Section~\ref{sec:2.6}). Each short-listed design is re-meshed 16 times once, and $R\in\{1,2,4,8,16\}$ is evaluated on nested subsets of these meshes, so that the effect of $R$ is measured without further meshing; I1 in the tables uses $R=\pend{XX}$, chosen from this study (Section~\ref{sec:4.4}).
+
+\subsection{Selection settings}\label{sec:3.3}
+
+The search mesh is extracted at a grid resolution of $256^3$ over the normalized domain, which corresponds to a cell size of about 0.8~mm on the bracket. One design takes \pend{XX}~s for generation and meshing on one GPU and \pend{XX}~s for one surrogate prediction.
+
+\paragraph{Pools} Five pools of $N=10^4$ designs are drawn from each generator with different seeds, ten pools and $10^5$ designs in total. Each pool is screened by every surrogate. The screening margin is $\mu_s=\pend{0.06}$, the short list consists of the lightest $L=\pend{XX}$ predicted-feasible designs of each pool, and the list is verified with FEA in the order of predicted mass, up to \pend{XX} analyses per pool and setting. A design that appears on the lists of several settings is analyzed once. To measure the effect of the pool size on the selection bias, each pool is also subsampled to $N\in\{10^2,10^3\}$.
+
+\paragraph{FEA budget} The verification of all settings requires about \pend{XX} distinct analyses, i.e., \pend{XX} days at about 140 analyses per day.
+
+\subsection{Second example: vehicle drag}\label{sec:3.4}
+
+In the second example, the surrogate enters the objective instead of a constraint, and the quantity of interest is an integral over the surface instead of a peak value. The labels and the verification come from different solvers, so all four entries of the error budget are present.
+
+\paragraph{Dataset} DrivAerNet++ \cite{elrefaie2024drivaernetpp} contains about 8000 variants of the DrivAer body \cite{heft2012drivaer}, generated by morphing 26 geometric parameters, with steady RANS solutions (OpenFOAM, $k$--$\omega$ SST \cite{menter1994two}, about 24 million cells on the full vehicle) at 30~m/s. We use the three body families with the largest number of samples: fastback with detailed underbody (F\_D\_WM\_WW, 3956 vehicles) and estateback with smooth underbody in two wheel variants (E\_S\_WWC\_WM, 688, and E\_S\_WW\_WM, 698), 5342 vehicles in total, \pend{[wheel variants to be described from the dataset documentation]}. The official split of the dataset is kept (3729, 808, and 805 training, validation, and test vehicles of these families); six vehicles for which no closed surface of one body and four wheels could be extracted are excluded, which leaves 4531 training and validation vehicles and the 805 test vehicles. The test vehicles are used by neither model. The label is the total drag coefficient $C_D$, referred to the frontal area of each vehicle. Integrating the provided surface pressure alone gives values 0.02--0.03 below the label; adding the wall shear stress reproduces the label within $-0.6\%$ to $-2.3\%$ on the four vehicles checked \pend{[extend to the calibration set]}. The surrogate is therefore trained on both pressure and wall shear stress, and the total $C_D$ is used throughout; a pressure-only objective would ignore a friction share of about 8\% that differs between vehicles. The label $C_D$ ranges from 0.219 to 0.320 (median 0.273); the lowest is E\_S\_WWC\_WM\_202.
+
+\paragraph{Geometry and surrogate data} The surface files of the estateback vehicles consist of five closed parts (body and four wheels), whereas those of the fastback vehicles consist of 20 parts, of which only 7 are closed. A closed surface is extracted by marching cubes from the signed distance field of each vehicle, i.e., the same type of surface that the generator produces, and is used both for the generator data and for our own analyses. \pend{[In a preliminary study on another vehicle dataset, meshing the original parts directly let the flow enter the body through the gaps between parts and raised the drag by 4--6\% by an amount that differed between vehicles.]} The surrogate graph is the closed surface decimated to 50,000 nodes (quadric decimation), onto which the pressure and wall shear stress of the dataset are transferred by an $L^2$ projection onto piecewise-linear fields. On five vehicles, $C_D$ integrated from the transferred fields differs from the label by $-1.3\%$ on average ($-2.7$ to $+1.6\%$), the same as on the closed surface at full resolution ($-1.4\%$); assigning each node the value at its nearest source point instead gives $-3.2\%$. The remaining difference is thus set by the closed surface and the source data, not by the transfer or the node count, \pend{[and the predicted drag is therefore compared with the drag integrated from the transferred fields rather than with the label]}. Re-discretization augmentation (Section~\ref{sec:2.5}) uses \pend{[the form chosen on the bracket]}.
+
+\paragraph{Verification solver} Our own analysis follows the setup described for the dataset as far as it is published, since the case files are not released: steady incompressible RANS (OpenFOAM \cite{weller1998openfoam}, simpleFoam, $k$--$\omega$ SST), inlet velocity 30~m/s, half domain with a symmetry plane, snappyHexMesh with prism layers \pend{[ground and wheel boundary conditions; iterations and convergence criterion; to be filled from the deck]}. The operating grid of \pend{XX} million cells is chosen by the grid-refinement study of Section~\ref{sec:4.7.1}, and every verification is repeated at $P=4$ grid offsets (0, 1.3, 1.1--1.9, and 1.7~mm in the ground plane \pend{[state as vectors]}). The calibration set $\mathcal{C}$ (Section~\ref{sec:2.7}) consists of the 10 vehicles with the lowest label $C_D$, 20 random vehicles, and the 4 vehicles whose labels were reproduced above, \pend{34} vehicles and \pend{136} analyses.
+
+\paragraph{Design problem} The problem is
+\begin{equation}
+\begin{aligned}
+\min_{\mathbf{x}}\;& \bar C_D(\Omega(\mathbf{x}))=\frac{F_x(\Omega(\mathbf{x}))}{q_\infty A_{\mathrm{ref}}}\\
+\text{s.t.}\;& \ell_j^{\min}\le \ell_j(\Omega(\mathbf{x}))\le \ell_j^{\max},\; j=1,\ldots,5,\\
+& \lvert \mathbf{w}_i(\Omega(\mathbf{x}))-\mathbf{w}_i^{\mathrm{ref}}\rvert\le\delta,\; i=1,\ldots,4,
+\end{aligned}
+\label{eq:drag}
+\end{equation}
+where $F_x$ is the drag force (pressure and friction), $q_\infty$ the dynamic pressure, and the reference area $A_{\mathrm{ref}}$ is fixed to the frontal area of the reference vehicle, the dataset vehicle with the lowest label (E\_S\_WWC\_WM\_202, 2.346~m$^2$). With a fixed reference area the objective is proportional to the drag force, so it cannot be lowered by enlarging the frontal area, which lowers $C_D$ in its usual definition; $C_D$ referred to the frontal area of each design and the product $C_DA$ are reported as well. The $\ell_j$ are the length, width, height, ground clearance, and frontal area, and the bounds $\ell_j^{\min},\ell_j^{\max}$ are the range of the training vehicles; a design outside the range of the data is rejected rather than penalized. The $\mathbf{w}_i$ are the centres of the four wheels, which fix the wheelbase and the track, and must stay within $\delta=\pend{XX}$~mm of those of the reference vehicle, so that the designs remain bodies for the same platform. All quantities are measured exactly on the generated mesh; the wheels are its four closed parts besides the body. Without these constraints, the drag can be lowered by shrinking the vehicle. Unlike the bracket generator, the vehicle generator is conditional (Section~\ref{sec:2.2.5}), on $C_D$ and the quantities listed in Table~\ref{tab:vehsettings}, and the design vector consists of its conditions; as for the bracket, the noise is drawn afresh for every design. The search consists of conditional sampling (Section~\ref{sec:2.4}) of $N_s=\pend{10^4}$ designs at target $C_D$ values from the lowest 5\% of the dataset and below, filtering by the constraints of Eq.~(\ref{eq:drag}), surrogate evaluation, and global selection. The $k=\pend{3\text{--}5}$ best candidates are re-ranked by re-discretization averaging and verified with our solver at the four offsets. Each search is repeated with \pend{3--5} seeds, so that 15--25 designs, or 60--100 analyses at the four offsets, are verified per setting.
+
+\paragraph{Compared settings} All settings are verified with the same solver and grid: (1) conditional sampling only, without surrogate selection; (2) unconditional sampling followed by the surrogate selection; (3) the full loop without re-discretization augmentation; (4) the full loop without re-discretization averaging; (5) the full loop.
+
+%% =====================================================================================
+\section{Results}\label{sec:4}
+
+%% ---------- 4.1
+\subsection{Surrogate accuracy under re-discretization}\label{sec:4.1}
+
+Fig.~\ref{fig:mesh_label} shows one held-out geometry discretized by its FEA boundary mesh and by marching cubes meshes, with the ground truth transferred to each mesh and the predictions of Orig and Remesh-grid. Over the 423 held-out geometries, the ground-truth $\uz$ changes by 0.15\% on average between the FEA boundary mesh and the 0.8~mm marching cubes mesh, whereas the prediction of Orig changes by 6.2\% with a bias of $+2.3$ percentage points. The change in the prediction is therefore attributed to the model, not to the label.
+
+\begin{figure}[htbp]
+\centering
+\figpend{One held-out geometry: FEA boundary mesh and marching cubes meshes (0.8 mm at two offsets, 1.29 mm, 1.6 mm), colored by $u_z$; ground truth and predictions of Orig and Remesh-grid under each mesh.}
+\caption{One held-out geometry on the FEA boundary mesh and on marching cubes meshes, with the ground truth and the predictions.}
+\label{fig:mesh_label}
+\end{figure}
+
+Table~\ref{tab:heldout} lists the error of the predicted $\uz$ on the 423 held-out geometries for each input mesh and surrogate. At the same number of gradient steps, both augmented surrogates halve the error on the search-type mesh, from 8.0\% to 4.1\%, and reduce the bias from $+5.6\%$ to $+1.5\%$ and $+1.2\%$. The error on the FEA boundary mesh, which the augmentation does not add to, also falls, from 6.5\% to 4.0\% and 4.1\%. Remesh-size and Remesh-grid differ by less than 0.2 percentage points at 0.8~mm and 1.29~mm. At 1.6~mm, a cell size that only Remesh-size has seen in training, Remesh-size is better (4.5\% against 4.9\%). Varying the grid offset at the search cell size is therefore sufficient for the search mesh; varying the cell size helps only at cell sizes that would otherwise be unseen.
+
+The spread of the predictions across fresh offsets of the same geometry at the search cell size, which is what the averaging at inference reduces, is given in the last two rows and in Fig.~\ref{fig:heldout}. The augmentation reduces the median spread from 4.6\% to 2.9\%. Averaging over $R=16$ fresh offsets reduces the error of Orig from 8.3\% to 7.5\% but leaves its bias of $+5.8\%$ unchanged, because the offsets share the bias. For Remesh-grid, averaging reduces the error from 3.9\% to 3.3\%. The two measures together reduce the error on search-type meshes from 8.0\% (Orig, one mesh) to 3.3\% (Remesh-grid, $R=16$).
+
+The surrogates also predict the von Mises stress, which is not used (Section~\ref{sec:2.1}). Its largest value on the mesh is predicted as well as $\uz$ against the ground truth on the same mesh (4.3--5.8\% on the search-type mesh), but it falls 28--36\% short of the largest nodal stress of the FEA, because a surface mesh of about 5000 nodes retains on average only 73\% (FEA boundary mesh) and 65\% (0.8~mm marching cubes mesh) of that value, which lies at the clamped bores in 87\% of the geometries.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lccc}
+\hline
+Input mesh & Orig & Remesh-size & Remesh-grid \\
+\hline
+FEA boundary mesh & 6.49 ($+$3.36) & 4.03 ($+$1.88) & 4.09 ($+$1.55) \\
+MC 0.8 mm (search type) & 8.04 ($+$5.64) & 4.13 ($+$1.47) & 4.15 ($+$1.20) \\
+MC 1.29 mm & 8.34 ($+$6.00) & 4.24 ($+$1.58) & 4.12 ($+$1.68) \\
+MC 1.6 mm & 8.88 ($+$6.57) & 4.52 ($+$2.17) & 4.86 ($+$2.65) \\
+One fresh 0.8 mm offset & 8.30 ($+$6.02) & 4.02 ($+$1.38) & 3.92 ($+$1.38) \\
+Mean of $R=16$ fresh 0.8 mm offsets & 7.46 ($+$5.75) & 3.44 ($+$1.56) & 3.31 ($+$1.42) \\
+Spread over 0.8 mm offsets (median) & 4.61 & 2.90 & 2.87 \\
+\hline
+\end{tabular*}
+\caption{Mean absolute relative error (\%) of the predicted $\uz$ on 423 held-out geometries against the FEA, with the mean signed error (bias) in parentheses. A positive bias means over-prediction. The spread is the standard deviation of the prediction over 16 fresh offsets, in \% of the FEA value.}
+\label{tab:heldout}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{heldout_uz.pdf}
+\caption{Held-out geometries: error on search-type meshes (left) and spread of the predictions across fresh offsets of each geometry (right).}
+\label{fig:heldout}
+\end{figure}
+
+%% ---------- 4.2
+\subsection{Generator quality}\label{sec:4.2}
+
+Table~\ref{tab:gen} summarizes the two generators. Reconstruction is measured on the 424 held-out shapes by encoding each shape, decoding the posterior mean, and extracting the surface at a grid resolution of $128^3$: the distance from every stored surface point of the input to the decoded mesh (mean and 95th percentile), and the Chamfer distance, i.e., the average of this mean and of the mean distance from 8192 points on the decoded mesh to the input surface points. The remaining metrics are measured on \pend{$10^3$} samples per generator drawn as in a pool: the fraction of samples that yield a usable search mesh (a single closed component whose bores are found by the registration); how well the samples cover the distribution of the held-out shapes, measured by the 1-nearest-neighbour accuracy (1-NNA; 50\% when samples and held-out shapes are indistinguishable), the coverage (COV), and the minimum matching distance (MMD) \cite{yang2019pointflow} with the Chamfer distance on 2048 surface points; and the Chamfer distance to the nearest training shape, which shows whether the generator produces new shapes or reproduces training shapes.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcc}
+\hline
+Metric & G1 & G2 \\
+\hline
+Reconstruction Chamfer distance, held-out ($\times10^{-3}$) & \pend{XX} & \pend{XX} \\
+Reconstruction surface distance, held-out, mean / p95 ($\times10^{-3}$) & \pend{XX / XX} & \pend{XX / XX} \\
+Usable search meshes (\%) & \pend{XX} & \pend{XX} \\
+1-NNA against held-out shapes (\%, ideal 50) & \pend{XX} & \pend{XX} \\
+COV (\%) / MMD ($\times10^{-3}$) & \pend{XX / XX} & \pend{XX / XX} \\
+Distance to nearest training shape, median ($\times10^{-3}$) & \pend{XX} & \pend{XX} \\
+Training time (GPU-h) & \pend{XX} & \pend{XX} \\
+\hline
+\end{tabular*}
+\caption{\pend{Quality of the two independently trained generators.}}
+\label{tab:gen}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\figpend{(a) Random samples of G1 and G2 (nine each). (b) Histograms of the volume and the surface area of the samples and of the held-out shapes. (c) Histogram of the distance to the nearest training shape, with the training-to-training distances for comparison.}
+\caption{Generated brackets and their distribution relative to the held-out shapes.}
+\label{fig:gen}
+\end{figure}
+
+%% ---------- 4.3
+\subsection{Global selection}\label{sec:4.3}
+
+Fig.~\ref{fig:pool} shows one pool of $10^4$ designs in the plane of the predicted mass and $\uz$, together with the training designs analyzed by FEA. Of the $10^4$ designs, \pend{XX\%} give a usable search mesh and \pend{XX\%} are predicted feasible \pend{[per surrogate]}. The lightest predicted-feasible designs lie \pend{inside / beyond} the mass--stiffness front of the training data.
+
+\begin{figure}[htbp]
+\centering
+\figpend{(a) One pool: predicted mass versus predicted $\uz$ (density), training designs under FEA overlaid, limit line, short list marked. (b) Histograms over all ten pools of the predicted mass of the predicted-feasible designs, per surrogate.}
+\caption{A pool of $10^4$ designs screened by the surrogate.}
+\label{fig:pool}
+\end{figure}
+
+Table~\ref{tab:global} lists the result of the verification for every combination of surrogate and inference setting, over the ten pools. \pend{[Text from the numbers: does augmentation change the confirmed mass, the number of FEA runs, or both; does averaging; is the best combination the same for G1 and G2.]} Fig.~\ref{fig:global} shows the confirmed mass per pool and the errors of all verified candidates.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llcccc}
+\hline
+Surrogate & Inference & \begin{tabular}[c]{@{}c@{}}Mass\\reduction (\%)\end{tabular} & \begin{tabular}[c]{@{}c@{}}FEA runs to\\first feasible\end{tabular} & \begin{tabular}[c]{@{}c@{}}Error on\\verified (\%)\end{tabular} & $n$ \\
+\hline
+Orig & I0 & \pend{XX $\pm$ XX} & \pend{XX} & \pend{XX (XX)} & \pend{XX} \\
+Orig & I1 & \pend{XX $\pm$ XX} & \pend{XX} & \pend{XX (XX)} & \pend{XX} \\
+Remesh-size & I0 & \pend{XX $\pm$ XX} & \pend{XX} & \pend{XX (XX)} & \pend{XX} \\
+Remesh-size & I1 & \pend{XX $\pm$ XX} & \pend{XX} & \pend{XX (XX)} & \pend{XX} \\
+Remesh-grid & I0 & \pend{XX $\pm$ XX} & \pend{XX} & \pend{XX (XX)} & \pend{XX} \\
+Remesh-grid & I1 & \pend{XX $\pm$ XX} & \pend{XX} & \pend{XX (XX)} & \pend{XX} \\
+\hline
+\end{tabular*}
+\caption{Global selection, ten pools of $10^4$ designs (five from each generator), $\mu=0.05$. Mass reduction relative to the reference design (Section~\ref{sec:3.1}), mean $\pm$ standard deviation over the pools; error of the predicted $\uz$ on the FEA-verified candidates with the bias in parentheses; $n$ is the number of verified candidates. \pend{[Results per generator in the Appendix.]}}
+\label{tab:global}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\figpend{(left) FEA-confirmed mass reduction per pool, six settings, G1 and G2 marked. (right) Histograms of the signed error of $\uz$ on all verified candidates, I0 versus I1, per surrogate.}
+\caption{Global selection: confirmed mass per pool (left) and errors of the verified candidates (right).}
+\label{fig:global}
+\end{figure}
+
+The lightest FEA-feasible design weighs \pend{XX}~kg (\pend{XX\%}), with an FEA $\uz$ of \pend{XX}~mm and a largest von Mises stress beyond one bore diameter of the bores of \pend{XX}~MPa (Section~\ref{sec:2.1}); it is shown in Fig.~\ref{fig:best} next to the reference design and its nearest training shape.
+
+\begin{figure}[htbp]
+\centering
+\figpend{Best design: geometry, FEA $u_z$ and von Mises fields; reference design and the nearest training shape for comparison.}
+\caption{The lightest FEA-confirmed design.}
+\label{fig:best}
+\end{figure}
+
+%% ---------- 4.4
+\subsection{Selection bias and re-discretization averaging}\label{sec:4.4}
+
+\paragraph{Bias of the search mesh} For every verified candidate, the prediction on the search mesh is compared with the average over fresh re-meshes at the same cell size. Table~\ref{tab:bias} gives the bias of both on the verified candidates and, for comparison, on the held-out geometries, where no selection takes place. \pend{[Expected: negative bias on the search mesh of the candidates, near zero on fresh meshes, and none of the two on the held-out geometries; text from the numbers.]} Fig.~\ref{fig:poolsize} shows how the bias of the search mesh changes when the same pools are subsampled to $10^2$ and $10^3$ designs: \pend{[it grows with $N$ / it does not]}.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccc}
+\hline
+& \multicolumn{2}{c}{Verified candidates} & \multicolumn{2}{c}{Held-out geometries} \\
+\cline{2-3}\cline{4-5}
+Surrogate & Search mesh & Fresh re-meshes & One MC mesh & Fresh re-meshes \\
+\hline
+Orig & \pend{XX (XX)} & \pend{XX (XX)} & \pend{XX (XX)} & \pend{XX (XX)} \\
+Remesh-size & \pend{XX (XX)} & \pend{XX (XX)} & \pend{XX (XX)} & \pend{XX (XX)} \\
+Remesh-grid & \pend{XX (XX)} & \pend{XX (XX)} & \pend{XX (XX)} & \pend{XX (XX)} \\
+\hline
+\end{tabular*}
+\caption{Mean absolute relative error of $\uz$ (\%) with the bias in parentheses, on the search mesh of the selection and on the average of $R$ fresh re-meshes at the same cell size.}
+\label{tab:bias}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\figpend{Bias of the predicted $\uz$ on the short-listed designs versus pool size ($10^2$, $10^3$, $10^4$), search mesh and fresh re-meshes, per surrogate; error bars over the ten pools.}
+\caption{Selection bias versus pool size.}
+\label{fig:poolsize}
+\end{figure}
+
+\paragraph{Decomposition of the candidate error} With $R_{\mathrm{dec}}=\pend{9}$ fresh re-meshes per verified candidate, the error of each candidate is split into two parts. The shared error $c_i$ is the mean error over the fresh re-meshes, i.e., what every marching cubes mesh of this geometry gets wrong. The search-mesh deviation $d_i=e_i^{\mathrm{search}}-c_i$ is what only the mesh on which the selection was made gets wrong. Fig.~\ref{fig:decomp} shows both. \pend{[Expected: $d_i$ negative on average (selection), removed by averaging; $c_i$ centred near zero with a spread that augmentation reduces; text from the numbers.]}
+
+\begin{figure}[htbp]
+\centering
+\figpend{Histograms of the shared error $c_i$ and of the search-mesh deviation $d_i$ over all verified candidates, Orig, Remesh-size, and Remesh-grid.}
+\caption{Decomposition of the error of the predicted $\uz$ on the verified candidates into the part shared by fresh re-meshes and the part specific to the search mesh.}
+\label{fig:decomp}
+\end{figure}
+
+\paragraph{Number of re-meshes} Fig.~\ref{fig:remesh_count} shows the error and the bias on the verified candidates as functions of the number $R$ of fresh re-meshes, with and without the search mesh in the average. \pend{[Text from the numbers.]}
+
+\begin{figure}[htbp]
+\centering
+\figpend{Error and bias of $\uz$, and FEA runs to the first feasible design, versus $R\in\{1,2,4,8,16\}$, fresh re-meshes only and with the search mesh included, Orig and Remesh-grid.}
+\caption{Effect of the number of re-meshes.}
+\label{fig:remesh_count}
+\end{figure}
+
+\paragraph{Confirmed mass at a fixed FEA budget} Since the final mass may be similar under all rules once a feasible design is found, the benefit of averaging is also measured at a fixed number of analyses. Table~\ref{tab:budget} gives the mean FEA-confirmed mass reduction when only the first $B$ candidates accepted by each rule are analyzed; a pool for which no feasible design is found within the budget counts as 0\%.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llccccc}
+\hline
+Surrogate & Inference & $B=1$ & $B=2$ & $B=3$ & $B=5$ & $B=10$ \\
+\hline
+Orig & I0 & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} \\
+Orig & I1 & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} \\
+\pend{best augmented} & I0 & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} \\
+\pend{best augmented} & I1 & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} \\
+\hline
+\end{tabular*}
+\caption{FEA-confirmed mass reduction (\%) within a budget of $B$ analyses, mean over ten pools ($\mu=0.05$); a pool without a feasible design within the budget counts as 0\%.}
+\label{tab:budget}
+\end{table}
+
+\paragraph{Comparison with model ensembles} Averaging over $R$ meshes costs $R$ forward passes, as does an ensemble of $R$ models evaluated on the search mesh. \pend{Three} seeds of the best surrogate, each trained from scratch, form such an ensemble. Table~\ref{tab:ensemble} compares the two at equal cost, $R=\pend{3}$, on the same short lists. \pend{[Expected: the ensemble members all see the search mesh and share its selection bias, so the ensemble reduces the scatter but not the bias; text from the numbers.]}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccc}
+\hline
+& \multicolumn{2}{c}{One model} & \multicolumn{2}{c}{\pend{Three} models} \\
+\cline{2-3}\cline{4-5}
+& Search mesh & $R$ fresh meshes & Search mesh & $R$ fresh meshes \\
+\hline
+Error on verified candidates (\%) & \pend{XX (XX)} & \pend{XX (XX)} & \pend{XX (XX)} & \pend{XX (XX)} \\
+Error on held-out geometries (\%) & \pend{XX (XX)} & \pend{XX (XX)} & \pend{XX (XX)} & \pend{XX (XX)} \\
+FEA runs to first feasible & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} \\
+\hline
+\end{tabular*}
+\caption{Re-discretization averaging versus a model ensemble at equal inference cost. Error of the predicted $\uz$ with the bias in parentheses; FEA runs replayed on the same short lists ($\mu=0.05$).}
+\label{tab:ensemble}
+\end{table}
+
+\paragraph{Averaging already in the screening} \pend{[Optional.]} Averaging over fresh re-meshes can also replace the search-mesh prediction in the screening itself, at $R$ times the cost. The re-meshes then become part of the selection, and their errors are selected as well. \pend{[Screen one pool per generator with I1 and report error, bias, and FEA runs; expected: smaller error but no fewer analyses, which supports the rule that meshes used for the selection should not be reused for the feasibility estimate.]}
+
+%% ---------- 4.6
+\subsection{Remaining error: extrapolation}\label{sec:4.6}
+
+The shared error of Fig.~\ref{fig:decomp} is not uniform over the candidates. Fig.~\ref{fig:front} plots it against the position of each candidate relative to the mass--stiffness front of the training data, i.e., the lowest FEA $\uz$ among training geometries of equal or lower mass. \pend{[Expected from the earlier runs: the error is largest for light designs that the surrogate predicts beyond the front, and FEA shows that few candidates actually lie beyond it. Text from the numbers.]} A prediction that a design lies beyond the front is then, in most cases, an error of the surrogate in geometry rather than in discretization, which neither re-discretization augmentation nor averaging addresses, and the FEA verification of the short list is the safeguard against it.
+
+\begin{figure}[htbp]
+\centering
+\figpend{(left) Shared error $c_i$ versus predicted distance beyond the training front, all verified candidates. (right) Histogram of the FEA distance beyond the front.}
+\caption{Remaining error versus extrapolation beyond the training data.}
+\label{fig:front}
+\end{figure}
+
+%% ---------- 4.7
+\subsection{Second example: vehicle drag}\label{sec:4.7}
+
+\subsubsection{Verification solver}\label{sec:4.7.1}
+
+Table~\ref{tab:gridladder} lists $C_D$ of the lowest-drag vehicle of the dataset on five grids from 0.13 to 9.7 million cells (half domain). $C_D$ decreases monotonically with refinement, and the change between the two finest grids, $-1.3\%$, is about a third of that one level coarser. \pend{[On the finest grid $C_D$ is still 23\% above the label; Richardson extrapolation (apparent order 2.3) gives about 0.267, so the gap is not a grid effect. The setup differences (domain size, stationary wheels, 2--3 instead of 5 prism layers) are to be separated before the grid is chosen.]} The grid of \pend{XX} million cells is used for all further analyses, at \pend{XX} core-hours per analysis.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccc}
+\hline
+Grid & Cells (half domain) & $C_D$ (pressure + friction) & Change to finer grid & Core-hours \\
+\hline
+L0 & 0.13M & 0.3100 & $-4.9\%$ & 0.9 \\
+L1 & 0.34M & 0.2950 & $-4.1\%$ & 2.0 \\
+L2 & 0.86M & 0.2828 & $-3.6\%$ & 5.5 \\
+L3 & 2.71M & 0.2725 & $-1.3\%$ & 26 \\
+L4 & 9.72M & 0.2691 & -- & 117 \\
+\hline
+Label \cite{elrefaie2024drivaernetpp} & $\approx$12M & 0.2192 & & \\
+\hline
+\end{tabular*}
+\caption{Grid-refinement study of the verification solver on vehicle E\_S\_WWC\_WM\_202, offset 0 (simpleFoam, $k$-$\omega$ SST, 30~m/s, half domain with a symmetry plane). Core-hours include meshing, on 16 cores.}
+\label{tab:gridladder}
+\end{table}
+
+\pend{[Pending.]} On the calibration set (\pend{34} vehicles, four offsets each), our $C_D$ and the label are related by $y^{\mathrm{ver}}\approx\pend{a}+\pend{b}\,y^{\mathrm{lab}}$ with Pearson correlation \pend{XX} and rank correlation \pend{XX} (Fig.~\ref{fig:calib}a). The mean difference is \pend{XX\%} and its standard deviation over the vehicles \pend{XX\%}; this spread is the part of the solver difference that a surrogate trained on the labels cannot represent. The standard deviation over the four offsets is \pend{XX} drag counts (Fig.~\ref{fig:calib}b), which sets the threshold for a confirmed reduction to \pend{XX} counts. The lowest $C_D$ in the calibration set under our solver is \pend{XX} (vehicle \pend{XX}); all reductions below are relative to this value.
+
+\begin{figure}[htbp]
+\centering
+\pend{\fbox{\parbox{0.9\textwidth}{\centering\vspace{2.5cm}(a) $C_D$ of our solver versus label, 34 vehicles, error bars over 4 offsets, affine fit. (b) Histogram of the offset-to-offset difference.\vspace{2.5cm}}}}
+\caption{\pend{Calibration of the verification solver against the dataset labels.}}
+\label{fig:calib}
+\end{figure}
+
+\subsubsection{Surrogate accuracy}\label{sec:4.7.2}
+
+Table~\ref{tab:vehheld} lists the $C_D$ error of the surrogate on the 805 test vehicles of the official split, on the label surface and on marching cubes surfaces, for the base and augmented models, trained for the same number of gradient steps (as in Table~\ref{tab:heldout}). The label error is 3.4\% for base (mean $-1.7\%$, rank correlation 0.67 with the labels) and \pend{XX\%} for the augmented model. Part of the base error is the surface itself: the true fields on the 50,000-node label surface already give a $C_D$ 2.5\% from the label (mean $-1.8\%$), and against the $C_D$ of those fields the base error is 3.5\% with a mean of $+0.1\%$. \pend{[The rank correlation of 0.67 is low for selection; to be discussed with the drag minimization results.]} The shift between the label surface and the marching cubes surface is \pend{XX\%} for base and \pend{XX\%} for the augmented model.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccc}
+\hline
+Model & Label surface & MC \pend{$h_1$} & MC \pend{$h_2$} & MC \pend{$h_3$} \\
+\hline
+base & 3.4 & \pend{XX} & \pend{XX} & \pend{XX} \\
+augmented & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} \\
+\hline
+\end{tabular*}
+\caption{\pend{Mean absolute $C_D$ error (\%) of the surrogate on the test vehicles, against the labels.}}
+\label{tab:vehheld}
+\end{table}
+
+\subsubsection{Drag minimization}\label{sec:4.7.3}
+
+\pend{[Pending.]} Table~\ref{tab:vehopt} compares the five settings of Section~\ref{sec:3.4} over \pend{3--5} seeds, all verified with our solver at the four offsets. Conditional sampling alone reaches $C_D=\pend{XX}$, i.e. \pend{XX\%} relative to the lowest calibration vehicle; the surrogate selection lowers it further to \pend{XX} (\pend{XX\%}). Without the condition, the selection reaches \pend{XX}. The predicted reduction exceeds the verified one by \pend{XX} points without averaging and by \pend{XX} points with it, and the number of analyses per confirmed reduction drops from \pend{XX} to \pend{XX}. The best design is re-analyzed on the grids of Table~\ref{tab:gridladder}: its reduction relative to the reference vehicle changes by \pend{XX} points between the operating and the finest grid. Fig.~\ref{fig:vehbest} shows the best design next to the lowest-drag dataset vehicle, with the pressure and the shear stress of our solution.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lccccc}
+\hline
+Setting & Predicted $\Delta C_D$ & Verified $\Delta C_D$ & Gap & Analyses per confirmed design & Constraints met \\
+\hline
+(1) Conditional only & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} \\
+(2) Unconditional + selection & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} \\
+(3) No augmentation & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} \\
+(4) No averaging & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} \\
+(5) Full loop & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} & \pend{XX} \\
+\hline
+\end{tabular*}
+\caption{\pend{Vehicle drag minimization, mean (range) over seeds; $\Delta C_D$ relative to the lowest-drag vehicle of the calibration set under our solver.}}
+\label{tab:vehopt}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\pend{\fbox{\parbox{0.9\textwidth}{\centering\vspace{2.5cm}Histograms over seeds and candidates: predicted versus verified $\Delta C_D$ for settings (1)--(5); best design versus lowest-drag dataset vehicle, side and top views with $C_p$ and $|\tau_w|$.\vspace{2.5cm}}}}
+\caption{\pend{Vehicle results.}}
+\label{fig:vehbest}
+\end{figure}
+
+%% =====================================================================================
+\section{Discussion}\label{sec:5}
+
+\subsection{The four entries of the error budget}\label{sec:5.1}
+
+The four entries of the error budget differ in where they arise and in what can reduce them (Table~\ref{tab:budget}). Only the first two depend on the discretization, and only these two can be reduced without new analyses.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}p{0.19\textwidth}p{0.26\textwidth}p{0.19\textwidth}p{0.22\textwidth}}
+\hline
+Entry & Origin & Shared by all meshes of a design & Addressed by \\
+\hline
+(a) Discretization shift & training and search meshes of different type & yes & re-discretization augmentation \\
+(b) Selection bias & maximum over a pool of noisy predictions & no (search mesh only) & re-discretization averaging \\
+(c) Extrapolation & designs beyond the training data & yes & verification only \\
+(d) Solver difference & label solver $\neq$ verification solver & yes & calibration, reporting against the re-analyzed reference \\
+\hline
+\end{tabular*}
+\caption{The four entries of the error budget between predicted and verified performance.}
+\label{tab:budget}
+\end{table}
+
+\paragraph{(a) Discretization shift} The input of a mesh GNN is a discretization of the shape, so a change of the mesh type between training and search shifts the prediction although the shape and its ground truth are unchanged. Since the shift is common to all marching cubes meshes of a design, averaging over more of them does not remove it; it is reduced only by training on meshes of the kind used in the search. Re-discretization augmentation does this from the existing solutions, and since all surrogates are trained for the same number of gradient steps, an improvement over Orig comes from the variety of meshes and not from a longer training. The comparison of Remesh-size and Remesh-grid shows which variation matters: \pend{[the cell size / the grid offset]}. The shift was \pend{XX\%} of the predicted displacement on the bracket and \pend{XX\%} of the predicted drag on the vehicle.
+
+\paragraph{(b) Selection bias} The bias is created by the selection itself. Among many designs of similar true performance, the selected ones are those whose prediction errors on their search mesh happen to be most favourable, and the expected optimism of the best of $N$ predictions grows with $N$. The part of the error that varies from one mesh to the next is not shared by fresh re-meshes of the selected design, so re-discretization averaging removes it, whereas the parts common to all meshes of a design, (a) and (c), remain. Augmentation and averaging therefore act on different parts of the error: augmentation on the shift shared by all marching cubes meshes, averaging on the deviation of the particular search mesh. \pend{[State from Tables~\ref{tab:heldout}, \ref{tab:global}, and \ref{tab:bias} whether the two are complementary, as expected.]} A model ensemble of equal inference cost averages over the training seed instead of the mesh; \pend{[state from Table~\ref{tab:ensemble} which of the two variations is larger at the selected designs]}.
+
+\paragraph{(c) Extrapolation} The selection favours designs at the edge of the training data, where the surrogate has the least support: on the bracket, designs lighter than the training front; on the vehicle, designs sampled at drag targets at and below the lowest labels. The error is in the geometry, not in its discretization, so neither re-discretization technique acts on it, and it is the largest remaining entry on the bracket (Section~\ref{sec:4.6}) \pend{[and on the vehicle]}. The verification of the short list is the safeguard against it, and the short-list size sets how much of it is tolerated before a confirmed design is found.
+
+\paragraph{(d) Solver difference} The fourth entry appears only when the solver that produced the labels and the solver that verifies the designs are not the same, which is the usual situation for public datasets whose analysis decks are not released. A surrogate trained on the labels can at best reproduce the label solver; the part of the difference that is common to all vehicles does not affect the ranking of designs, but the part that varies between vehicles (\pend{XX\%} standard deviation on the calibration set, Section~\ref{sec:4.7.1}) adds directly to the error at the optimum and is not reduced by any of the techniques of this study. Reporting reductions relative to the best dataset vehicle re-analyzed with the verification solver, rather than relative to its label, removes the common part from the reported improvement. \pend{[Compare its size with (a)--(c) for the vehicle.]}
+
+The same entry is the reason why the vehicle results are not compared with those of earlier studies on DrivAerNet++ \cite{sun2026gano,tripoptimizer2025}. Those studies verify their designs with their own solvers and grids, under which the drag of the unmodified start vehicles already differs from the label by 3--12\% \cite{tripoptimizer2025}, and the optimized shapes are not released; a difference of a few percent between reported reductions cannot therefore be attributed to the method. A comparison would require the optimized shapes of all methods to be re-analyzed with a single solver.
+
+\subsection{What the surrogate changes}\label{sec:5.2}
+
+Since the final design is confirmed by a numerical analysis in any case, a more accurate surrogate changes which candidates are verified and in which order, rather than which designs are reachable. Its benefit therefore appears in two quantities, the number of analyses needed per confirmed design and the performance of the best confirmed design at a given verification budget, and both are reported. \pend{[State whether the confirmed mass and drag change between settings or only the number of analyses, and report it as it is.]}
+
+\pend{[From the pool-size results: how the best confirmed design and the selection bias change from $N=10^2$ to $10^4$, i.e., what a larger pool buys and what it costs in analyses.]} The global selection has a practical advantage: a pool does not depend on the surrogate, so surrogates can be compared, or replaced, without generating new designs.
+
+\subsection{Generality}\label{sec:5.3}
+
+The loop makes few assumptions about its parts. The generator needs only to return closed surfaces, which every generator of an implicit field does through marching cubes; the surrogate needs only to accept a mesh; and the selection needs only predictions on a pool, without gradients, so the constraints can be exact measures of the generated mesh and rejection rules such as the packaging constraints of the vehicle. Entries (a) and (b) arise whenever a mesh-based or point-based surrogate is evaluated on a discretization other than the one it was trained on, independently of its architecture. Re-discretization augmentation needs only the existing solutions and a field transfer, and re-discretization averaging only further meshes of each candidate, so both apply unchanged to other surrogates and other generators.
+
+The two examples differ in the role of the surrogate (a constraint on the bracket, the objective on the vehicle), in the quantity (a peak value and a surface integral), in the physics (linear elasticity and turbulent flow), and in the generator (unconditional and conditional), and the loop and both techniques are used in the same form in both. The bracket dataset has no parametric design variables, so its generator is unconditional: the designer states the objective and the constraints, the generator supplies the variety of shapes, and the selection exploits it by sampling. With a generator conditioned on engineering quantities, as for the vehicle, the same loop applies with those quantities as the design vector. What does not carry over is the size of each entry. It depends on the mesh resolution relative to the features of the shape, on how local the quantity is \pend{[a nodal maximum is expected to be more sensitive to the discretization than an integrated force; confirm from (a) of both examples]}, and on the pool size. A quantity that is not resolved on the surrogate mesh at all, such as the peak stress at a support of the bracket (Section~\ref{sec:2.1}), cannot be selected on and is checked by the verification solver only. The sizes reported here must therefore be measured again for a new problem, but the measurement is the same: transfer the ground truth to the search meshes, compare the prediction on the search mesh with that on fresh re-meshes, and calibrate the verification solver on a set of dataset designs.
+
+\subsection{Limitations}\label{sec:5.4}
+
+The study has several limitations. First, each example has one load case, and the vehicle labels come from a steady RANS model rather than a scale-resolving simulation; the surface fields of the vehicle are available only at the resolution of the RANS surface mesh. Our verification solver reproduces the published setup of the labels only as far as it is described, and its operating grid is coarser than that of the labels \pend{[confirm after the grid study]}. Second, each surrogate is trained with one seed \pend{[except the best one, for the ensemble]}, so differences between the surrogates smaller than the variation between seeds \cite{lakshminarayanan2017simple} are not resolved. Third, designs that the surrogate predicts beyond the training front remain the largest source of error (Section~\ref{sec:4.6}); re-discretization does not address extrapolation in geometry, and the verification of the short list remains the safeguard against it. Fourth, the cost of the flow analyses limits the vehicle verification to 15--25 designs per setting, so differences between the vehicle settings that are smaller than the variation between seeds are reported but not resolved. Fifth, the vehicle designs are kept within the dimensions of the training vehicles and on the wheel positions of the reference vehicle, so that the improvement is a change of the body shape for a given platform; the loop itself does not require these constraints.
+
+%% =====================================================================================
+\section{Conclusions}\label{sec:6}
+
+In this study, a generative design loop was constructed from a flow-matching SDF generator (SDFFlow), a hierarchical multiscale mesh GNN surrogate, and a global selection over pools of generated designs, with a short-list verification by numerical analysis, using only existing analyses for training, and applied to a structural bracket and a passenger vehicle. The generator, which has not been published separately, was described in full. The gap between predicted and verified performance was decomposed into a discretization shift, a selection bias, extrapolation, and a solver difference, and each was measured.
+
+On the bracket, the change from FEA meshes to marching cubes meshes shifted the predicted displacement by \pend{XX\%}, while the ground truth changed by \pend{XX\%}. Re-discretization augmentation, which re-meshes existing FEA solutions and transfers their fields, reduced the shift to \pend{XX\%} on the held-out geometries at an equal number of gradient steps, and re-meshing at \pend{[several cell sizes / several grid offsets]} was the more effective form. In the global selection, the prediction on the search mesh was biased by \pend{XX\%}, against \pend{XX\%} on fresh re-meshes of the same designs, and the bias grew with the pool size from \pend{XX} at $N=10^2$ to \pend{XX} at $N=10^4$. Re-discretization averaging of the short list changed the number of FEA runs per confirmed feasible design from \pend{XX} to \pend{XX} over ten pools of two generators, and the confirmed mass by \pend{XX\%} (best \pend{XX\%}). The remaining error was concentrated in designs beyond the training front, which neither technique addresses.
+
+\pend{In the second example, conditional sampling followed by the surrogate selection reduced the drag, referred to the frontal area of the reference vehicle, by XX\% relative to the lowest-drag dataset vehicle re-analyzed with our own RANS (XX\% in $C_D$ referred to the frontal area of each design, XX\% in $C_DA$), over XX seeds, with XX RANS analyses per confirmed design. The difference between the label solver and our solver had a vehicle-to-vehicle spread of XX\%, which bounds the accuracy of any surrogate trained on the labels; the reduction remained XX on the finest grid.}
+
+The two techniques need no new analyses and no change to the generator or the surrogate, and the procedure that measures the four entries applies to any loop in which a mesh-based surrogate selects designs whose meshes it has not been trained on. Future work will extend the study to further load cases and to transient problems.
+
+\section*{Data availability}
+The code and the trained models will be made available at [anonymous link] upon publication. DeepJEB \cite{hong2025deepjeb} and DrivAerNet++ \cite{elrefaie2024drivaernetpp} are publicly available; DrivAerNet++ is distributed under CC BY-NC 4.0. Our own FEA solutions of DeepJEB, the RANS solutions of the calibration set, and the generated designs \pend{will be released / are available on request}.
+
+\section*{Declaration of generative AI and AI-assisted technologies in the writing process}
+\pend{To be completed according to the journal policy.}
+
+%% =====================================================================================
+\appendix
+\section{Training settings and dataset details}\label{app:A}
+\setcounter{table}{0}
+\renewcommand{\thetable}{A.\arabic{table}}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}ll}
+\hline
+Setting & Value \\
+\hline
+\multicolumn{2}{l}{\emph{SDFFlow data}} \\
+Normalization / query domain & bounding box half extent 0.9 / $[-1,1]^3$ \\
+Surface meshes & original resolution (no decimation) \\
+Encoder points per step / stored & 8192 / 16{,}384 \\
+SDF queries per step / stored (near + uniform) & 8192 / 81{,}920 (65{,}536 + 16{,}384) \\
+Near-surface noise & 0.01 or 0.05 \\
+\multicolumn{2}{l}{\emph{SDFFlow VAE}} \\
+Latent tokens / token dimension / $D$ & 256 (FPS) / 32 / 8192 \\
+Fourier bands & 8 \\
+Encoder width / heads / blocks & 256 / 8 / 4 (cross + self attention) \\
+Decoder & attention, width 256, 8 heads, 4 blocks \\
+Loss weights $\lambda_s$ / $\lambda_n$ / $\lambda_e$ / $\beta$ & 1 / 0.1 / 0.1 / $10^{-8}$ (KL summed) \\
+Truncation $\tau$ / gradient points & 0.1 / 1024 \\
+Posterior std floor $\rho$ & 0.05 \\
+Deterministic / noise ramp / KL ramp & 50 / 100 / 200 epochs \\
+Epochs / batch / learning rate / EMA & 1500 / 8 / $10^{-4}$ (AdamW, wd $10^{-4}$) / 0.99 \\
+\multicolumn{2}{l}{\emph{SDFFlow prior}} \\
+DiT width / blocks / heads / time-embedding width & 512 / 12 / 8 / 128 \\
+Posterior draws per shape $K$ & 8 \\
+Time sampling & logit-normal, mean $-\ln\sqrt{T/32}$, std 1 \\
+Conditions & none (unconditional) \\
+Epochs / batch / learning rate / EMA & 250 / 64 / $10^{-4}$ / 0.99 \\
+ODE steps / guidance & 50 (Euler) / none \\
+\multicolumn{2}{l}{\emph{HI-MGN}} \\
+Coarsening & FPS-Voronoi, 512 and 64 clusters \\
+Message passing per level & 4, 6, 8, 6, 4 \\
+Latent dimension & 128 \\
+Input / output variables & positional features, node type / $u_x,u_y,u_z,\sigma_{\mathrm{vM}}$ \\
+Learning rate / gradient steps & $10^{-4}$ / 218,400 (all three surrogates) \\
+Epochs / warm-up epochs & Orig 160 / 4; Remesh-size, Remesh-grid 40 / 1 \\
+Batch size / EMA decay & 1 / 0.99 \\
+Seeds & 1 per surrogate \pend{[3 for the best, ensemble]} \\
+\multicolumn{2}{l}{\emph{Selection}} \\
+Design & noise $\mathcal{N}(\mathbf{0},\mathbf{I}_{D})$ drawn afresh per design (no conditions) \\
+Pools & 5 per generator, $N=10^4$ \\
+Short list $L$ / re-meshes $R$ / margins $\mu_s$, $\mu$ & \pend{XX} / 1, 2, 4, 8, 16 (16 meshed, nested) / \pend{0.06}, 0 and 0.05 \\
+Stress and displacement measure & maximum over the nodes \\
+Search mesh & MC $256^3$ ($\approx$0.8 mm), $\approx$5000 nodes \\
+\hline
+\end{tabular*}
+\caption{Training and selection settings of the bracket example.}
+\label{tab:train}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccc}
+\hline
+Split & Parents & Samples & Augmented samples (Remesh-size, Remesh-grid) & Nodes per sample \\
+\hline
+Training & 167 & 1365 & +4095 each & $\approx$5000 \\
+Validation & 20 & 146 & -- & $\approx$5000 \\
+Test & 22 & 186 & -- & $\approx$5000 \\
+Held-out & 54 & 423 & -- & $\approx$5000 \\
+\hline
+Total & 263 & 2120 & 5460 (training split) & \\
+\hline
+\end{tabular*}
+\caption{DeepJEB splits used for the surrogate. All splits are grouped by parent geometry.}
+\label{tab:data}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}p{0.4\textwidth}p{0.52\textwidth}}
+\hline
+Setting & Value \\
+\hline
+\multicolumn{2}{l}{\emph{Data}} \\
+Families / vehicles & F\_D\_WM\_WW, E\_S\_WWC\_WM, E\_S\_WW\_WM / 5342 \\
+Split (training / validation / test) & 3729 / 808 / 805 (official) \\
+Excluded (no closed body and four wheels) & 6 training vehicles (3 wrong part count, 3 failed extraction) \\
+Surrogate nodes per vehicle / augmentation & 50,000 / \pend{XX} \\
+Outputs & $p$, $\boldsymbol{\tau}_w$ (3 components) \\
+\multicolumn{2}{l}{\emph{SDFFlow}} \\
+Training / test shapes & 4458 / 791 (87 shells not closed where body and wheel touch are left out) \\
+Frame & one for all vehicles (size not normalized) \\
+Conditions & $C_D$, frontal area, $L,W,H$, wheelbase, track, clearance, family (one-hot) \\
+Condition dropout & 0.2, per entry \\
+VAE / prior epochs & 560 / 100 \\
+\multicolumn{2}{l}{\emph{HI-MGN}} \\
+Inputs (besides geometry) & surface normals \\
+Coarsening / message passing & Voronoi, 4096 and 256 clusters / 4, 6, 8, 6, 4 \\
+Training and validation vehicles & 4531, split 80/10/10 with a fixed seed \\
+Epochs base / augmented (equal gradient steps) & 60 / \pend{XX} \\
+\multicolumn{2}{l}{\emph{Selection}} \\
+Samples $N_s$ / target $C_D$ & \pend{$10^4$} / \pend{XX} \\
+Short list $k$ / seeds & 3--5 / 3--5 (15--25 designs per setting) \\
+Objective & $F_x/(q_\infty A_{\mathrm{ref}})$, $A_{\mathrm{ref}}$ of E\_S\_WWC\_WM\_202 \\
+Also reported & $C_D$ (own frontal area), $C_DA$ \\
+Dimension bounds & training range of $L,W,H$, clearance, $A$ \\
+Wheel centres & within $\pm\pend{XX}$~mm of the reference \\
+\multicolumn{2}{l}{\emph{Verification solver}} \\
+Solver / turbulence model & OpenFOAM simpleFoam / $k$--$\omega$ SST \\
+Inlet velocity / domain & 30 m/s / half, symmetry plane \\
+Cells / prism layers & \pend{XX} / \pend{XX} \\
+Offsets & $P=4$ \\
+Iterations / convergence & \pend{XX} \\
+\hline
+\end{tabular*}
+\caption{\pend{Settings of the vehicle example.}}
+\label{tab:vehsettings}
+\end{table}
+
+\bibliographystyle{elsarticle-num.bst}
+\bibliography{gdo_refs}
+
+\end{document}

@@ -1,0 +1,61 @@
+This is BibTeX, Version 0.99e
+Capacity: max_strings=200000, hash_size=200000, hash_prime=170003
+The top-level auxiliary file: gdo.aux
+Reallocating 'name_of_file' (item size: 1) to 19 items.
+The style file: elsarticle-num.bst.bst
+Reallocating 'name_of_file' (item size: 1) to 9 items.
+Database file #1: gdo_refs.bib
+Warning--empty pages in lipman2023flow
+Warning--empty pages in liu2023flow
+Warning--empty pages in pfaff2020learning
+Warning--empty pages in fortunato2022multiscale
+Warning--empty pages in threedid2025
+Warning--empty pages in sun2026gano
+Warning--empty pages in elrefaie2024drivaernetpp
+Warning--empty pages in vu2024tta
+Warning--empty pages in kingma2014auto
+Warning--empty pages in qi2017pointnetpp
+Warning--empty pages in esser2024scaling
+Warning--empty pages in lakshminarayanan2017simple
+You've used 52 entries,
+            2952 wiz_defined-function locations,
+            938 strings with 15783 characters,
+and the built_in function-call counts, 17235 in all, are:
+= -- 1541
+> -- 688
+< -- 17
++ -- 264
+- -- 212
+* -- 1079
+:= -- 2266
+add.period$ -- 52
+call.type$ -- 52
+change.case$ -- 70
+chr.to.int$ -- 0
+cite$ -- 64
+duplicate$ -- 612
+empty$ -- 1992
+format.name$ -- 257
+if$ -- 4534
+int.to.chr$ -- 0
+int.to.str$ -- 52
+missing$ -- 41
+newline$ -- 164
+num.names$ -- 52
+pop$ -- 423
+preamble$ -- 1
+purify$ -- 0
+quote$ -- 0
+skip$ -- 1228
+stack$ -- 0
+substring$ -- 770
+swap$ -- 161
+text.length$ -- 17
+text.prefix$ -- 0
+top$ -- 0
+type$ -- 0
+warning$ -- 12
+while$ -- 110
+width$ -- 54
+write$ -- 450
+(There were 12 warnings)

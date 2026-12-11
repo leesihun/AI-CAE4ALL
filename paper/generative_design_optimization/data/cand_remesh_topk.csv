@@ -1,0 +1,41 @@
+surrogate,opt_seed,margin,rule,k,best,saving_pct
+aug0,0,0.0,search mesh,1,s200,19.2
+aug0,0,0.0,mean of 4 meshes,0,unverified,
+aug0,0,0.05,search mesh,6,s226,21.2
+aug0,0,0.05,mean of 4 meshes,2,s226,21.2
+aug0,1,0.0,search mesh,3,unverified,
+aug0,1,0.0,mean of 4 meshes,0,unverified,
+aug0,1,0.05,search mesh,6,s153,17.7
+aug0,1,0.05,mean of 4 meshes,3,s153,17.7
+aug0,2,0.0,search mesh,3,s114,17.1
+aug0,2,0.0,mean of 4 meshes,2,s235,17.7
+aug0,2,0.05,search mesh,6,s235,17.7
+aug0,2,0.05,mean of 4 meshes,2,s235,17.7
+aug0,3,0.0,search mesh,6,s213,24.9
+aug0,3,0.0,mean of 4 meshes,1,s216,29.4
+aug0,3,0.05,search mesh,7,s216,29.4
+aug0,3,0.05,mean of 4 meshes,5,s216,29.4
+aug0,4,0.0,search mesh,4,s021,24.4
+aug0,4,0.0,mean of 4 meshes,3,s021,24.4
+aug0,4,0.05,search mesh,11,s021,24.4
+aug0,4,0.05,mean of 4 meshes,7,s021,24.4
+base,0,0.0,search mesh,1,s219,13.4
+base,0,0.0,mean of 4 meshes,1,s219,13.4
+base,0,0.05,search mesh,3,s221,16.6
+base,0,0.05,mean of 4 meshes,1,s221,16.6
+base,1,0.0,search mesh,1,s180,12.2
+base,1,0.0,mean of 4 meshes,0,unverified,
+base,1,0.05,search mesh,1,s053,16.2
+base,1,0.05,mean of 4 meshes,1,s154,15.2
+base,2,0.0,search mesh,3,s056,24.4
+base,2,0.0,mean of 4 meshes,2,s056,24.4
+base,2,0.05,search mesh,8,s056,24.4
+base,2,0.05,mean of 4 meshes,3,s056,24.4
+base,3,0.0,search mesh,8,s095,23.7
+base,3,0.0,mean of 4 meshes,4,s095,23.7
+base,3,0.05,search mesh,11,s095,23.7
+base,3,0.05,mean of 4 meshes,7,s095,23.7
+base,4,0.0,search mesh,4,s199,26.9
+base,4,0.0,mean of 4 meshes,3,s199,26.9
+base,4,0.05,search mesh,12,s199,26.9
+base,4,0.05,mean of 4 meshes,5,s199,26.9

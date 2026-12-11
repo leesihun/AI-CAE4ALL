@@ -1,0 +1,64 @@
+This is BibTeX, Version 0.99e
+Capacity: max_strings=200000, hash_size=200000, hash_prime=170003
+The top-level auxiliary file: sdfflow.aux
+Reallocating 'name_of_file' (item size: 1) to 15 items.
+The style file: elsarticle-num.bst
+Reallocating 'name_of_file' (item size: 1) to 13 items.
+Database file #1: sdfflow_refs.bib
+Warning--empty pages in kingma2014auto
+Warning--empty pages in lipman2023flow
+Warning--empty pages in liu2023flow
+Warning--empty pages in qi2017pointnetpp
+Warning--empty pages in esser2024scaling
+Warning--empty pages in xiang2025trellis
+Warning--empty pages in chen2025dora
+Warning--empty pages in zhang2025lagem
+Warning--empty pages in zhao2023michelangelo
+Warning--empty pages in chou2023diffusionsdf
+Warning--empty pages in zeng2022lion
+Warning--empty pages in bagazinski2024cshipgen
+Warning--empty pages in threedid2025
+Warning--empty pages in bansal2024universal
+Warning--empty pages in benhamu2024dflow
+You've used 41 entries,
+            2952 wiz_defined-function locations,
+            869 strings with 13222 characters,
+and the built_in function-call counts, 14263 in all, are:
+= -- 1243
+> -- 554
+< -- 15
++ -- 212
+- -- 171
+* -- 889
+:= -- 1834
+add.period$ -- 41
+call.type$ -- 41
+change.case$ -- 54
+chr.to.int$ -- 0
+cite$ -- 56
+duplicate$ -- 529
+empty$ -- 1709
+format.name$ -- 212
+if$ -- 3776
+int.to.chr$ -- 0
+int.to.str$ -- 41
+missing$ -- 36
+newline$ -- 131
+num.names$ -- 41
+pop$ -- 358
+preamble$ -- 1
+purify$ -- 0
+quote$ -- 0
+skip$ -- 1030
+stack$ -- 0
+substring$ -- 634
+swap$ -- 135
+text.length$ -- 15
+text.prefix$ -- 0
+top$ -- 0
+type$ -- 0
+warning$ -- 15
+while$ -- 88
+width$ -- 43
+write$ -- 359
+(There were 15 warnings)

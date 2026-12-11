@@ -1,0 +1,353 @@
+\relax 
+\emailauthor{kevin1007kr@gmail.com}{SiHun Lee}
+\def\@LN@column{1}
+\def\@LN@column{1}
+\citation{queipo2005surrogate,forrester2009recent}
+\citation{jones1998efficient}
+\citation{oh2019deep}
+\citation{regenwetter2022deep}
+\citation{park2019deepsdf}
+\citation{zhang2023vecset}
+\citation{zhang2024clay}
+\citation{lipman2023flow,liu2023flow}
+\citation{peebles2023scalable}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{2}{}\protected@file@percent }
+\newlabel{sec:1}{{1}{2}{}{section.1}{}}
+\citation{pfaff2020learning}
+\citation{battaglia2018relational}
+\citation{fortunato2022multiscale,cao2023efficient}
+\citation{wu2024transolver}
+\citation{remelli2020meshsdf}
+\citation{talabot2025partsdf}
+\citation{fcso2026}
+\citation{threedid2025}
+\citation{physgen2025}
+\citation{tripoptimizer2025}
+\citation{fcso2026}
+\citation{li2026mesh2shell}
+\citation{kim2026cast}
+\citation{sun2026gano}
+\citation{elrefaie2024drivaernetpp}
+\citation{tripoptimizer2025}
+\citation{fan2026knowledge}
+\citation{fazliani2026shapebench}
+\citation{tripoptimizer2025}
+\def\@LN@column{1}
+\citation{lorensen1987marching}
+\citation{smith2006optimizer}
+\citation{trabucco2021conservative,trabucco2022design}
+\citation{shorten2019survey}
+\citation{jacob2021deep}
+\citation{lotzsch2022learning}
+\citation{park2024bmo}
+\citation{wang2019aleatoric}
+\citation{vu2024tta}
+\def\@LN@column{1}
+\citation{remelli2020meshsdf}
+\citation{talabot2025partsdf}
+\citation{fcso2026}
+\citation{threedid2025}
+\citation{physgen2025}
+\citation{tripoptimizer2025}
+\citation{sun2026gano}
+\citation{fan2026knowledge}
+\citation{li2026mesh2shell}
+\citation{kim2026cast}
+\citation{jacob2021deep}
+\citation{park2024bmo}
+\citation{himgn_anon}
+\citation{hong2025deepjeb}
+\citation{elrefaie2024drivaernetpp}
+\def\@LN@column{1}
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Comparison with related studies. (i) Generative geometry model; (ii) separate mesh-based field surrogate; (iii) structural analysis; (iv) gradient-free (global) selection with solver verification of a short list; (v) discretization diversity in training without new analyses; (vi) re-discretization averaging at inference; (vii) distribution of the predicted-versus-solver gap over several pools or seeds and verified designs, with the solver budget reported; (viii) the verification solver is the one that produced the training labels, or its difference from that solver is measured on a set of dataset designs (a single re-simulated start design counts as partial). A property that is only partially satisfied is marked $\times $; -- = no solver verification. \textcolor {red}{[(viii) to be checked for the rows marked ?.]}}}{5}{}\protected@file@percent }
+\newlabel{tab:prior}{{1}{5}{}{table.1}{}}
+\def\@LN@column{1}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {section}{\numberline {2}Methodology}{7}{}\protected@file@percent }
+\newlabel{sec:2}{{2}{7}{}{section.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}Problem statement}{7}{}\protected@file@percent }
+\newlabel{sec:2.1}{{2.1}{7}{}{subsection.2.1}{}}
+\citation{kingma2014auto}
+\citation{lipman2023flow,liu2023flow}
+\citation{zhang2023vecset}
+\citation{zhang2024clay}
+\def\@LN@column{1}
+\newlabel{eq:problem}{{1}{8}{}{equation.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}Generative geometry model: SDFFlow}{8}{}\protected@file@percent }
+\newlabel{sec:2.2}{{2.2}{8}{}{subsection.2.2}{}}
+\citation{tancik2020fourier}
+\citation{qi2017pointnetpp}
+\def\@LN@column{1}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces SDFFlow: the SDF autoencoder and the flow-matching prior.}}{9}{}\protected@file@percent }
+\newlabel{fig:sdfflow}{{1}{9}{}{figure.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2.2.1}Shape representation and training samples}{9}{}\protected@file@percent }
+\newlabel{sec:2.2.1}{{2.2.1}{9}{}{subsubsection.2.2.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2.2.2}Encoder}{9}{}\protected@file@percent }
+\newlabel{sec:2.2.2}{{2.2.2}{9}{}{subsubsection.2.2.2}{}}
+\newlabel{eq:embed}{{2}{9}{}{equation.2}{}}
+\def\@LN@column{1}
+\newlabel{eq:encoder}{{3}{10}{}{equation.3}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2.2.3}Decoder}{10}{}\protected@file@percent }
+\newlabel{sec:2.2.3}{{2.2.3}{10}{}{subsubsection.2.2.3}{}}
+\newlabel{eq:decoder}{{4}{10}{}{equation.4}{}}
+\citation{gropp2020implicit}
+\citation{peebles2023scalable}
+\citation{peebles2023scalable}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2.2.4}Autoencoder training}{11}{}\protected@file@percent }
+\newlabel{sec:2.2.4}{{2.2.4}{11}{}{subsubsection.2.2.4}{}}
+\newlabel{eq:vae}{{5}{11}{}{equation.5}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2.2.5}Flow-matching prior}{11}{}\protected@file@percent }
+\newlabel{sec:2.2.5}{{2.2.5}{11}{}{subsubsection.2.2.5}{}}
+\citation{esser2024scaling}
+\citation{esser2024scaling}
+\citation{ho2022classifier}
+\citation{lorensen1987marching}
+\def\@LN@column{1}
+\newlabel{eq:fm}{{6}{12}{}{equation.6}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2.2.6}Sampling and surface extraction}{12}{}\protected@file@percent }
+\newlabel{sec:2.2.6}{{2.2.6}{12}{}{subsubsection.2.2.6}{}}
+\newlabel{eq:euler}{{7}{12}{}{equation.7}{}}
+\citation{himgn_anon}
+\citation{pfaff2020learning}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.3}Mesh-based surrogate: HI-MGN}{13}{}\protected@file@percent }
+\newlabel{sec:2.3}{{2.3}{13}{}{subsection.2.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.4}Design space and selection}{13}{}\protected@file@percent }
+\newlabel{sec:2.4}{{2.4}{13}{}{subsection.2.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{Design variables}{13}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Evaluation}{13}{}\protected@file@percent }
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {paragraph}{Global selection}{14}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Conditional sampling}{14}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Verification}{14}{}\protected@file@percent }
+\def\@LN@column{1}
+\@writefile{loa}{\contentsline {algorithm}{\numberline {1}{\ignorespaces Generative design by global selection with re-discretization averaging}}{15}{}\protected@file@percent }
+\newlabel{alg:loop}{{1}{15}{}{algorithm.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.5}Re-discretization augmentation}{15}{}\protected@file@percent }
+\newlabel{sec:2.5}{{2.5}{15}{}{subsection.2.5}{}}
+\newlabel{eq:aug}{{8}{15}{}{equation.8}{}}
+\citation{wang2019aleatoric,vu2024tta}
+\citation{smith2006optimizer}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.6}Re-discretization averaging at inference}{16}{}\protected@file@percent }
+\newlabel{sec:2.6}{{2.6}{16}{}{subsection.2.6}{}}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.7}Calibration of the verification solver}{17}{}\protected@file@percent }
+\newlabel{sec:2.7}{{2.7}{17}{}{subsection.2.7}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Overview of the generative design loop and the two uses of re-discretization.}}{17}{}\protected@file@percent }
+\newlabel{fig:framework}{{2}{17}{}{figure.2}{}}
+\citation{hong2025deepjeb}
+\citation{openradioss}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {section}{\numberline {3}Numerical setup}{18}{}\protected@file@percent }
+\newlabel{sec:3}{{3}{18}{}{section.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Dataset and analysis}{18}{}\protected@file@percent }
+\newlabel{sec:3.1}{{3.1}{18}{}{subsection.3.1}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Material properties of Ti-6Al-4V.}}{18}{}\protected@file@percent }
+\newlabel{tab:material}{{2}{18}{}{table.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Models and training}{18}{}\protected@file@percent }
+\newlabel{sec:3.2}{{3.2}{18}{}{subsection.3.2}{}}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {paragraph}{Generators}{19}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Surrogates}{19}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Inference settings}{19}{}\protected@file@percent }
+\citation{elrefaie2024drivaernetpp}
+\citation{heft2012drivaer}
+\citation{menter1994two}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Selection settings}{20}{}\protected@file@percent }
+\newlabel{sec:3.3}{{3.3}{20}{}{subsection.3.3}{}}
+\@writefile{toc}{\contentsline {paragraph}{Pools}{20}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{FEA budget}{20}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Second example: vehicle drag}{20}{}\protected@file@percent }
+\newlabel{sec:3.4}{{3.4}{20}{}{subsection.3.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{Dataset}{20}{}\protected@file@percent }
+\citation{weller1998openfoam}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {paragraph}{Geometry and surrogate data}{21}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Verification solver}{21}{}\protected@file@percent }
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {paragraph}{Design problem}{22}{}\protected@file@percent }
+\newlabel{eq:drag}{{9}{22}{}{equation.9}{}}
+\@writefile{toc}{\contentsline {paragraph}{Compared settings}{22}{}\protected@file@percent }
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {section}{\numberline {4}Results}{23}{}\protected@file@percent }
+\newlabel{sec:4}{{4}{23}{}{section.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}Surrogate accuracy under re-discretization}{23}{}\protected@file@percent }
+\newlabel{sec:4.1}{{4.1}{23}{}{subsection.4.1}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces One held-out geometry on the FEA boundary mesh and on marching cubes meshes, with the ground truth and the predictions.}}{23}{}\protected@file@percent }
+\newlabel{fig:mesh_label}{{3}{23}{}{figure.3}{}}
+\citation{yang2019pointflow}
+\def\@LN@column{1}
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Mean absolute relative error (\%) of the predicted $\max |u_z|$ on 423 held-out geometries against the FEA, with the mean signed error (bias) in parentheses. A positive bias means over-prediction. The spread is the standard deviation of the prediction over 16 fresh offsets, in \% of the FEA value.}}{24}{}\protected@file@percent }
+\newlabel{tab:heldout}{{3}{24}{}{table.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}Generator quality}{24}{}\protected@file@percent }
+\newlabel{sec:4.2}{{4.2}{24}{}{subsection.4.2}{}}
+\def\@LN@column{1}
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Held-out geometries: error on search-type meshes (left) and spread of the predictions across fresh offsets of each geometry (right).}}{25}{}\protected@file@percent }
+\newlabel{fig:heldout}{{4}{25}{}{figure.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}Global selection}{25}{}\protected@file@percent }
+\newlabel{sec:4.3}{{4.3}{25}{}{subsection.4.3}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces \textcolor {red}{Quality of the two independently trained generators.}}}{26}{}\protected@file@percent }
+\newlabel{tab:gen}{{4}{26}{}{table.4}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces Generated brackets and their distribution relative to the held-out shapes.}}{26}{}\protected@file@percent }
+\newlabel{fig:gen}{{5}{26}{}{figure.5}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces A pool of $10^4$ designs screened by the surrogate.}}{26}{}\protected@file@percent }
+\newlabel{fig:pool}{{6}{26}{}{figure.6}{}}
+\def\@LN@column{1}
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces Global selection, ten pools of $10^4$ designs (five from each generator), $\mu =0.05$. Mass reduction relative to the reference design (Section~\ref {sec:3.1}), mean $\pm $ standard deviation over the pools; error of the predicted $\max |u_z|$ on the FEA-verified candidates with the bias in parentheses; $n$ is the number of verified candidates. \textcolor {red}{[Results per generator in the Appendix.]}}}{27}{}\protected@file@percent }
+\newlabel{tab:global}{{5}{27}{}{table.5}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {7}{\ignorespaces Global selection: confirmed mass per pool (left) and errors of the verified candidates (right).}}{27}{}\protected@file@percent }
+\newlabel{fig:global}{{7}{27}{}{figure.7}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.4}Selection bias and re-discretization averaging}{27}{}\protected@file@percent }
+\newlabel{sec:4.4}{{4.4}{27}{}{subsection.4.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{Bias of the search mesh}{27}{}\protected@file@percent }
+\def\@LN@column{1}
+\@writefile{lof}{\contentsline {figure}{\numberline {8}{\ignorespaces The lightest FEA-confirmed design.}}{28}{}\protected@file@percent }
+\newlabel{fig:best}{{8}{28}{}{figure.8}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces Mean absolute relative error of $\max |u_z|$ (\%) with the bias in parentheses, on the search mesh of the selection and on the average of $R$ fresh re-meshes at the same cell size.}}{28}{}\protected@file@percent }
+\newlabel{tab:bias}{{6}{28}{}{table.6}{}}
+\@writefile{toc}{\contentsline {paragraph}{Decomposition of the candidate error}{28}{}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {9}{\ignorespaces Selection bias versus pool size.}}{29}{}\protected@file@percent }
+\newlabel{fig:poolsize}{{9}{29}{}{figure.9}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {10}{\ignorespaces Decomposition of the error of the predicted $\max |u_z|$ on the verified candidates into the part shared by fresh re-meshes and the part specific to the search mesh.}}{29}{}\protected@file@percent }
+\newlabel{fig:decomp}{{10}{29}{}{figure.10}{}}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {paragraph}{Number of re-meshes}{30}{}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {11}{\ignorespaces Effect of the number of re-meshes.}}{30}{}\protected@file@percent }
+\newlabel{fig:remesh_count}{{11}{30}{}{figure.11}{}}
+\@writefile{toc}{\contentsline {paragraph}{Confirmed mass at a fixed FEA budget}{30}{}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces FEA-confirmed mass reduction (\%) within a budget of $B$ analyses, mean over ten pools ($\mu =0.05$); a pool without a feasible design within the budget counts as 0\%.}}{30}{}\protected@file@percent }
+\newlabel{tab:budget}{{7}{30}{}{table.7}{}}
+\@writefile{toc}{\contentsline {paragraph}{Comparison with model ensembles}{30}{}\protected@file@percent }
+\def\@LN@column{1}
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces Re-discretization averaging versus a model ensemble at equal inference cost. Error of the predicted $\max |u_z|$ with the bias in parentheses; FEA runs replayed on the same short lists ($\mu =0.05$).}}{31}{}\protected@file@percent }
+\newlabel{tab:ensemble}{{8}{31}{}{table.8}{}}
+\@writefile{toc}{\contentsline {paragraph}{Averaging already in the screening}{31}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.5}Remaining error: extrapolation}{31}{}\protected@file@percent }
+\newlabel{sec:4.6}{{4.5}{31}{}{subsection.4.5}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.6}Second example: vehicle drag}{31}{}\protected@file@percent }
+\newlabel{sec:4.7}{{4.6}{31}{}{subsection.4.6}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.6.1}Verification solver}{31}{}\protected@file@percent }
+\newlabel{sec:4.7.1}{{4.6.1}{31}{}{subsubsection.4.6.1}{}}
+\citation{elrefaie2024drivaernetpp}
+\def\@LN@column{1}
+\@writefile{lof}{\contentsline {figure}{\numberline {12}{\ignorespaces Remaining error versus extrapolation beyond the training data.}}{32}{}\protected@file@percent }
+\newlabel{fig:front}{{12}{32}{}{figure.12}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {9}{\ignorespaces Grid-refinement study of the verification solver on vehicle E\_S\_WWC\_WM\_202, offset 0 (simpleFoam, $k$-$\omega $ SST, 30~m/s, half domain with a symmetry plane). Core-hours include meshing, on 16 cores.}}{32}{}\protected@file@percent }
+\newlabel{tab:gridladder}{{9}{32}{}{table.9}{}}
+\def\@LN@column{1}
+\@writefile{lof}{\contentsline {figure}{\numberline {13}{\ignorespaces \textcolor {red}{Calibration of the verification solver against the dataset labels.}}}{33}{}\protected@file@percent }
+\newlabel{fig:calib}{{13}{33}{}{figure.13}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.6.2}Surrogate accuracy}{33}{}\protected@file@percent }
+\newlabel{sec:4.7.2}{{4.6.2}{33}{}{subsubsection.4.6.2}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {4.6.3}Drag minimization}{33}{}\protected@file@percent }
+\newlabel{sec:4.7.3}{{4.6.3}{33}{}{subsubsection.4.6.3}{}}
+\def\@LN@column{1}
+\@writefile{lot}{\contentsline {table}{\numberline {10}{\ignorespaces \textcolor {red}{Mean absolute $C_D$ error (\%) of the surrogate on the test vehicles, against the labels.}}}{34}{}\protected@file@percent }
+\newlabel{tab:vehheld}{{10}{34}{}{table.10}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {11}{\ignorespaces \textcolor {red}{Vehicle drag minimization, mean (range) over seeds; $\Delta C_D$ relative to the lowest-drag vehicle of the calibration set under our solver.}}}{34}{}\protected@file@percent }
+\newlabel{tab:vehopt}{{11}{34}{}{table.11}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5}Discussion}{34}{}\protected@file@percent }
+\newlabel{sec:5}{{5}{34}{}{section.5}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}The four entries of the error budget}{34}{}\protected@file@percent }
+\newlabel{sec:5.1}{{5.1}{34}{}{subsection.5.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{(a) Discretization shift}{34}{}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {14}{\ignorespaces \textcolor {red}{Vehicle results.}}}{35}{}\protected@file@percent }
+\newlabel{fig:vehbest}{{14}{35}{}{figure.14}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces The four entries of the error budget between predicted and verified performance.}}{35}{}\protected@file@percent }
+\newlabel{tab:budget}{{12}{35}{}{table.12}{}}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {paragraph}{(b) Selection bias}{36}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{(c) Extrapolation}{36}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{(d) Solver difference}{36}{}\protected@file@percent }
+\citation{sun2026gano,tripoptimizer2025}
+\citation{tripoptimizer2025}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}What the surrogate changes}{37}{}\protected@file@percent }
+\newlabel{sec:5.2}{{5.2}{37}{}{subsection.5.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3}Generality}{37}{}\protected@file@percent }
+\newlabel{sec:5.3}{{5.3}{37}{}{subsection.5.3}{}}
+\citation{lakshminarayanan2017simple}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.4}Limitations}{38}{}\protected@file@percent }
+\newlabel{sec:5.4}{{5.4}{38}{}{subsection.5.4}{}}
+\def\@LN@column{1}
+\@writefile{toc}{\contentsline {section}{\numberline {6}Conclusions}{39}{}\protected@file@percent }
+\newlabel{sec:6}{{6}{39}{}{section.6}{}}
+\citation{hong2025deepjeb}
+\citation{elrefaie2024drivaernetpp}
+\bibstyle{elsarticle-num.bst}
+\bibdata{gdo_refs}
+\bibcite{queipo2005surrogate}{{1}{}{{}}{{}}}
+\bibcite{forrester2009recent}{{2}{}{{}}{{}}}
+\bibcite{jones1998efficient}{{3}{}{{}}{{}}}
+\bibcite{oh2019deep}{{4}{}{{}}{{}}}
+\bibcite{regenwetter2022deep}{{5}{}{{}}{{}}}
+\bibcite{park2019deepsdf}{{6}{}{{}}{{}}}
+\def\@LN@column{1}
+\@writefile{toc}{\let\numberline\tmptocnumberline}
+\@writefile{toc}{\contentsline {section}{\numberline {Appendix~A}Training settings and dataset details}{40}{}\protected@file@percent }
+\newlabel{app:A}{{Appendix~A}{40}{}{section.1}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {A.1}{\ignorespaces Training and selection settings of the bracket example.}}{41}{}\protected@file@percent }
+\newlabel{tab:train}{{A.1}{41}{}{table.1}{}}
+\bibcite{zhang2023vecset}{{7}{}{{}}{{}}}
+\bibcite{zhang2024clay}{{8}{}{{}}{{}}}
+\bibcite{lipman2023flow}{{9}{}{{}}{{}}}
+\bibcite{liu2023flow}{{10}{}{{}}{{}}}
+\bibcite{peebles2023scalable}{{11}{}{{}}{{}}}
+\bibcite{pfaff2020learning}{{12}{}{{}}{{}}}
+\bibcite{battaglia2018relational}{{13}{}{{}}{{}}}
+\def\@LN@column{1}
+\@writefile{lot}{\contentsline {table}{\numberline {A.2}{\ignorespaces DeepJEB splits used for the surrogate. All splits are grouped by parent geometry.}}{42}{}\protected@file@percent }
+\newlabel{tab:data}{{A.2}{42}{}{table.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {A.3}{\ignorespaces \textcolor {red}{Settings of the vehicle example.}}}{43}{}\protected@file@percent }
+\newlabel{tab:vehsettings}{{A.3}{43}{}{table.3}{}}
+\bibcite{fortunato2022multiscale}{{14}{}{{}}{{}}}
+\bibcite{cao2023efficient}{{15}{}{{}}{{}}}
+\bibcite{wu2024transolver}{{16}{}{{}}{{}}}
+\bibcite{remelli2020meshsdf}{{17}{}{{}}{{}}}
+\bibcite{talabot2025partsdf}{{18}{}{{}}{{}}}
+\bibcite{fcso2026}{{19}{}{{}}{{}}}
+\bibcite{threedid2025}{{20}{}{{}}{{}}}
+\bibcite{physgen2025}{{21}{}{{}}{{}}}
+\bibcite{tripoptimizer2025}{{22}{}{{}}{{}}}
+\bibcite{li2026mesh2shell}{{23}{}{{}}{{}}}
+\def\@LN@column{1}
+\bibcite{kim2026cast}{{24}{}{{}}{{}}}
+\bibcite{sun2026gano}{{25}{}{{}}{{}}}
+\bibcite{elrefaie2024drivaernetpp}{{26}{}{{}}{{}}}
+\bibcite{fan2026knowledge}{{27}{}{{}}{{}}}
+\bibcite{fazliani2026shapebench}{{28}{}{{}}{{}}}
+\bibcite{lorensen1987marching}{{29}{}{{}}{{}}}
+\bibcite{smith2006optimizer}{{30}{}{{}}{{}}}
+\bibcite{trabucco2021conservative}{{31}{}{{}}{{}}}
+\bibcite{trabucco2022design}{{32}{}{{}}{{}}}
+\def\@LN@column{1}
+\bibcite{shorten2019survey}{{33}{}{{}}{{}}}
+\bibcite{jacob2021deep}{{34}{}{{}}{{}}}
+\bibcite{lotzsch2022learning}{{35}{}{{}}{{}}}
+\bibcite{park2024bmo}{{36}{}{{}}{{}}}
+\bibcite{wang2019aleatoric}{{37}{}{{}}{{}}}
+\bibcite{vu2024tta}{{38}{}{{}}{{}}}
+\bibcite{himgn_anon}{{39}{}{{}}{{}}}
+\bibcite{hong2025deepjeb}{{40}{}{{}}{{}}}
+\bibcite{kingma2014auto}{{41}{}{{}}{{}}}
+\bibcite{tancik2020fourier}{{42}{}{{}}{{}}}
+\def\@LN@column{1}
+\bibcite{qi2017pointnetpp}{{43}{}{{}}{{}}}
+\bibcite{gropp2020implicit}{{44}{}{{}}{{}}}
+\bibcite{esser2024scaling}{{45}{}{{}}{{}}}
+\bibcite{ho2022classifier}{{46}{}{{}}{{}}}
+\bibcite{openradioss}{{47}{}{{}}{{}}}
+\bibcite{heft2012drivaer}{{48}{}{{}}{{}}}
+\bibcite{menter1994two}{{49}{}{{}}{{}}}
+\bibcite{weller1998openfoam}{{50}{}{{}}{{}}}
+\bibcite{yang2019pointflow}{{51}{}{{}}{{}}}
+\bibcite{lakshminarayanan2017simple}{{52}{}{{}}{{}}}
+\def\@LN@column{1}
+\providecommand\NAT@force@numbers{}\NAT@force@numbers
+\def\@LN@column{1}
+\gdef \@abspage@last{49}

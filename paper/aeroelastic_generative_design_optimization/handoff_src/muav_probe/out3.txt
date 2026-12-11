@@ -1,0 +1,85 @@
+wing elems 7120 nodes 4286
+
+== MAT cards: kind, E range ==
+MAT1 47 E min 0.1 max 2.1e+05
+MAT8 32 E min 0.1 max 1.455e+05
+MAT9 3 E min 0.001 max 0.001
+
+== wing shells: area (m2) by (prop, mat) ==
+('PCOMP', 'MAT8') 3619 33.85
+('PSHELL', 'MAT1') 958 5.45
+
+== wing 1D/solid elems by (type, prop, mat) ==
+Counter({('CROD', 'PROD', 'MAT1'): 1992, ('CHEXA', 'PSOLID', 'MAT9'): 284, ('CPENTA', 'PSOLID', 'MAT9'): 196, ('CBAR', 'PBAR', 'MAT1'): 71})
+
+== shells aft of 75% local chord (control-surface zone): area by (prop, mat), by pid count ==
+Counter({('PCOMP', 'MAT8'): np.float64(6.7566232327880416), ('PSHELL', 'MAT1'): np.float64(0.2315842699130321)})
+distinct pids aft 37
+
+== springs/bushes/gaps anywhere; in wing file ==
+Counter()
+
+== rigid elements by file ==
+Counter({('RBE2', 'Bulk/M201-A2_WNGL_v0.NAS'): 42, ('RBE2', 'Bulk/M201-A2_WNGR_v0.NAS'): 42, ('RBE2', 'Bulk/M201-A1_RADOME-SAT_v0.NAS'): 42, ('RBE2', 'Bulk/M201-A2_NCLBD_v5_BAR.NAS'): 27, ('RBE2', 'Bulk/M201-A2_VTLL_v0.NAS'): 20, ('RBE2', 'Bulk/M201-A2_VTLR_v0.NAS'): 20, ('RBE3', 'Bulk/M201-A2_FWDBD_v3_BAR.NAS'): 13, ('RBE3', 'Bulk/M201-A2_CTRBD_v4.NAS'): 11, ('RBE3', 'Bulk/M201-A2_AFTBD_v2_BAR.NAS'): 7, ('RBE3', 'Bulk/M201-A2_conm2_v1.NAS'): 6, ('RBE2', 'Bulk/M201-A2_CTRBD_v4.NAS'): 4, ('RBE3', 'Bulk/M201-A2_NCLBD_v5_BAR.NAS'): 3, ('RBE2', 'Bulk/M201-A2_VFIN_v0.NAS'): 3, ('RBE3', 'Bulk/M201-A2_MLG_UP_v1.NAS'): 2, ('RBE3', 'Bulk/M201-A2_NLG_UP_v1.NAS'): 1, ('RBE2', 'Bulk/NOM_TOTAL_MASS_MTOW.NAS'): 1})
+  RBE2 eid 60001 indep 60001 (6975.0, 465.0, 1937.0) dof 123 ndep 6
+  RBE2 eid 60002 indep 60002 (8181.21, 465.0, 1910.0) dof 123 ndep 7
+  RBE2 eid 690201 indep 690001 (8229.1, 910.072, 1748.5) dof 123 ndep 1
+  RBE2 eid 690202 indep 690002 (8193.8, 1751.16, 1793.69) dof 123 ndep 1
+  RBE2 eid 690203 indep 690003 (8158.51, 2592.24, 1838.88) dof 123 ndep 1
+  RBE2 eid 690204 indep 690004 (8150.14, 2791.78, 1849.6) dof 123 ndep 1
+  RBE2 eid 690205 indep 690005 (8091.23, 4195.49, 1925.02) dof 123 ndep 1
+  RBE2 eid 690206 indep 690006 (8032.33, 5599.19, 2000.44) dof 123 ndep 1
+  RBE2 eid 690207 indep 690007 (8015.17, 6008.03, 2022.41) dof 123 ndep 1
+  RBE2 eid 690208 indep 690008 (7971.58, 7046.93, 2078.22) dof 123 ndep 1
+  RBE2 eid 690209 indep 690009 (7927.98, 8085.83, 2134.04) dof 123 ndep 1
+  RBE2 eid 690210 indep 690010 (7915.42, 8385.13, 2150.12) dof 123 ndep 1
+  RBE2 eid 690211 indep 690011 (7847.15, 10012.1, 2237.54) dof 123 ndep 1
+  RBE2 eid 690212 indep 690012 (7778.88, 11639.0, 2324.95) dof 123 ndep 1
+  RBE2 eid 690401 indep 690302 (7682.61, 2578.58, 1721.47) dof 123 ndep 3
+  RBE2 eid 690402 indep 690304 (7736.51, 4184.92, 1844.71) dof 123 ndep 4
+  RBE2 eid 690403 indep 690306 (7566.46, 7035.05, 1982.84) dof 123 ndep 3
+  RBE2 eid 690404 indep 690308 (7392.51, 9996.77, 2167.21) dof 123 ndep 3
+  RBE2 eid 690405 indep 671204 (8295.38, 915.56, 1694.53) dof 123456 ndep 2
+  RBE2 eid 690406 indep 671061 (8301.25, 911.375, 1777.24) dof 123456 ndep 1
+  RBE2 eid 690407 indep 671225 (8260.22, 1756.92, 1741.88) dof 123456 ndep 2
+  RBE2 eid 690408 indep 671033 (8265.79, 1752.92, 1820.33) dof 123456 ndep 1
+  RBE2 eid 690409 indep 671246 (8225.09, 2597.6, 1789.19) dof 123456 ndep 2
+  RBE2 eid 690410 indep 671005 (8230.36, 2593.84, 1863.39) dof 123456 ndep 1
+  RBE2 eid 690411 indep 676288 (8216.72, 2797.83, 1800.46) dof 123456 ndep 2
+  RBE2 eid 690412 indep 676005 (8221.92, 2794.09, 1873.65) dof 123456 ndep 1
+  RBE2 eid 690413 indep 676249 (8158.17, 4199.04, 1879.31) dof 123456 ndep 2
+  RBE2 eid 690414 indep 676057 (8162.87, 4195.54, 1945.42) dof 123456 ndep 1
+  RBE2 eid 690415 indep 676210 (8099.59, 5600.74, 1958.19) dof 123456 ndep 2
+  RBE2 eid 690416 indep 676109 (8103.79, 5597.62, 2017.28) dof 123456 ndep 1
+  RBE2 eid 690417 indep 681243 (8062.35, 6011.93, 1981.5) dof 123456 ndep 2
+  RBE2 eid 690418 indep 681004 (8066.87, 6008.74, 2045.18) dof 123456 ndep 1
+  RBE2 eid 690419 indep 681223 (8018.94, 7050.97, 2039.98) dof 123456 ndep 2
+  RBE2 eid 690420 indep 681034 (8023.08, 7048.01, 2098.39) dof 123456 ndep 1
+  RBE2 eid 690421 indep 681203 (7975.52, 8089.92, 2098.45) dof 123456 ndep 2
+  RBE2 eid 690422 indep 681064 (7979.29, 8087.23, 2151.59) dof 123456 ndep 1
+  RBE2 eid 690423 indep 686263 (7963.05, 8388.27, 2115.24) dof 123456 ndep 2
+  RBE2 eid 690424 indep 686004 (7966.72, 8385.57, 2166.87) dof 123456 ndep 1
+  RBE2 eid 690425 indep 686233 (7895.05, 10015.7, 2206.83) dof 123456 ndep 2
+  RBE2 eid 690426 indep 686049 (7898.13, 10013.5, 2250.23) dof 123456 ndep 1
+  RBE2 eid 690427 indep 686203 (7827.09, 11641.9, 2298.34) dof 123456 ndep 2
+  RBE2 eid 690428 indep 686094 (7829.58, 11640.3, 2333.56) dof 123456 ndep 1
+MPC cards: Counter()
+
+== CONM2: by file; on wing nodes; carrier ==
+CONM2 by file [('Bulk/NOM_TOTAL_MASS_MTOW.NAS', 4995), ('Bulk/M201-A2_conm2_v1.NAS', 6), ('Bulk/M201-A2_MLG_UP_v1.NAS', 2), ('Bulk/M201-A2_NLG_UP_v1.NAS', 1)]
+CONM2 on right-wing structural nodes: 1381 mass 696.9 files Counter({'Bulk/NOM_TOTAL_MASS_MTOW.NAS': 1381})
+CONM2 on separate grids inside right-wing box: 1 mass 64.9
+per-node mass: min 0.0280 median 0.1920 max 1.884; top 10:
+   1.88 kg at x 7640 y 2543 z 1787  xi 0.45
+   1.88 kg at x 7639 y 2597 z 1790  xi 0.45
+   1.87 kg at x 7638 y 2683 z 1795  xi 0.45
+   1.87 kg at x 7636 y 2796 z 1801  xi 0.45
+   1.86 kg at x 7635 y 2890 z 1806  xi 0.45
+   1.85 kg at x 7634 y 2998 z 1812  xi 0.44
+   1.85 kg at x 7632 y 3106 z 1818  xi 0.45
+   1.84 kg at x 7631 y 3214 z 1824  xi 0.45
+   1.83 kg at x 7629 y 3322 z 1831  xi 0.45
+   1.83 kg at x 7628 y 3399 z 1835  xi 0.44
+chordwise mass (xi bins): [(np.float64(0.0), np.float64(178.6)), (np.float64(0.1), np.float64(26.7)), (np.float64(0.2), np.float64(194.1)), (np.float64(0.3), np.float64(25.0)), (np.float64(0.4), np.float64(159.4)), (np.float64(0.5), np.float64(11.0)), (np.float64(0.6), np.float64(24.6)), (np.float64(0.7), np.float64(47.3)), (np.float64(0.8), np.float64(15.1)), (np.float64(0.9), np.float64(15.2))]
+spanwise mass (y mm): [(464, np.float64(79.6)), (1480, np.float64(78.0)), (2495, np.float64(110.8)), (3511, np.float64(102.0)), (4526, np.float64(93.2)), (5542, np.float64(83.8)), (6557, np.float64(89.8)), (7573, np.float64(18.5)), (8588, np.float64(13.2)), (9604, np.float64(10.6)), (10619, np.float64(9.3)), (11635, np.float64(7.9))]
+fraction of wing nodes with CONM2: 0.32

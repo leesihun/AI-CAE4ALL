@@ -1,0 +1,310 @@
+% HI-MGN-V architecture figure: graph network D, gated FiLM, latent placement,
+% posterior encoder and conditional flow-matching prior.
+% Compile: pdflatex fig_architecture.tex   (assets/ holds the mesh renders)
+\documentclass[tikz,border=1.5pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{txfonts}
+\usepackage[scaled=0.90]{helvet}
+\usepackage{graphicx}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,shapes.arrows,shapes.geometric}
+
+% ---------------------------------------------------------------- colours (as in the framework figure)
+\definecolor{encC}{HTML}{F4B183}
+\definecolor{decC}{HTML}{9DC3E6}
+\definecolor{decD}{HTML}{2E6DA4}
+\definecolor{latC}{HTML}{3A3A3A}
+\definecolor{priC}{HTML}{A9D18E}
+\definecolor{priD}{HTML}{4E8A2E}
+\definecolor{noiC}{HTML}{D9D9D9}
+\definecolor{redL}{HTML}{C00000}
+\definecolor{filmC}{HTML}{D46B08}
+\definecolor{zgC}{HTML}{F8CBAD}
+\definecolor{zlC}{HTML}{8CC084}
+\definecolor{zlD}{HTML}{2E7D32}
+\definecolor{nomC}{HTML}{7A5C48}
+\definecolor{feC}{HTML}{1F5FA8}
+\definecolor{tauC}{HTML}{7B3FA0}
+\definecolor{boxE}{HTML}{595959}
+\definecolor{panE}{HTML}{8C8C8C}
+
+\newcommand{\bz}{\mathbf{z}}
+\newcommand{\by}{\mathbf{y}}
+\newcommand{\hby}{\hat{\mathbf{y}}}
+\newcommand{\zg}{\mathbf{z}_{g}}
+\newcommand{\zl}{\mathbf{z}_{\ell}}
+\newcommand{\NN}{\mathcal{N}}
+\newcommand{\fs}[1]{\fontsize{#1}{1.18\dimexpr#1pt\relax}\selectfont}
+
+\tikzset{
+  neuron/.style={circle, draw=black!85, line width=0.3pt, minimum size=1.8mm, inner sep=0pt},
+  colbox/.style={draw=black!75, line width=0.3pt, rounded corners=0.8mm, inner sep=0.5mm},
+  mblk/.style={draw=black!70, line width=0.3pt, rounded corners=0.25mm, minimum width=1.15mm, minimum height=4.4mm, inner sep=0pt},
+  stagebox/.style={draw=black!75, line width=0.35pt, rounded corners=0.9mm, inner sep=0.75mm},
+  filmtri/.style={isosceles triangle, isosceles triangle apex angle=60, shape border rotate=-90, fill=filmC, draw=none, minimum width=1.0mm, minimum height=0.8mm, inner sep=0pt},
+  card/.style={draw=black!40, line width=0.3pt, fill=white, rounded corners=0.6mm, inner sep=0pt},
+  pbox/.style={draw=panE, line width=0.6pt, rounded corners=1.8mm},
+  ptitle/.style={font=\fs{7.6}\sffamily\bfseries, anchor=north west, inner sep=0pt},
+  ebox/.style={draw=boxE, line width=0.4pt, rounded corners=0.8mm, fill=white, inner sep=1.6pt, align=center, font=\fs{6.6}},
+  sbox/.style={draw=black!60, line width=0.4pt, fill=white, rounded corners=0.6mm, inner sep=1.4pt, minimum height=4.2mm, minimum width=5mm, font=\fs{7.2}},
+  opc/.style={circle, draw=black!80, line width=0.4pt, fill=white, minimum size=3.0mm, inner sep=0pt, font=\fs{7}},
+  fl/.style={-{Stealth[length=1.4mm,width=1.1mm]}, line width=0.45pt, black!80},
+  film/.style={-{Stealth[length=1.1mm,width=0.95mm]}, line width=0.45pt, filmC},
+  skipl/.style={-{Stealth[length=1.1mm,width=0.95mm]}, line width=0.42pt, black!55, dash pattern=on 1.4pt off 1pt},
+  lab/.style={font=\fs{7.2}, inner sep=0.5pt, align=center},
+  sml/.style={font=\fs{6.4}, inner sep=0.5pt, align=center},
+  tny/.style={font=\fs{5.8}, inner sep=0.4pt, align=center},
+  netname/.style={font=\fs{6.8}\sffamily\bfseries, text=redL, inner sep=0.5pt, align=center},
+  hd/.style={font=\fs{6.6}\sffamily\bfseries, inner sep=0.5pt},
+}
+
+% \ncol{name}{x}{y}{n}{fill}{spacing}
+\newcommand{\ncol}[6]{%
+  \foreach \ii in {1,...,#4}{\node[neuron, fill=#5] (#1-\ii) at ({#2},{#3+((#4+1)/2-\ii)*#6}) {};}
+  \node[colbox, fit=(#1-1)(#1-#4)] (#1) {};}
+% \stage{name}{xleft}{y}{L}{fill}{film?(1/0)}: L message passing blocks
+\newcommand{\stage}[6]{%
+  \foreach \jj in {1,...,#4}{%
+    \node[mblk, fill=#5] (#1-\jj) at ({#2+0.075+(\jj-1)*0.165},{#3}) {};
+    \ifnum#6=1 \node[filmtri, anchor=south] at ($(#1-\jj.north)+(0,0.02)$) {};\fi}
+  \node[stagebox, fit=(#1-1)(#1-#4), inner ysep=#6*0.6mm+0.75mm] (#1) {};}
+% \card{name}{x}{y}{w}{h}{image options}{file}
+\newcommand{\card}[7]{%
+  \node[card, minimum width=#4cm, minimum height=#5cm] (#1) at (#2,#3) {};
+  \node[inner sep=0pt] at (#1.center) {\includegraphics[#6]{#7}};}
+% \vecbox{name}{x}{y}{n}{fill}: a small latent vector of n cells
+\newcommand{\vecbox}[5]{%
+  \foreach \ii in {1,...,#4}{\node[draw=black!70, line width=0.3pt, fill=#5, minimum width=1.25mm, minimum height=1.25mm, inner sep=0pt] (#1-\ii) at ({#2+(\ii-1)*0.125},{#3}) {};}
+  \node[inner sep=0pt, fit=(#1-1)(#1-#4)] (#1) {};}
+
+\begin{document}
+\begin{tikzpicture}[x=1cm,y=1cm]
+
+% ============================================================================ (a) graph network D
+\draw[pbox] (0,6.05) rectangle (11.05,11.60);
+\node[ptitle] at (0.12,11.47) {(a) Graph network $D(c,\bz)$: hierarchical V-cycle with latent modulation};
+
+% --- latent variable z and its read-out zeta_l(v) --------------------------------------------
+\node[hd, anchor=west] at (2.92,10.93) {$\bz=(\zg,\zl)$:};
+\vecbox{g0}{4.22}{11.08}{4}{zgC}
+\vecbox{g1}{4.22}{10.93}{4}{zgC}
+\vecbox{g2}{4.22}{10.78}{4}{zgC}
+\node[tny, anchor=west] at (4.74,11.01) {$\zg\in\mathbb{R}^{3\times32}$};
+\node[tny, anchor=west, text=black!65] at (4.74,10.83) {one per level};
+\node[inner sep=0pt] (zlf) at (6.30,10.93) {\includegraphics[height=0.58cm]{assets/zl_field_g137.png}};
+\node[tny, anchor=west] at (6.56,11.01) {$\zl\in\mathbb{R}^{256\times4}$};
+\node[tny, anchor=west, text=black!65] at (6.56,10.83) {per coarsest cluster};
+\node[sml, anchor=west, text=filmC] at (8.18,11.01) {$\zeta_\ell(v)=\big[\,\zl[a_H(v)]\;\big|\;\zg[\ell]\,\big]$};
+\node[tny, anchor=west, text=black!65] at (8.18,10.80) {read by node $v$ at level $\ell$ (hybrid)};
+% bus
+\draw[filmC, line width=0.6pt] (6.30,10.62) -- (6.30,10.40);
+\draw[filmC, line width=0.6pt] (2.36,10.40) -- (8.36,10.40);
+
+% --- input graph and encoders -------------------------------------------------------------------
+\node[inner sep=0pt] (gin) at (0.50,9.86) {\includegraphics[height=0.90cm]{assets/hier0_g137.png}};
+\node[tny, anchor=west] at (0.10,9.30) {level 0: $N$ nodes};
+\node[tny, anchor=west, text=black!70] at (0.10,9.10) {$v_i\in\mathbb{R}^{12}$, $e_{ij}\in\mathbb{R}^{8}$};
+\node[ebox, fill=black!6, minimum width=0.60cm] (EV) at (1.40,10.02) {$\mathbb{E}_V$};
+\node[ebox, fill=black!6, minimum width=0.60cm] (EM) at (1.40,9.62) {$\mathbb{E}_M$};
+\draw[fl] (gin.east |- EV.west) -- (EV.west);
+\draw[fl] (gin.east |- EM.west) -- (EM.west);
+\node[tny, anchor=south] at (1.40,10.22) {$h_i,\varepsilon_{ij}\in\mathbb{R}^{128}$};
+
+% --- V-cycle stages (levels 0,1,2) ---------------------------------------------------------------
+\stage{s0}{1.98}{9.80}{4}{decC}{1}
+\stage{s1}{3.16}{8.68}{6}{decC}{1}
+\stage{s2}{4.66}{7.56}{8}{decC}{1}
+\stage{s3}{6.48}{8.68}{6}{decC}{1}
+\stage{s4}{7.98}{9.80}{4}{decC}{1}
+\draw[fl] (EV.east) -- (s0.west |- EV.east);
+\draw[fl] (EM.east) -- (s0.west |- EM.east);
+\node[tny] at (s0.south) [below=1pt] {4 blocks};
+\node[tny] at (s1.south) [below=1pt] {6 blocks};
+\node[tny] at (s2.south) [below=1pt] {8 blocks};
+\node[tny] at (s3.south) [below=1pt] {6 blocks};
+\node[tny] at (s4.south) [below=1pt] {4 blocks};
+% level graphs (renders of the FPS-Voronoi hierarchy of the same mesh)
+\node[inner sep=0pt] (gl1) at (2.50,8.64) {\includegraphics[height=0.78cm]{assets/hier1_g137.png}};
+\node[tny, anchor=north] at (2.50,8.23) {level 1: 4096};
+\node[inner sep=0pt] (gl2) at (3.98,7.52) {\includegraphics[height=0.78cm]{assets/hier2_g137.png}};
+\node[tny, anchor=north] at (3.98,7.11) {level 2: 256};
+% pooling and interpolation
+\draw[fl] (s0.south east) ++(-0.05,0.02) -- ($(s1.north west)+(0.05,-0.02)$) node[midway, right=0.5pt, tny, fill=white] {mean pool};
+\draw[fl] (s1.south east) ++(-0.05,0.02) -- ($(s2.north west)+(0.05,-0.02)$) node[midway, right=0.5pt, tny, fill=white] {mean pool};
+\draw[fl] (s2.north east) ++(-0.05,-0.02) -- ($(s3.south west)+(0.05,0.02)$) node[midway, left=0.5pt, tny, fill=white] {interp.};
+\draw[fl] (s3.north east) ++(-0.05,-0.02) -- ($(s4.south west)+(0.05,0.02)$) node[midway, left=0.5pt, tny, fill=white] {interp.};
+% skip connections
+\draw[skipl] (s0.east) -- (s4.west) node[pos=0.36, above=0pt, tny, text=black!65, fill=white] {skip $h^{(0)}_{\mathrm{skip}}$};
+\draw[skipl] (s1.east) -- (s3.west) node[pos=0.5, above=0pt, tny, text=black!65, fill=white] {skip $h^{(1)}_{\mathrm{skip}}$};
+% modulation drops
+\foreach \s/\zz in {s0/0, s1/1, s2/2, s3/1, s4/0}{%
+  \draw[film] (\s.north |- 0,10.40) -- (\s.north);
+  \node[tny, text=filmC, anchor=west] at ($(\s.north |- 0,10.40)+(0.02,-0.16)$) {$\zeta_{\zz}$};}
+% decoder and output
+\node[ebox, fill=black!6, minimum height=0.55cm] (Dec) at (9.36,9.80) {$\mathbb{D}$\\[-1pt]{\fs{5.8}MLP}};
+\draw[fl] (s4.east) -- (Dec.west);
+\node[sbox] (yh) at (10.38,9.80) {$\hby$};
+\draw[fl] (Dec.east) -- (yh.west);
+\node[tny, anchor=north] at (10.38,9.48) {$\hby=\NN^{-1}\big(\mathbb{D}(h)\big)$};
+\node[tny, anchor=north] at (10.38,9.22) {$\in\mathbb{R}^{N\times3}$};
+
+% --- learned interpolation inset ------------------------------------------------------------------------
+\draw[ebox, fill=black!2] (7.05,6.18) rectangle (10.95,7.92);
+\node[hd, anchor=north west] at (7.12,7.86) {Learned interpolation, coarse $\to$ fine};
+\node[circle, fill=decD, minimum size=2.4mm, inner sep=0pt] (c1) at (7.40,7.08) {};
+\node[circle, fill=decD, minimum size=2.4mm, inner sep=0pt] (c2) at (7.93,7.30) {};
+\node[circle, fill=decD, minimum size=2.4mm, inner sep=0pt] (c3) at (7.86,6.62) {};
+\node[circle, draw=decD, fill=decC, line width=0.4pt, minimum size=1.5mm, inner sep=0pt] (fi) at (7.72,6.98) {};
+\foreach \c in {c1,c2,c3}{\draw[-{Stealth[length=0.9mm,width=0.8mm]}, line width=0.35pt, decD] (\c) -- (fi);}
+\node[tny, anchor=north, align=center] at (7.70,6.48) {$c\in\mathcal{C}(i)\to i$};
+\node[sml, anchor=west, align=left] at (8.20,7.06)
+  {$\mu_{ic}=\psi\big([\,h_c,\,s_i,\,p_i-p_c\,]\big)$\\[1pt]
+   $h^{\mathrm{up}}_i=\mathrm{MLP}\big([\,s_i,\textstyle\sum_{c}\mu_{ic}\,]\big)$\\[1pt]
+   $h_i=W_{\mathrm{skip}}[\,s_i,h^{\mathrm{up}}_i\,]+b_{\mathrm{skip}}$};
+
+% ============================================================================ (b) gated FiLM
+\draw[pbox] (11.22,6.05) rectangle (16.0,11.60);
+\node[ptitle] at (11.34,11.47) {(b) Gated FiLM before block $B_j$};
+\node[ebox, fill=zgC!70] (zeta) at (11.95,10.80) {$\zeta_\ell(v)$};
+\node[ebox] (silu) at (12.95,10.80) {SiLU};
+\node[ebox] (lin) at (14.25,10.80) {Linear $W_j,b_j$};
+\draw[fl] (zeta) -- (silu);
+\draw[fl] (silu) -- (lin);
+\node[ebox, fill=zgC!45] (gam) at (13.25,10.12) {$\gamma$};
+\node[ebox, fill=zgC!45] (bet) at (13.95,10.12) {$\beta$};
+\node[ebox, fill=zgC!45] (gat) at (15.30,10.12) {$g$};
+\draw[film] (lin.south) ++(-0.35,0) -- (gam.north);
+\draw[film] (lin.south) ++(-0.12,0) -- (bet.north);
+\draw[film] (lin.south) ++(0.50,0) -- (gat.north);
+\node[tny, anchor=east] at (12.95,10.12) {scale, shift};
+\node[tny, anchor=west] at (15.52,10.12) {gate};
+\node[tny, text=black!65] at (14.55,9.88) {$\gamma,\beta,g\in\mathbb{R}^{128}$};
+% main path
+\node[lab] (hin) at (11.55,9.42) {$h$};
+\node[ebox, minimum width=2.1cm] (b1) at (13.18,9.42) {$\tilde h=h\odot(1+\gamma)+\beta$};
+\draw[fl] (hin) -- (b1);
+\draw[film] (gam.south) -- (gam.south |- b1.north);
+\draw[film] (bet.south) -- (bet.south |- b1.north);
+\node[ebox, fill=decC!55, minimum width=4.1cm, align=left] (b2) at (13.62,8.48)
+   {\hspace{-1pt}$B_j$:\; $\varepsilon_{ij}\leftarrow\varepsilon_{ij}+\phi_M\big([\,\tilde h_i,\tilde h_j,\varepsilon_{ij}\,]\big)$\\
+    \hspace{11pt}$\tilde h_i\leftarrow\tilde h_i+\phi_V\big([\,\tilde h_i,\textstyle\sum_j\varepsilon_{ij}\,]\big)$};
+\draw[fl] (b1.south) -- (b1.south |- b2.north);
+\node[ebox, minimum width=2.6cm] (b3) at (13.40,7.48) {$h'=h+g\odot\big(B_j(\tilde h)-\tilde h\big)$};
+\draw[fl] (b1.south |- b2.south) -- (b1.south |- b3.north);
+\draw[film] (gat.south) -- (15.30,7.48) -- (b3.east);
+\draw[fl] (hin.south) -- (11.55,7.48) -- (b3.west);
+\node[tny, anchor=north west, align=flush left, text width=4.45cm] at (11.38,7.02)
+  {\textbf{Initialization:} $W_j=0$ and $b_j$ give $(\gamma,\beta,g)=(0,0,1)$, so $h'=B_j(h)$ and the network starts as the deterministic HI-MGN. Edge states $\varepsilon_{ij}$ are updated by $B_j$ but not modulated.};
+
+% ============================================================================ (c) latent placement
+\draw[pbox] (0,0) rectangle (3.48,5.88);
+\node[ptitle] at (0.12,5.75) {(c) Latent placement};
+\node[inner sep=0pt] (pg) at (0.58,4.58) {\includegraphics[height=1.05cm]{assets/zg_uniform_g137.png}};
+\node[inner sep=0pt] (pl) at (0.58,2.92) {\includegraphics[height=1.05cm]{assets/zl_field_g137.png}};
+\node[inner sep=0pt] (ph) at (0.58,1.26) {\includegraphics[height=1.05cm]{assets/zl_field_g137.png}};
+\draw[filmC, line width=0.9pt, rounded corners=0.8mm] ($(ph.south west)+(-0.05,-0.05)$) rectangle ($(ph.north east)+(0.05,0.05)$);
+\node[hd, anchor=west] at (1.12,5.00) {global};
+\node[sml, anchor=west] at (1.12,4.66) {$\zeta_\ell(v)=\zg[\ell]$};
+\node[tny, anchor=west, align=left] at (1.12,4.28) {same for every node;\\ $\dim\zeta=32$, $|\bz|=96$};
+\node[hd, anchor=west] at (1.12,3.34) {local};
+\node[sml, anchor=west] at (1.12,3.00) {$\zeta_\ell(v)=\zl[a_H(v)]$};
+\node[tny, anchor=west, align=left] at (1.12,2.62) {coarsest ancestor, all levels;\\ $\dim\zeta=4$, $|\bz|=1024$};
+\node[hd, anchor=west] at (1.12,1.68) {hybrid (reference)};
+\node[sml, anchor=west] at (1.12,1.34) {$\big[\,\zl[a_H(v)]\mid\zg[\ell]\,\big]$};
+\node[tny, anchor=west, align=left] at (1.12,0.96) {both, sampled jointly;\\ $\dim\zeta=36$, $|\bz|=1120$};
+\node[tny, text=black!60] at (1.74,0.28) {one setting of one implementation};
+
+% ============================================================================ (d) posterior encoder
+\draw[pbox] (3.64,0) rectangle (9.46,5.88);
+\node[ptitle] at (3.76,5.75) {(d) Posterior encoder $q_\phi(\bz\mid c,\by)$, training only};
+\card{ey}{4.20}{4.30}{0.80}{0.95}{height=0.86cm}{assets/stackM_1.png}
+\node[sml, text=feC, anchor=south] at (4.20,4.80) {FE result $\by$};
+\card{ec}{4.20}{2.62}{0.80}{0.95}{height=0.86cm}{assets/nominal_g137.png}
+\node[sml, text=nomC, anchor=north] at (4.20,2.12) {$c$ (node inputs)};
+\ncol{my}{4.90}{4.30}{3}{encC}{0.22}
+\ncol{mc}{4.90}{2.62}{3}{encC}{0.22}
+\draw[fl] (ey.east) -- (my.west);
+\draw[fl] (ec.east) -- (mc.west);
+\node[opc] (fu) at (5.34,3.46) {$+$};
+\draw[fl] (my.east) -- (fu);
+\draw[fl] (mc.east) -- (fu);
+\stage{et}{5.60}{3.46}{3}{encC}{0}
+\draw[fl] (fu) -- (et.west);
+\node[tny, anchor=north] at ($(et.south)+(0,-0.02)$) {trunk};
+\node[tny, anchor=north] at ($(et.south)+(0,-0.22)$) {3 MP on $G$};
+% branches
+\draw[line width=0.45pt, black!80] (et.east) -- (6.30,3.46);
+\draw[fl] (6.30,3.46) |- (6.52,4.40);
+\draw[fl] (6.30,3.46) |- (6.52,2.30);
+\node[hd, anchor=west] at (6.40,4.86) {global branch};
+\node[ebox, anchor=west] (att) at (6.52,4.40) {attn.\ pool};
+\node[ebox] (lg) at (7.92,4.40) {Lin};
+\draw[fl] (att) -- (lg);
+\node[sml, anchor=west] at (8.20,4.50) {$\mu_g,\log\sigma_g^2$};
+\node[tny, anchor=west] at (8.20,4.26) {$\in\mathbb{R}^{3\times32}$};
+\node[hd, anchor=west] at (6.40,2.92) {local branch};
+\node[inner sep=0pt, anchor=west] (epl) at (6.52,2.30) {\includegraphics[height=0.62cm]{assets/hier2_g137.png}};
+\node[tny, anchor=north east] at (7.08,1.98) {mean pool, 256};
+\stage{el}{7.16}{2.30}{2}{encC}{0}
+\draw[fl] (epl.east) -- (el.west);
+\node[tny, anchor=north west] at (7.12,1.98) {2 MP};
+\node[ebox] (ll) at (7.92,2.30) {Lin};
+\draw[fl] (el.east) -- (ll.west);
+\node[sml, anchor=west] at (8.20,2.40) {$\mu_\ell,\log\sigma_\ell^2$};
+\node[tny, anchor=west] at (8.20,2.16) {$\in\mathbb{R}^{256\times4}$};
+% reparameterisation and regularization
+\node[ebox, fill=black!3, align=left, anchor=west] (rp) at (3.86,0.66) {$\bz=\mu+\sigma\odot\epsilon$,\ \ $\epsilon\sim\NN(0,I)$,\ \ $\sigma\geq0.05$\\ $\mathrm{MMD}$ between the batch of $\bz$ and draws of $\NN(0,I)$};
+\draw[fl] (9.30,4.12) -- (9.30,0.66) -- (rp.east);
+\draw[fl] (8.62,1.98) -- (8.62,1.02);
+
+% ============================================================================ (e) flow-matching prior
+\draw[pbox] (9.62,0) rectangle (16.0,5.88);
+\node[ptitle] at (9.74,5.75) {(e) Conditional flow-matching prior $p_\theta(\bz\mid c)$, hybrid};
+% condition trunk (once per geometry)
+\card{pc}{10.06}{3.55}{0.66}{0.80}{height=0.72cm}{assets/nominal_g137.png}
+\node[sml, text=nomC, anchor=north] at (10.06,3.12) {$c$};
+\stage{pt}{10.62}{3.55}{3}{priC}{0}
+\draw[fl] (pc.east) -- (pt.west);
+\node[tny, anchor=north] at ($(pt.south)+(0,-0.02)$) {cond.\ trunk};
+\node[tny, anchor=north, text=black!65, align=center] at ($(pt.south)+(0,-0.22)$) {3 MP,\\[-1pt]once per $c$};
+\draw[line width=0.45pt, black!80] (pt.east) -- (11.38,3.55);
+\draw[fl] (11.38,3.55) |- (11.52,4.45);
+\draw[fl] (11.38,3.55) |- (11.52,2.62);
+\node[ebox, inner sep=1.5pt, anchor=west, font=\fs{6.0}] (kap) at (11.52,4.45) {attn.\ pool\\[0pt]$\kappa\in\mathbb{R}^{128}$};
+\node[ebox, inner sep=1.2pt, anchor=west, font=\fs{6.0}] (kav) at (11.52,2.62) {mean pool\\[-1pt]$\kappa_v$, 256};
+% token stream (global part) and node stream (local part) of the velocity network
+\node[ebox, fill=zgC!70, inner sep=1.2pt] (om) at (12.80,4.45) {$\omega$};
+\node[ebox, fill=zlC!45, inner sep=1.2pt] (xv) at (12.80,2.62) {$x_v$};
+\draw[fl] (kap) -- (om);
+\draw[fl] (kav) -- (xv);
+\foreach \j/\xx in {1/13.28,2/13.74,3/14.20,4/14.66}{%
+  \node[draw=black!70, line width=0.3pt, fill=zgC!60, rounded corners=0.3mm, minimum width=2.6mm, minimum height=3.4mm, inner sep=0pt, font=\fs{5.4}] (tk\j) at (\xx,4.45) {\j};
+  \node[mblk, fill=priC, minimum height=4.4mm] (nd\j) at (\xx,2.62) {};
+  \draw[-{Stealth[length=0.9mm,width=0.8mm]}, line width=0.4pt, filmC] ($(tk\j.south)+(-0.06,0)$) -- ($(nd\j.north)+(-0.06,0.02)$);
+  \draw[-{Stealth[length=0.9mm,width=0.8mm]}, line width=0.4pt, zlD] ($(nd\j.north)+(0.06,0.02)$) -- ($(tk\j.south)+(0.06,0)$);}
+\draw[fl] (om) -- (tk1);
+\draw[fl] (tk1) -- (tk2); \draw[fl] (tk2) -- (tk3); \draw[fl] (tk3) -- (tk4);
+\draw[fl] (xv) -- (nd1);
+\draw[fl] (nd1) -- (nd2); \draw[fl] (nd2) -- (nd3); \draw[fl] (nd3) -- (nd4);
+\node[tny, text=filmC, anchor=east] at (13.20,3.54) {$\mathrm{Lin}_j(\omega)$};
+\node[tny, text=zlD, anchor=west] at (14.74,3.54) {$\bar x$};
+\node[tny, anchor=south] at (13.97,4.68) {$\omega\leftarrow\omega+\mathrm{MLP}_j([\,\omega\mid\bar x\mid\tau(t)\,])$};
+\node[tny, anchor=north] at (13.97,2.36) {4 MP blocks (256 nodes), gated FiLM by $\tau(t)$};
+% heads
+\node[ebox, inner sep=1.2pt] (vg) at (15.48,4.45) {$v_g$};
+\node[ebox, inner sep=1.2pt] (vl) at (15.48,2.62) {$v_\ell$};
+\draw[fl] (tk4) -- (vg);
+\draw[fl] (nd4) -- (vl);
+\node[netname, anchor=west] at (12.40,5.22) {velocity network $v_\theta(\bz_t,t,c)$};
+% sampling and loss
+\node[tny, anchor=west, align=left, text=black!75] at (9.74,1.84)
+  {$\omega=\mathrm{Lin}([\mathrm{vec}\,\bz_{g,t}\mid\kappa])$,\ \ $x_v=\mathrm{Lin}([\bz_{\ell,t}(v)\mid\kappa_v])$,\\ $v_g=\mathrm{Lin}([\omega\mid\bar x])$,\ \ $v_\ell=\mathrm{Lin}(x_v)$;\ \ the two parts share one $t$};
+\node[sml, anchor=west, align=left] at (9.74,1.30)
+  {\textbf{Training:} $\bz_t=\big(1-(1-\sigma_{\min})t\big)\epsilon+t\tilde\bz$,\ \ $\tilde\bz=(\bz-m)/s$};
+\node[sml, anchor=west, align=left] at (9.74,0.90)
+  {$\mathcal{L}_{\mathrm{FM}}=\mathbb{E}\,\big\lVert v_\theta(\bz_t,t,c)-\big(\tilde\bz-(1-\sigma_{\min})\epsilon\big)\big\rVert^2$};
+\node[sml, anchor=west, align=left] at (9.74,0.40)
+  {\textbf{Sampling:} $\epsilon\sim\NN(0,I)$, 30 Heun steps, $\bz=m+s\odot\tilde\bz(1)$};
+
+\end{tikzpicture}
+\end{document}

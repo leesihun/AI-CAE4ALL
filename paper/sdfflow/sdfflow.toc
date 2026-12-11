@@ -1,0 +1,74 @@
+\contentsline {section}{\numberline {1}서론}{4}{section.1}%
+\contentsline {subsection}{\numberline {1.1}관련 연구}{4}{subsection.1.1}%
+\contentsline {paragraph}{암시적 형상 표현}{4}{section*.2}%
+\contentsline {paragraph}{토큰 집합 잠재와 잠재 생성}{5}{section*.3}%
+\contentsline {paragraph}{점군·복셀 생성 모델}{5}{section*.4}%
+\contentsline {paragraph}{공학 설계를 위한 생성}{5}{section*.5}%
+\contentsline {paragraph}{생성 과정의 유도와 잡음 공간 탐색}{5}{section*.6}%
+\contentsline {subsection}{\numberline {1.2}기여}{6}{subsection.1.2}%
+\contentsline {subsection}{\numberline {1.3}문서 구성}{7}{subsection.1.3}%
+\contentsline {section}{\numberline {2}방법}{7}{section.2}%
+\contentsline {subsection}{\numberline {2.1}개요}{7}{subsection.2.1}%
+\contentsline {subsection}{\numberline {2.2}형상 표현과 학습 표본}{7}{subsection.2.2}%
+\contentsline {subsection}{\numberline {2.3}인코더}{11}{subsection.2.3}%
+\contentsline {subsection}{\numberline {2.4}디코더}{11}{subsection.2.4}%
+\contentsline {subsection}{\numberline {2.5}1단계 학습: 손실, 학습 순서, 표준편차 하한}{11}{subsection.2.5}%
+\contentsline {paragraph}{손실}{11}{section*.7}%
+\contentsline {paragraph}{표준편차 하한}{13}{section*.8}%
+\contentsline {paragraph}{학습 순서}{13}{section*.9}%
+\contentsline {subsection}{\numberline {2.6}2단계: flow matching 사전분포}{13}{subsection.2.6}%
+\contentsline {paragraph}{학습 목표 만들기}{13}{section*.10}%
+\contentsline {paragraph}{속도장 신경망}{14}{section*.11}%
+\contentsline {paragraph}{학습 목표}{14}{section*.12}%
+\contentsline {paragraph}{조건}{14}{section*.13}%
+\contentsline {subsection}{\numberline {2.7}생성과 표면 추출}{15}{subsection.2.7}%
+\contentsline {paragraph}{띠 복원}{16}{section*.14}%
+\contentsline {subsection}{\numberline {2.8}조건 정확도 보정}{16}{subsection.2.8}%
+\contentsline {paragraph}{후보 순위}{16}{section*.15}%
+\contentsline {paragraph}{미분 가능 지표와 보정}{16}{section*.16}%
+\contentsline {paragraph}{끝점 예측 유도}{17}{section*.17}%
+\contentsline {paragraph}{뉴턴 보정}{17}{section*.18}%
+\contentsline {paragraph}{조건 감사}{17}{section*.19}%
+\contentsline {subsection}{\numberline {2.9}보간과 역변환}{17}{subsection.2.9}%
+\contentsline {subsection}{\numberline {2.10}해석 연동 형상 탐색}{18}{subsection.2.10}%
+\contentsline {paragraph}{설계 변수는 잡음이다}{18}{section*.20}%
+\contentsline {paragraph}{경계 조건, 허용값, 해석}{19}{section*.21}%
+\contentsline {paragraph}{선택 규칙}{19}{section*.22}%
+\contentsline {section}{\numberline {3}실험 설정}{20}{section.3}%
+\contentsline {subsection}{\numberline {3.1}데이터}{20}{subsection.3.1}%
+\contentsline {paragraph}{DeepJEB}{20}{section*.23}%
+\contentsline {paragraph}{MCB 너트}{20}{section*.24}%
+\contentsline {paragraph}{DrivAerML}{20}{section*.25}%
+\contentsline {subsection}{\numberline {3.2}평가 지표}{20}{subsection.3.2}%
+\contentsline {subsection}{\numberline {3.3}실험 목록과 기본 설정}{23}{subsection.3.3}%
+\contentsline {section}{\numberline {4}결과}{26}{section.4}%
+\contentsline {subsection}{\numberline {4.1}1단계 잠재 붕괴와 KL 예산}{26}{subsection.4.1}%
+\contentsline {paragraph}{붕괴의 결과}{26}{section*.26}%
+\contentsline {subsection}{\numberline {4.2}잠재 크기와 2단계 처방}{26}{subsection.4.2}%
+\contentsline {subsection}{\numberline {4.3}새 기본값의 재현}{29}{subsection.4.3}%
+\contentsline {subsection}{\numberline {4.4}조건 제어}{31}{subsection.4.4}%
+\contentsline {paragraph}{CFG 배율}{31}{section*.27}%
+\contentsline {paragraph}{보정 도구}{33}{section*.28}%
+\contentsline {paragraph}{조건만 옮기기}{33}{section*.29}%
+\contentsline {paragraph}{MCB 재구축 후}{33}{section*.30}%
+\contentsline {subsection}{\numberline {4.5}보간과 형상 방향}{35}{subsection.4.5}%
+\contentsline {subsection}{\numberline {4.6}실패 원인 분석}{36}{subsection.4.6}%
+\contentsline {paragraph}{인코더 병목}{36}{section*.31}%
+\contentsline {paragraph}{정답 자체의 한계}{37}{section*.32}%
+\contentsline {paragraph}{데이터 결함}{37}{section*.33}%
+\contentsline {paragraph}{검증 집합 중복}{37}{section*.34}%
+\contentsline {subsection}{\numberline {4.7}기존 생성 모델과의 비교}{37}{subsection.4.7}%
+\contentsline {paragraph}{데이터와 분할}{37}{section*.35}%
+\contentsline {paragraph}{비교 모델}{37}{section*.36}%
+\contentsline {paragraph}{계산 예산}{38}{section*.37}%
+\contentsline {paragraph}{생성과 측정}{38}{section*.38}%
+\contentsline {paragraph}{지표}{38}{section*.39}%
+\contentsline {paragraph}{결과}{41}{section*.40}%
+\contentsline {section}{\numberline {5}논의}{44}{section.5}%
+\contentsline {subsection}{\numberline {5.1}무엇이 표준이고 무엇이 다른가}{44}{subsection.5.1}%
+\contentsline {subsection}{\numberline {5.2}작은 공학 데이터를 위한 설정 지침}{44}{subsection.5.2}%
+\contentsline {subsection}{\numberline {5.3}한계}{45}{subsection.5.3}%
+\contentsline {section}{\numberline {6}결론}{46}{section.6}%
+\let \numberline \tmptocnumberline 
+\contentsline {section}{\numberline {부록~A}config 키와 권장값}{46}{appendix.A}%
+\contentsline {section}{\numberline {부록~B}용어 대조}{48}{appendix.B}%

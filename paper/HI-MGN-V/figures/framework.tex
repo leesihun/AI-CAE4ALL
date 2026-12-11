@@ -1,0 +1,292 @@
+% Framework of HI-MGN-V: training (top) and inference (bottom). Every rendered image is real
+% data, made by gen_framework_parts.py (training geometry m = 137) and gen_online_parts.py
+% (out-of-range geometry, R = 80 mm); the fields drawn are FE results.
+% Compile standalone; the paper includes the PDF.
+\documentclass[10pt,border=2pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,positioning,shapes.arrows,decorations.pathreplacing,backgrounds,fit}
+\graphicspath{{parts/}}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\by}{\mathbf{y}}
+\newcommand{\bz}{\mathbf{z}}
+\newcommand{\zg}{\mathbf{z}_{g}}
+\newcommand{\zl}{\mathbf{z}_{\ell}}
+
+\definecolor{offfill}{RGB}{253,240,226}
+\definecolor{offdraw}{RGB}{214,140,69}
+\definecolor{onfill}{RGB}{228,239,250}
+\definecolor{ondraw}{RGB}{74,124,181}
+\definecolor{encc}{RGB}{236,140,52}
+\definecolor{decc}{RGB}{66,120,190}
+\definecolor{prc}{RGB}{60,150,80}
+\definecolor{modc}{RGB}{214,110,20}
+\definecolor{namec}{RGB}{200,30,30}
+\pgfdeclarehorizontalshading{jet}{100bp}{rgb(0bp)=(0,0,0.5); rgb(12.5bp)=(0,0,1);
+  rgb(37.5bp)=(0,1,1); rgb(62.5bp)=(1,1,0); rgb(87.5bp)=(1,0,0); rgb(100bp)=(0.5,0,0)}
+
+% neural network icon: #1 colour, #2 circles per column; origin = centre of the first column
+\tikzset{
+  pics/nnet/.style 2 args={code={
+    \def\dx{0.40}\def\dy{0.33}\def\rr{0.115}
+    \foreach \n [count=\c, remember=\n as \p (initially 0)] in {#2} {
+      \ifnum\p>0
+        \foreach \i in {1,...,\n} \foreach \j in {1,...,\p}
+          \draw[black!28, line width=0.2pt] ({(\c-1)*\dx},{(\i-(\n+1)/2)*\dy})
+            -- ({(\c-2)*\dx},{(\j-(\p+1)/2)*\dy});
+      \fi}
+    \foreach \n [count=\c] in {#2} \foreach \i in {1,...,\n}
+      \draw[#1!75!black, fill=#1!40, line width=0.45pt]
+        ({(\c-1)*\dx},{(\i-(\n+1)/2)*\dy}) circle (\rr);
+  }},
+  pics/bell/.style={code={
+    \draw[black!60, ->, line width=0.4pt] (-0.45,0) -- (0.5,0);
+    \draw[prc!70!black, line width=0.8pt, fill=prc!15] plot[domain=-0.42:0.42, samples=41]
+      (\x,{0.5*exp(-18*\x*\x)}) -- cycle;
+  }},
+  % latent vector as a row of squares, #1 = list of shades
+  pics/zvec/.style 2 args={code={
+    \foreach \s [count=\k] in {#2} \fill[#1!\s, draw=#1!70!black, line width=0.2pt]
+      ({(\k-1)*0.17},-0.085) rectangle ++(0.17,0.17);
+  }},
+  panel/.style={rounded corners=6pt, line width=0.9pt},
+  sub/.style={rounded corners=4pt, draw=#1, line width=0.6pt, fill=white},
+  ptitle/.style={font=\large\bfseries},
+  stitle/.style={font=\normalsize\bfseries},
+  eqbox/.style={draw=black!55, rounded corners=3pt, fill=white, align=left,
+    font=\footnotesize, inner sep=4pt, line width=0.5pt},
+  mname/.style={font=\small\bfseries, text=namec},
+  flow/.style={-{Stealth[length=2.6mm]}, line width=1.0pt, black!75},
+  mod/.style={-{Stealth[length=2mm]}, line width=0.8pt, modc},
+  lab/.style={font=\footnotesize, align=center},
+  tiny/.style={font=\scriptsize, align=center},
+  img/.style={inner sep=0pt},
+}
+
+\begin{document}
+\definecolor{cA}{RGB}{125,55,160}
+\definecolor{cB}{RGB}{20,128,118}
+\definecolor{cC}{RGB}{35,80,175}
+\newcommand{\cnA}{\tikz[baseline=(n.base)]\node[circle, draw=cA, line width=0.9pt, inner sep=0pt,
+  minimum size=0.42cm, font=\small\bfseries, text=cA](n){1};}
+\newcommand{\cnB}{\tikz[baseline=(n.base)]\node[circle, draw=cB, line width=0.9pt, inner sep=0pt,
+  minimum size=0.42cm, font=\small\bfseries, text=cB](n){2};}
+\newcommand{\cnC}{\tikz[baseline=(n.base)]\node[circle, draw=cC, line width=0.9pt, inner sep=0pt,
+  minimum size=0.42cm, font=\small\bfseries, text=cC](n){3};}
+\begin{tikzpicture}[>=Stealth]
+\tikzset{
+  tab/.style={rounded corners=5pt},
+  tabtxt/.style={font=\large\bfseries, text=white, rotate=90},
+  mod1/.style={rounded corners=6pt, line width=1.0pt, draw=#1, fill=#1!6},
+  mt/.style={font=\normalsize\bfseries, text=#1, anchor=north west},
+  ib/.style={draw=#1!80!black, fill=#1!12, rounded corners=2.5pt, font=\small, align=center,
+    inner sep=2.5pt, minimum height=0.5cm, line width=0.6pt},
+  grp/.style={draw=#1!60, dashed, rounded corners=4pt, line width=0.6pt, fill=white},
+  a1/.style={-{Stealth[length=2mm]}, line width=0.8pt, #1},
+  a1/.default={black!70},
+  cin/.style={-{Stealth[length=2.2mm]}, line width=0.9pt, black!60, rounded corners=4pt},
+  zb/.style={modc, line width=1.1pt},
+  lvl/.style={font=\footnotesize, align=center, anchor=north, inner sep=1pt},
+  pics/gnet/.style 2 args={code={
+    \begin{scope}[scale=#2]
+      \foreach \px/\py [count=\k] in {0/0,0.42/0.12,0.2/0.42,-0.25/0.38,-0.42/0.02,
+                                 -0.22/-0.36,0.22/-0.38,0.62/-0.22,0.68/0.36}
+        \coordinate (g\k) at (\px,\py);
+      \foreach \u/\v in {1/2,1/3,1/4,1/5,1/6,1/7,2/3,3/4,4/5,5/6,6/7,7/2,2/8,7/8,2/9,3/9}
+        \draw[#1!55!black, line width=0.45pt] (g\u) -- (g\v);
+      \foreach \k in {1,...,9} \shade[ball color=#1!70] (g\k) circle (0.085);
+    \end{scope}}},
+  pics/cnet/.style 2 args={code={
+    \begin{scope}[scale=#2]
+      \foreach \px/\py [count=\k] in {0/0.3,0.32/0.05,0.18/-0.32,-0.2/-0.3,-0.33/0.06}
+        \coordinate (h\k) at (\px,\py);
+      \foreach \u/\v in {1/2,2/3,3/4,4/5,5/1,1/3,1/4}
+        \draw[#1!55!black, line width=0.5pt] (h\u) -- (h\v);
+      \foreach \k in {1,...,5} \shade[ball color=#1!70] (h\k) circle (0.1);
+    \end{scope}}},
+}
+
+% ======================================================================= tabs
+\fill[tab, fill=black!70] (0,4.3) rectangle (0.6,12.0);
+\node[tabtxt] at (0.3,8.15) {TRAIN};
+\fill[tab, fill=black!70] (0,0) rectangle (0.6,3.9);
+\node[tabtxt] at (0.3,1.95) {INFER};
+\draw[black!30, line width=0.6pt] (0.8,4.1) -- (18.1,4.1);
+
+% ======================================================================= TRAIN
+% ---------- inputs
+\node[img] (c) at (1.55,10.25) {\includegraphics[height=1.55cm]{nominal_mesh}};
+\node[img] (y) at (1.55,7.2) {\includegraphics[height=1.55cm]{fe_c}};
+\node[font=\normalsize, anchor=east] at (0.97,10.25) {$c$};
+\node[font=\normalsize, anchor=east] at (0.97,7.2) {$\by$};
+
+% ---------- (1) posterior encoder
+\draw[mod1=cA] (2.6,7.8) rectangle (7.95,11.3);
+\node[mt=cA] at (2.7,11.22) {\cnA\ Posterior encoder $q_\phi$};
+\node[ib=cA] (emb) at (3.2,9.4) {embed};
+\pic at (4.3,9.4) {gnet={cA}{0.85}};
+\node[lvl] at (4.3,8.9) {MP$\times$3};
+\node[ib=cA] (att) at (5.8,10.25) {attention};
+\pic at (5.8,8.6) {cnet={cA}{0.85}};
+\node[lvl] at (5.8,8.22) {pool, MP$\times$2};
+\node[font=\small] (mg) at (7.25,10.25) {$\mu_g,\sigma_g$};
+\node[font=\small] (ml) at (7.25,8.6) {$\mu_\ell,\sigma_\ell$};
+\draw[a1] (emb) -- (3.85,9.4);
+\draw[a1, rounded corners=3pt] (4.95,9.4) -- (5.05,9.4) |- (att.west);
+\draw[a1, rounded corners=3pt] (4.95,9.4) -- (5.05,9.4) |- (5.42,8.6);
+\draw[a1] (att) -- (mg);
+\draw[a1] (6.2,8.6) -- (ml);
+\draw[cin, -] (c.east) -- (2.3,10.25) -- (2.3,9.4);
+\draw[cin, -] (y.east) -- (2.3,7.2) -- (2.3,9.4);
+\draw[cin] (2.3,9.4) -- (emb.west);
+\fill[black!60] (2.3,9.4) circle (1.5pt);
+
+% ---------- latent variable
+\node[font=\normalsize] at (8.88,10.95) {$\bz$};
+\pic at (8.2,10.47) {zvec={modc}{60,25,45,80,30,55,15,70}};
+\pic at (8.2,10.30) {zvec={modc}{35,75,20,50,65,40,85,25}};
+\pic at (8.2,10.13) {zvec={modc}{50,15,70,35,60,20,45,75}};
+\node[font=\footnotesize] at (8.88,9.75) {$\zg\in\R^{3\times32}$};
+\node[img] (zl) at (8.88,8.75) {\includegraphics[height=1.15cm]{zlocal_support}};
+\node[font=\footnotesize] at (8.88,7.98) {$\zl\in\R^{256\times4}$};
+\draw[a1] (mg.east) -- (8.15,10.3);
+\draw[a1] (ml.east) -- (zl.west |- 0,8.6);
+\node[ib=cA, font=\footnotesize, minimum height=0.36cm, inner sep=1.5pt] at (8.45,7.48) {MMD};
+% z modulates the generator
+\draw[zb, rounded corners=3pt] (9.6,10.3) -- (9.85,10.3) -- (9.85,10.3);
+\draw[zb, rounded corners=3pt] (9.45,8.75) -- (9.85,8.75) -- (9.85,10.3) -- (10.95,10.3);
+
+% ---------- (2) conditional flow-matching prior (training)
+\draw[mod1=cB] (2.6,4.85) rectangle (9.65,7.2);
+\node[mt=cB] at (2.7,7.12) {\cnB\ Conditional FM prior $p_\theta$};
+\node[font=\normalsize] (pcin) at (2.95,6.1) {$c$};
+\node[ib=cB] (ctr) at (3.85,6.1) {MP$\times$3};
+\node[font=\normalsize] (pzt) at (3.25,5.3) {$\bz_t,t$};
+\draw[grp=cB] (5.0,4.98) rectangle (7.3,6.52);
+\node[ib=modc] (tok) at (6.15,6.1) {global token};
+\node[ib=cB] (cgn) at (6.15,5.3) {coarse MP$\times$4};
+\draw[{Stealth[length=1.5mm]}-{Stealth[length=1.5mm]}, line width=0.7pt, black!70] (tok.south) -- (cgn.north);
+\node[font=\normalsize] (vel) at (7.85,5.75) {$v_\theta$};
+\draw[a1] (pcin) -- (ctr);
+\draw[a1] (ctr.east) -- node[above, font=\footnotesize] {$\kappa$} (5.0,6.1);
+\draw[a1] (pzt.east) -- (5.0,5.3);
+\draw[a1] (7.3,5.75) -- (vel);
+% FM loss on a second, detached encoder draw z'; its gradient reaches (2) only
+\draw[-{Stealth[length=2mm]}, dashed, line width=0.9pt, modc, rounded corners=3pt]
+  (9.35,7.7) -- (9.35,5.75) -- (vel.east);
+\node[font=\footnotesize, text=modc!85!black, align=center] at (8.62,6.6)
+  {$\mathcal{L}_{\mathrm{FM}}(\mathrm{sg}\,\bz')$\\[0pt]\cnB\ only};
+
+% ---------- (3) hierarchical generator
+\draw[mod1=cC] (10.05,4.85) rectangle (16.6,11.3);
+\node[mt=cC] at (10.75,11.22) {\cnC\ Hierarchical generator $D$};
+\def\vh{1.3cm}
+\node[img] (d0) at (11.1,9.3)  {\includegraphics[height=\vh]{nominal_mesh}};
+\node[img] (d1) at (12.2,7.7)  {\includegraphics[height=\vh]{level1_clusters}};
+\node[img] (d2) at (13.3,6.1)  {\includegraphics[height=\vh]{level2_clusters}};
+\node[img] (u1) at (14.4,7.7)  {\includegraphics[height=\vh]{level1_clusters}};
+\node[img] (u0) at (15.5,9.3)  {\includegraphics[height=\vh]{nominal_mesh}};
+\node[lvl] at (d0.south) {$N$\\MP$\times$4};
+\node[lvl, anchor=north east] at (d1.south west) {4096\\MP$\times$6};
+\node[lvl] at (d2.south) {256, MP$\times$8};
+\node[lvl, anchor=north west] at (u1.south east) {4096\\MP$\times$6};
+\node[lvl] at (u0.south) {$N$\\MP$\times$4};
+\draw[a1] ($(d0.south east)+(-0.1,0.1)$) -- ($(d1.north west)+(0.08,0)$);
+\draw[a1] ($(d1.south east)+(-0.1,0.1)$) -- ($(d2.north west)+(0.08,0)$);
+\draw[a1] ($(d2.north east)+(-0.08,0)$) -- ($(u1.south west)+(0.1,0.1)$);
+\draw[a1] ($(u1.north east)+(-0.08,0)$) -- ($(u0.south west)+(0.1,0.1)$);
+\draw[-{Stealth[length=1.8mm]}, dashed, black!40, line width=0.6pt] (d0.east) -- (u0.west);
+\draw[-{Stealth[length=1.8mm]}, dashed, black!40, line width=0.6pt] (d1.east) -- (u1.west);
+% node/edge encoder and decoder
+\draw[fill=cC!15, draw=cC!80!black, line width=0.6pt] (10.15,8.85) -- (10.15,9.75) -- (10.5,9.55) -- (10.5,9.05) -- cycle;
+\draw[fill=cC!15, draw=cC!80!black, line width=0.6pt] (16.1,9.05) -- (16.1,9.55) -- (16.45,9.75) -- (16.45,8.85) -- cycle;
+\draw[a1] (10.5,9.3) -- (d0.west);
+\draw[a1] (u0.east) -- (16.1,9.3);
+% gated FiLM before every block
+\node[ib=modc, font=\small] (film) at (13.3,10.3) {gated FiLM};
+\draw[zb] (10.95,10.3) -- (film.west) (film.east) -- (15.5,10.3);
+\foreach \n in {d0, d1, u1, u0}
+  \draw[mod] (\n.north |- 0,10.3) -- (\n.north);
+\draw[mod] (film.south) -- (d2.north);
+% c into the generator
+\draw[cin, preaction={draw=white, line width=3pt}] (c.north) -- (1.55,11.7) -- (10.32,11.7) -- (10.32,9.75);
+% output
+\node[img] (yh) at (17.35,9.3) {\includegraphics[height=1.55cm]{fe_c}};
+\draw[a1] (16.45,9.3) -- (yh.west);
+\node[font=\normalsize] at (17.35,10.4) {$\hat\by$};
+% reconstruction loss
+\draw[dashed, black!50, line width=0.8pt, rounded corners=5pt, -{Stealth[length=2mm]}]
+  (y.south) -- (1.55,4.55) -- (17.35,4.55) -- (yh.south);
+\node[font=\small, fill=white, inner sep=1.5pt] at (13.3,4.55) {$\mathcal{L}_{\mathrm{rec}}+\mathcal{L}_{\mathrm{PV}}$};
+% schedule
+\node[font=\small\itshape, fill=white, inner sep=1.5pt] at (5.9,4.55)
+  {phase 1: \cnA, \cnB, \cnC\ jointly\quad phase 2: \cnB\ alone (\cnA, \cnC\ frozen)};
+
+% ======================================================================= INFER
+\node[img] (cs) at (1.65,2.55) {\includegraphics[height=1.3cm]{online_mesh}};
+\node[font=\normalsize, anchor=east, inner sep=1pt] at (cs.west) {$c^*$};
+\pgfmathsetseed{7}
+\foreach \i in {1,...,220} {
+  \pgfmathsetmacro{\rx}{0.17*(rand+rand+rand)}
+  \pgfmathsetmacro{\ry}{0.13*(rand+rand+rand)}
+  \fill[black!55] (1.55+\rx,0.85+\ry) circle (0.017);
+}
+\node[font=\normalsize, anchor=east] at (0.97,0.85) {$\epsilon$};
+
+% ---------- (2) prior
+\draw[mod1=cB] (2.6,0.15) rectangle (7.0,3.55);
+\node[mt=cB] at (2.7,3.47) {\cnB\ $p_\theta$};
+\node[ib=cB] (ictr) at (3.4,2.4) {MP$\times$3};
+\draw[grp=cB] (4.35,1.0) rectangle (6.65,2.85);
+\node[ib=modc] (itok) at (5.5,2.4) {global token};
+\node[ib=cB] (icgn) at (5.5,1.5) {coarse MP$\times$4};
+\draw[{Stealth[length=1.5mm]}-{Stealth[length=1.5mm]}, line width=0.7pt, black!70] (itok.south) -- (icgn.north);
+\draw[cin] (cs.east) -- (ictr.west |- cs.east);
+\draw[a1] (ictr.east) -- (4.35,2.4);
+\draw[cin] (2.05,0.85) -- (4.0,0.85) |- (4.35,1.5);
+\draw[-{Stealth[length=1.8mm]}, line width=0.7pt, black!60]
+  (5.85,0.98) arc[start angle=-20, end angle=-160, x radius=0.38, y radius=0.28];
+\node[font=\footnotesize\itshape] at (5.5,0.38) {30 Heun steps};
+
+% ---------- z^(j)
+\pic at (8.75,2.62) {zvec={modc}{60,25,45,80,30,55,15}};
+\pic at (8.67,2.5)  {zvec={modc}{35,75,20,50,65,40,85}};
+\pic at (8.59,2.38) {zvec={modc}{50,15,70,35,60,20,45}};
+\node[img] (izl) at (9.25,1.3) {\includegraphics[height=0.95cm]{online_l2}};
+\node[font=\normalsize] at (9.3,3.15) {$\bz^{(j)}$};
+\draw[a1] (6.65,1.95) -- (8.6,1.95);
+\draw[zb, rounded corners=3pt] (9.98,2.5) -- (10.2,2.5) -- (10.2,2.85);
+\draw[zb, rounded corners=3pt] (9.65,1.3) -- (10.2,1.3) -- (10.2,2.85) -- (11.25,2.85);
+
+% ---------- (3) generator
+\draw[mod1=cC] (10.45,0.15) rectangle (15.3,3.55);
+\node[mt=cC, anchor=north east] at (15.2,3.47) {\cnC\ $D$};
+\def\vi{0.85cm}
+\node[img] (e0) at (11.25,1.9)  {\includegraphics[height=\vi]{online_mesh}};
+\node[img] (e1) at (12.1,1.32)  {\includegraphics[height=\vi]{online_l1}};
+\node[img] (e2) at (12.875,0.75)  {\includegraphics[height=\vi]{online_l2}};
+\node[img] (f1) at (13.65,1.32)  {\includegraphics[height=\vi]{online_l1}};
+\node[img] (f0) at (14.5,1.9)  {\includegraphics[height=\vi]{online_mesh}};
+\draw[a1] ($(e0.south east)+(-0.05,0.08)$) -- ($(e1.north west)+(0.05,0)$);
+\draw[a1] ($(e1.south east)+(-0.05,0.08)$) -- ($(e2.north west)+(0.05,0)$);
+\draw[a1] ($(e2.north east)+(-0.05,0)$) -- ($(f1.south west)+(0.05,0.08)$);
+\draw[a1] ($(f1.north east)+(-0.05,0)$) -- ($(f0.south west)+(0.05,0.08)$);
+\draw[-{Stealth[length=1.5mm]}, dashed, black!40, line width=0.5pt] (e0.east) -- (f0.west);
+\draw[zb] (11.25,2.85) -- (14.5,2.85);
+\foreach \n in {e0, e1, f1, f0}
+  \draw[mod] (\n.north |- 0,2.85) -- (\n.north);
+\draw[mod] (12.875,2.85) -- (e2.north);
+% c* into the generator
+\draw[cin, preaction={draw=white, line width=3pt}] (cs.north) -- (1.65,3.75) -- (10.75,3.75) -- (10.75,1.9) -- (e0.west);
+
+% ---------- generated fields
+\draw[a1] (15.3,1.9) -- (15.65,1.9);
+\foreach \nm/\x/\yy in {online_a/16.2/2.1, online_b/16.75/1.9, online_c/17.3/1.7, online_d/17.85/1.5}
+  \node[img] at (\x,\yy) {\includegraphics[height=1.45cm]{\nm}};
+\node[font=\normalsize] at (17.0,3.3) {$\{\hat\by^{(j)}\}$};
+
+\end{tikzpicture}
+\end{document}

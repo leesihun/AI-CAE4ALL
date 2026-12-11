@@ -1,0 +1,3 @@
+surrogate,n,search_bias,search_abs,shared_bias,shared_sd,shared_abs,fresh_noise_sd,search_dev_mean,search_dev_sd,avg9_abs
+base,98,-4.29,8.71,-0.12,10.8,8.69,4.81,-4.17,3.92,8.69
+aug0,84,-3.08,5.26,-0.27,5.0,3.64,3.92,-2.81,4.13,3.64

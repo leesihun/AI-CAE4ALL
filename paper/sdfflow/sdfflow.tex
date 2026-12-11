@@ -1,0 +1,1036 @@
+%% SDFFlow: journal manuscript (English), rewritten 2026-12-05 from the Korean technical report
+%% (backup: junk/sdfflow_ko_before_en_rewrite_1205.tex).
+%% Build (pdflatex): pdflatex sdfflow && bibtex sdfflow && pdflatex sdfflow && pdflatex sdfflow
+%% Red text (\pend) = number still to be re-measured.
+%% Novelty framing follows the 12-03 prior-art audit: the backbone is standard; only the items of
+%% Section 1 (contributions) are claimed, and only "to our knowledge".
+\documentclass[preprint,12pt]{elsarticle}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage[section]{placeins}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!40!black]{hyperref}
+\usepackage{xurl}
+\renewcommand{\arraystretch}{1.15}
+\graphicspath{{figures/}}
+\setlength{\emergencystretch}{2em}
+\setlist{itemsep=2pt, topsep=4pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\newcommand{\pend}[1]{\textcolor{red}{#1}}
+\newcommand{\cmark}{$\checkmark$}
+\newcommand{\xmark}{$\times$}
+
+\algrenewcommand\algorithmicrequire{\textbf{Input:}}
+\algrenewcommand\algorithmicensure{\textbf{Output:}}
+
+\journal{Engineering Applications of Artificial Intelligence}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{SDFFlow: Latent flow matching of signed distance functions for generative design from small engineering shape datasets}
+
+\author[1]{SiHun Lee}
+\author[2]{Dong-Hyuk Park}
+\author[2]{Taesoo Bang}
+\author[2]{Seung-Hoon Kang\corref{cor1}}
+\cortext[cor1]{Corresponding author}
+
+\affiliation[1]{organization={Mobile Experience, Digital Twin AX Lab., Samsung Electronics Co.},
+            addressline={129, Samsung-ro, Yeongtong-gu},
+            city={Suwon-si},
+            postcode={16677},
+            state={Gyeonggi-do},
+            country={Republic of Korea}}
+\affiliation[2]{organization={Department of Aerospace System Engineering, Sejong University},
+            addressline={209, Neungdong-ro, Gwangjin-gu},
+            city={Seoul},
+            postcode={05006},
+            country={Republic of Korea}}
+
+\begin{abstract}
+A shape generator that is to be used inside an engineering design loop must produce closed, single-body solids that can be meshed and analysed, it must honour requested engineering quantities such as volume and surface area, and it must be trained on the few hundred to few thousand shapes that engineering datasets typically contain.
+We present SDFFlow, a two-stage latent generative model built for these conditions.
+A VecSet-type variational autoencoder compresses a shape into $T$ latent tokens anchored at farthest-point-sampled surface points and decodes a signed distance function (SDF) at arbitrary query points; a flow-matching diffusion transformer generates new token sets from Gaussian noise, and surfaces are extracted with marching cubes.
+This backbone is standard, and we do not claim it.
+Our contributions are the changes that were needed to make it work at engineering scale:
+(i) a stage-1 training schedule (deterministic start, posterior-noise ramp, relative posterior-standard-deviation floor) together with an empirical KL budget, $\beta\,T\,d\le10^{-3}$, that separates collapsed from healthy latents;
+(ii) a stage-2 recipe---eight posterior draws per shape as flow-matching targets and a latent-size-dependent timestep shift---that prevents the prior from collapsing onto the training shapes when the latent is much larger than the dataset;
+(iii) scalar engineering-descriptor conditioning with per-dimension dropout, and in-sampling guidance and Newton correction through a calibrated differentiable descriptor; and
+(iv) a design search that runs CMA-ES in an isotropic chart of the noise space and calls a real tetrahedral mesher and finite-element solver at every evaluation.
+On jet-engine brackets (DeepJEB), mechanical nuts (MCB) and car bodies (DrivAerML), the recipe raises the unconditional single-body rate of a $T=512$ model from 31\% to 84\% and lowers the conditional volume error from 8.3\% to 2.0\%; the resulting default reaches 1.4--1.7\% volume error when retrained from scratch.
+Against six public 3D generators trained on the same data under the same two-GPU-day budget, SDFFlow obtains the best 1-NNA (60.7\% versus 55.5--57.6\% between real shape sets) and MMD, a near-copy rate close to that of real data (6.0\% versus 4.7\%), and a 99.9\% tetrahedral meshing rate.
+\end{abstract}
+
+\begin{highlights}
+\item A latent SDF flow-matching generator trained on a few hundred to a few thousand engineering shapes.
+\item KL weight times latent size below $10^{-3}$ was always healthy; $1.6\times10^{-2}$ and above collapsed.
+\item Eight posterior draws per shape and a timestep shift stop large latents from copying training shapes.
+\item Calibrated differentiable descriptors drive guidance and Newton correction of volume and area.
+\item Best 1-NNA and MMD among seven generators at an equal two-GPU-day budget; 99.9\% meshable.
+\end{highlights}
+
+\begin{keyword}
+Signed distance function \sep Latent flow matching \sep Variational autoencoder \sep Engineering shape generation \sep Conditional generation \sep Generative design
+\end{keyword}
+
+\end{frontmatter}
+
+%=====================================================================
+\section{Introduction}\label{sec:intro}
+%=====================================================================
+
+Generative models have long been proposed as a way to widen the design space explored in engineering \cite{oh2019deep,regenwetter2022deep}.
+For a generated shape to enter an actual design iteration, however, it has to meet requirements that 3D generators built for images, games or visual assets are not asked to meet:
+
+\begin{enumerate}[label=(\alph*)]
+\item \textbf{Analysability.} The output must be a closed (watertight), single-body solid, so that a tetrahedral mesh can be built and a finite-element (FE) or flow analysis can be run. A single small floating fragment next to the main body, or a single torn surface, is enough to stop the analysis.
+\item \textbf{Control of engineering quantities.} A designer rarely asks for ``something that looks like this''; they ask for ``a part with this volume''. The generator has to accept scalar descriptors such as volume, surface area or bounding-box dimensions as conditions and honour them.
+\item \textbf{Small data.} Engineering shape datasets hold hundreds to a few thousand shapes: our training splits contain 1,371 DeepJEB brackets, 1,044--1,056 MCB nuts and about 310 DrivAerML car bodies (Table~\ref{tab:data}). Large-scale 3D generators are trained on $10^5$--$10^6$ assets.
+\item \textbf{Novelty.} A generator that returns near-copies of its training shapes is of no use for design exploration. In datasets made of many variants of the same parent design, this has to be measured explicitly.
+\end{enumerate}
+
+SDFFlow is a generative model built around these four requirements.
+Shapes are represented by signed distance functions (SDFs) \cite{park2019deepsdf}; a stage-1 variational autoencoder (VAE) \cite{kingma2014auto} summarises a shape as a set of latent tokens, and a stage-2 flow-matching prior \cite{lipman2023flow,liu2023flow} generates such sets.
+This backbone coincides with the standard recipe of recent 3D generative models \cite{zhang2023vecset,zhang2024clay,zhao2025hunyuan3d,li2025triposg}.
+Transferred as is to small engineering datasets, however, it fails in ways that do not appear at large scale.
+A KL weight of only $10^{-4}$ collapses the stage-1 latent entirely (Section~\ref{sec:res-kl}); when the latent has tens of times more elements than there are training shapes, the stage-2 prior places its samples next to training shapes and breaks the shapes in between (Section~\ref{sec:res-tsize}); mixed orientations in the data make interpolation paths flip abruptly (Section~\ref{sec:res-interp}); and defects in the ground-truth meshes are faithfully reproduced as defects in the generated shapes (Section~\ref{sec:res-fail}).
+This paper describes SDFFlow in enough detail to be reproduced, and reports quantitatively which experiments exposed each failure and which design choices removed it.
+
+\paragraph{Contributions}
+The network architecture of SDFFlow contains no new component (Section~\ref{sec:related}).
+The following items are, to our knowledge, not found in this form in prior work; this statement rests on a literature search and is a report of absence, not a proof.
+\begin{enumerate}
+\item \textbf{A collapse-free stage-1 schedule and a KL budget.} A deterministic start, followed by a posterior-noise ramp and a KL ramp, and a floor on the posterior standard deviation that is proportional to the spread of the posterior means (Section~\ref{sec:method-vae-train}). The collapse boundary is organised by the product of the KL weight and the number of latent elements (Section~\ref{sec:res-kl}).
+\item \textbf{A stage-2 recipe for large latents.} Several posterior draws per shape are used as flow-matching targets, and the timestep distribution is shifted with the latent size; together they remove the pull towards training shapes and the shape breakage that appear when the latent is much larger than the dataset (Sections~\ref{sec:method-fm} and \ref{sec:res-tsize}).
+\item \textbf{Engineering-descriptor conditioning with in-sampling correction.} Scalar descriptor conditions, per-dimension condition dropout, and endpoint guidance and Newton correction through a differentiable descriptor that is linearly calibrated against marching-cubes measurements (Section~\ref{sec:method-cond}).
+\item \textbf{A noise-space design search with the solver in the loop.} CMA-ES \cite{hansen2001completely} operates in a chart in which the initial noise is exactly $\mathcal{N}(\mathbf{0},\mathbf{I})$ at every design point, and every evaluation runs a gmsh \cite{geuzaine2009gmsh} tetrahedral mesh and a linear-static FE solve; no surrogate is involved (Section~\ref{sec:method-opt}).
+\item \textbf{An evaluation protocol for small engineering datasets.} Parent-grouped splits, a training-set pull index, a single-body rate and an interpolation jump index measure ``new and analysable'' shapes separately (Section~\ref{sec:metrics}). Six public generators are compared with SDFFlow on the same data and under the same compute budget, using distribution metrics (1-NNA, COV, MMD), a near-copy rate and a tetrahedral meshing rate (Section~\ref{sec:res-bench}).
+\end{enumerate}
+
+The paper is organised as follows. Section~\ref{sec:related} reviews related work. Section~\ref{sec:method} describes the model and its procedures, Section~\ref{sec:setup} the data, metrics and experiments, and Section~\ref{sec:results} the results. Section~\ref{sec:discussion} discusses practical guidelines and limitations, and Section~\ref{sec:conclusion} concludes.
+
+%=====================================================================
+\section{Related work}\label{sec:related}
+%=====================================================================
+
+\paragraph{Implicit shape representations}
+DeepSDF \cite{park2019deepsdf} represents each shape by a latent vector and a shared decoder that outputs the SDF. Surfaces are extracted with marching cubes \cite{lorensen1987marching}, which has also been made differentiable \cite{remelli2020meshsdf}. Eikonal regularisation \cite{gropp2020implicit} encourages the decoder output to behave as a distance function ($\|\nabla f\|=1$). PartSDF \cite{talabot2025partsdf} represents assemblies by per-part SDFs and uses them for engineering shape optimisation.
+
+\paragraph{Token-set latents and latent generation}
+3DShape2VecSet \cite{zhang2023vecset} uses surface points selected by farthest point sampling (FPS) \cite{qi2017pointnetpp} as queries, gathers the shape into a $T\times C_0$ token set by cross-attention, and trains a diffusion model on that set (occupancy output, $C_0=32$). CLAY \cite{zhang2024clay} scales the same structure up with a DiT \cite{peebles2023scalable} diffusion prior. Hunyuan3D-2 \cite{zhao2025hunyuan3d} changes the decoder output to an SDF and uses a flow-matching DiT, and TripoSG \cite{li2025triposg} combines an SDF output with rectified flow and logit-normal timestep sampling \cite{esser2024scaling}. TRELLIS \cite{xiang2025trellis} also generates 3D latents by flow matching. Dora \cite{chen2025dora} and LaGeM \cite{zhang2025lagem} improve encoders of this family, and Michelangelo \cite{zhao2023michelangelo} addresses conditional generation. Diffusion-SDF \cite{chou2023diffusionsdf} applies diffusion to SDF latents with a very small KL weight of $10^{-5}$.
+Every component of SDFFlow's stage 1 (FPS queries, $T\times32$ latent, attention decoder, SDF output) and stage 2 (rectified flow, logit-normal timesteps, DiT, classifier-free guidance \cite{ho2022classifier}) is a standard part of this family.
+
+\paragraph{Point-cloud and voxel generators}
+Before token-set latents, 3D generators produced point clouds or voxels directly. PointFlow \cite{yang2019pointflow} generates point clouds with continuous normalising flows and introduced 1-NNA as an evaluation metric. PVD \cite{zhou2021pvd} is a diffusion model on a point--voxel representation, and LION \cite{zeng2022lion} splits a shape into a global latent and latent points generated by two diffusion models. LAS-Diffusion \cite{zheng2023lasdiffusion} is a two-stage diffusion model from a coarse occupancy voxel grid to an SDF octree. Point-cloud outputs must be surface-reconstructed before they become meshes, so their analysability also depends on the reconstruction. These four models, together with DeepSDF and 3DShape2VecSet, are compared with SDFFlow on the same data and budget in Section~\ref{sec:res-bench}.
+
+\paragraph{Generative models for engineering design}
+C-ShipGen \cite{bagazinski2024cshipgen} generates hull parameters with a diffusion model conditioned on scalar requirements such as length, beam and displacement. 3DID \cite{threedid2025} performs aerodynamic inverse design by gradient-guided diffusion sampling in a latent space shared by geometry and physical fields. DeepJEB \cite{hong2025deepjeb} released a synthetic dataset of jet-engine brackets with analysis results. These works predict performance with a surrogate model and use the actual solver only for final verification.
+
+\paragraph{Guidance and noise-space search}
+Universal Guidance \cite{bansal2024universal} applies an arbitrary loss to the endpoint $\hat{\mathbf{x}}_1$ predicted during sampling and pushes the trajectory along its gradient; Feng et al.\ \cite{feng2025guidance} formulate this for flow matching. D-Flow \cite{benhamu2024dflow} optimises the initial noise by differentiating through the whole ODE, and Jajal et al.\ \cite{jajal2025evolutionary} search the initial noise with an evolutionary algorithm, using a QR transform to stay on the high-density shell of the Gaussian. The design search of SDFFlow (Section~\ref{sec:method-opt}) applies the same idea to shape generation with a real FE solver.
+
+Table~\ref{tab:prior} compares representative methods with SDFFlow on the same items. Items (i)--(iii) are standard components that SDFFlow adopts; items (iv)--(vi) are the subject of this paper.
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccccc}
+\toprule
+Method & (i) & (ii) & (iii) & (iv) & (v) & (vi) \\
+\midrule
+DeepSDF \cite{park2019deepsdf} & \cmark & \xmark & \xmark & \xmark & \xmark & \xmark \\
+Diffusion-SDF \cite{chou2023diffusionsdf} & \cmark & \xmark & \xmark & \xmark & \xmark & \xmark \\
+PartSDF \cite{talabot2025partsdf} & \cmark & \xmark & \xmark & \xmark & \xmark & \xmark \\
+3DShape2VecSet \cite{zhang2023vecset} & \xmark & \cmark & \xmark & \xmark & \xmark & \xmark \\
+CLAY \cite{zhang2024clay} & \xmark & \cmark & \xmark & \xmark & \xmark & \xmark \\
+Hunyuan3D-2 \cite{zhao2025hunyuan3d} & \cmark & \cmark & \cmark & \xmark & \xmark & \xmark \\
+TripoSG \cite{li2025triposg} & \cmark & \cmark & \cmark & \xmark & \xmark & \xmark \\
+C-ShipGen \cite{bagazinski2024cshipgen} & \xmark & \xmark & \xmark & \cmark & \xmark & \xmark \\
+SDFFlow (ours) & \cmark & \cmark & \cmark & \cmark & \cmark & \cmark \\
+\bottomrule
+\end{tabular*}
+\caption{Comparison with prior methods. (i) SDF output with marching-cubes surface extraction. (ii) Token-set latent with FPS-selected point queries (VecSet family). (iii) Flow-matching prior on the latent. (iv) Scalar engineering descriptors (volume, dimensions) as conditions. (v) Correction of the conditioned descriptors during or right after sampling through a differentiable measurement. (vi) Real meshing and FE analysis called inside the search loop. Partial matches are marked \xmark. Items (i)--(iii) are standard and were not introduced by SDFFlow.}
+\label{tab:prior}
+\end{table}
+
+%=====================================================================
+\section{Method}\label{sec:method}
+%=====================================================================
+
+\subsection{Overview}\label{sec:method-overview}
+
+SDFFlow is trained in two stages and samples along a single path (Fig.~\ref{fig:framework}).
+In stage 1, a VAE encoder $E_\phi$ maps surface points of a shape $\Omega$ to a posterior over a latent set $\mathbf{Z}\in\mathbb{R}^{T\times d}$, and a decoder $f_\psi$ returns the SDF value $f_\psi(\mathbf{q};\mathbf{Z})$ at any query point $\mathbf{q}$.
+In stage 2, stage 1 is frozen and a velocity field $v_\theta$ is trained with the latents of the training shapes as targets.
+At sampling time, an ODE is integrated from noise $\mathbf{z}_0\sim\mathcal{N}(\mathbf{0},\mathbf{I})$ to a latent, the decoder evaluates the SDF on a grid, and marching cubes extracts the surface.
+The main symbols are listed in Table~\ref{tab:notation} and the default configuration in Table~\ref{tab:train}.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{sdfflow_framework.png}
+\caption{Training (top) and generation (bottom) in SDFFlow. (1) The encoder takes surface points and normals, gathers them into $T$ tokens selected by FPS, and outputs a mean and variance per token ($T\times32$). (2) The decoder cross-attends from every query point to the tokens and outputs the SDF. (3) With stage 1 frozen, a flow-matching DiT is trained on the latents of the training shapes. Generation proceeds noise $\rightarrow$ 50 ODE steps $\rightarrow$ latent $\rightarrow$ SDF grid $\rightarrow$ marching cubes.}
+\label{fig:framework}
+\end{figure}
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabularx}{\textwidth}{l L}
+\toprule
+Symbol & Meaning \\
+\midrule
+$\Omega$, $\partial\Omega$ & Shape (solid) and its surface \\
+$s(\mathbf{q})$ & Ground-truth signed distance at query $\mathbf{q}$ (negative inside, positive outside) \\
+$N_e$, $N_q$ & Surface points read by the encoder, and query points supervising the decoder, per training step \\
+$T$, $d$, $D$ & Number of latent tokens, dimension per token ($d=32$), number of latent elements $D=T\cdot d$ \\
+$\boldsymbol{\mu},\boldsymbol{\sigma}$ & Per-token posterior mean and standard deviation ($T\times d$) \\
+$\beta$ & KL weight \\
+$K$ & Posterior draws per shape used as stage-2 targets \\
+$t$, $\mu_u$ & Flow-matching time ($t=0$ noise, $t=1$ data) and centre of the logit-normal time distribution \\
+$\mathbf{c}$ & Condition vector (volume, area, bounding-box dimensions, type, \ldots) \\
+$G(\mathbf{z}_0,\mathbf{c})$ & Deterministic map from noise and condition to a shape \\
+\bottomrule
+\end{tabularx}
+\caption{Main symbols.}
+\label{tab:notation}
+\end{table}
+
+\subsection{Shape representation and training samples}\label{sec:method-data}
+
+Each training shape is translated so that the centre of its bounding box lies at the origin and scaled uniformly so that its largest half-extent is 0.9. Shapes therefore lie in $[-0.9,0.9]^3$, while SDF queries cover all of $[-1,1]^3$.
+Two kinds of points are stored per shape (Fig.~\ref{fig:queryvae}):
+
+\begin{itemize}
+\item \textbf{Surface points.} 16,384 area-uniform surface samples with unit normals. At every training step, a fresh random subset of $N_e$ points (8,192 for full-resolution DeepJEB, 6,144 otherwise) is fed to the encoder. This subsampling is the only augmentation applied to shapes.
+\item \textbf{SDF queries.} 81,920 points with their ground-truth signed distances: 65,536 near-surface points obtained by perturbing surface points with Gaussian noise of standard deviation 0.01 or 0.05 (chosen at random per point), and 16,384 points uniform in $[-1,1]^3$ (about 80:20). Each step uses a random subset of $N_q=8{,}192$. These counts apply to the full-resolution DeepJEB and rebuilt MCB files; the earlier DeepJEB file, used in the DeepJEB experiments of Sections~\ref{sec:res-kl}--\ref{sec:res-default} and in the benchmark of Section~\ref{sec:res-bench}, stores 8,192 surface points and 10,240 queries (8,192 near-surface, 2,048 uniform).
+\end{itemize}
+
+The signed distance becomes harder for the decoder to fit far from the surface, while the information needed for generation lies near the zero level set. Targets are therefore clipped at $\pm\tau$ with $\tau=0.1$ (Section~\ref{sec:method-vae-train}).
+The right part of Fig.~\ref{fig:queryvae} explains why stage 1 is a VAE rather than a deterministic autoencoder: latents produced by stage 2 never coincide exactly with training latents, and a generated latent that falls near a training latent decodes to a valid shape only if the decoder has seen that neighbourhood during training.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{sdfflow_query_and_vae.png}
+\caption{Stage-1 inputs and supervision: near-surface queries (80\%) and uniform queries (20\%), the SDF on a cross-section, the $256^3$ grid on which the SDF is evaluated at generation time, and the reason for a variational stage 1 (generated latents fall around training latents, so the decoder must learn those neighbourhoods).}
+\label{fig:queryvae}
+\end{figure}
+
+\subsection{Encoder}\label{sec:method-enc}
+
+Input points $\mathbf{p}_j$ with normals $\mathbf{n}_j$ are embedded to width $d_e=256$ by
+\begin{equation}
+\mathbf{h}_j = W_p\big[\gamma(\mathbf{p}_j),\,\mathbf{n}_j\big],\qquad
+\gamma(\mathbf{p})=\big[\mathbf{p},\,\sin(2^{k}\pi\mathbf{p}),\,\cos(2^{k}\pi\mathbf{p})\big]_{k=0}^{F-1},
+\label{eq:embed}
+\end{equation}
+where $\gamma$ is a Fourier feature map \cite{tancik2020fourier} with $F=8$ frequency bands ($3\rightarrow51$ dimensions).
+The latent queries are not learned parameters but are tied to the shape: $T$ of the input points are selected by FPS \cite{qi2017pointnetpp} and their embeddings form the initial queries $\mathbf{Q}^{(0)}$ \cite{zhang2023vecset}.
+The queries pass through $B_e=4$ pairs of blocks, each consisting of cross-attention from the queries to all input embeddings $\mathbf{H}$ followed by self-attention among the queries:
+\begin{equation}
+\mathbf{Q}^{(b)} = \mathrm{SA}\big(\mathrm{CA}(\mathbf{Q}^{(b-1)},\mathbf{H})\big),\qquad b=1,\ldots,B_e.
+\label{eq:encoder}
+\end{equation}
+All blocks are pre-LN multi-head attention (8 heads) with residual connections and feed-forward layers. A final layer normalisation and linear map output, for each token, the mean $\boldsymbol{\mu}_t$ and log-variance $\log\boldsymbol{\sigma}_t^2$ ($d=32$) of a diagonal Gaussian posterior.
+Because FPS is deterministic for a given point set, the encoder is deterministic once the input subsample is fixed. Tensor sizes of the encoder and decoder are shown in Fig.~\ref{fig:vaenet}.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{sdfflow_vae_network.png}
+\caption{Stage-1 VAE blocks and tensor sizes. Encoder: surface point embedding $\rightarrow$ $T$ FPS queries $\rightarrow$ four cross-/self-attention pairs $\rightarrow$ per-token $(\boldsymbol{\mu},\log\boldsymbol{\sigma}^2)$. Decoder: latent tokens lifted to width 256, four cross-attention blocks per query point $\rightarrow$ linear $\rightarrow$ one SDF value.}
+\label{fig:vaenet}
+\end{figure}
+
+\subsection{Decoder}\label{sec:method-dec}
+
+The SDF at a query $\mathbf{q}$ is computed by cross-attention from the query to the latent tokens,
+\begin{equation}
+f_\psi(\mathbf{q};\mathbf{Z}) = \mathbf{w}^\top\mathrm{LN}\Big(\mathrm{CA}_{L}\circ\cdots\circ\mathrm{CA}_{1}\big(W_q\gamma(\mathbf{q}),\,W_z\mathbf{Z}\big)\Big),
+\label{eq:decoder}
+\end{equation}
+with $L=4$ blocks, width 256 and 8 heads. Query points do not attend to each other, so the SDF is evaluated independently at every point of any point set. This property enables the banded decoding of Section~\ref{sec:method-sample}.
+
+\subsection{Stage-1 training: loss, schedule and standard-deviation floor}\label{sec:method-vae-train}
+
+\paragraph{Loss} The stage-1 loss is
+\begin{equation}
+\begin{split}
+\mathcal{L}_{\mathrm{VAE}} ={}&
+\mathbb{E}_{\mathbf{q}}\big|f_\psi(\mathbf{q})-\mathrm{clip}(s(\mathbf{q}),\pm\tau)\big|
++ \lambda_{s}\,\mathbb{E}_{\mathbf{p}\in\partial\Omega}|f_\psi(\mathbf{p})|\\
+&+ \lambda_{n}\,\mathbb{E}_{\mathbf{p}\in\partial\Omega}\big(1-\cos(\nabla f_\psi(\mathbf{p}),\mathbf{n}(\mathbf{p}))\big)\\
+&+ \lambda_{e}\,\mathbb{E}_{\mathbf{q}}\big(\|\nabla f_\psi(\mathbf{q})\|-1\big)^2
++ \beta\,\mathrm{KL}.
+\end{split}
+\label{eq:vae}
+\end{equation}
+The first term is an L1 error against the clipped target; only the target is clipped, so a decoder that strays out of range is still pulled back. The second and third terms place the zero level set on the surface with the correct orientation, and the fourth is the eikonal regulariser \cite{gropp2020implicit}. Gradient terms are evaluated at 1,024 random points per shape. We use $\lambda_s=1$ and $\lambda_n=\lambda_e=0.1$; the KL divergence to $\mathcal{N}(\mathbf{0},\mathbf{I})$ is summed over all $D$ latent elements, and the default is $\beta=10^{-8}$.
+
+\paragraph{Standard-deviation floor} During training, latents are drawn as
+\begin{equation}
+\mathbf{Z}=\boldsymbol{\mu}+s_{\mathrm{n}}\,\boldsymbol{\epsilon}\odot\max\!\big(\boldsymbol{\sigma},\,\rho\,\boldsymbol{\sigma}_{\mu}\big),\qquad \boldsymbol{\epsilon}\sim\mathcal{N}(\mathbf{0},\mathbf{I}),
+\label{eq:floor}
+\end{equation}
+where $\boldsymbol{\sigma}_\mu$ is the spread of $\boldsymbol{\mu}$ across the batch and tokens, estimated separately for each of the $d$ channels, and $\rho=0.05$ keeps the posterior standard deviation from falling below 5\% of that spread. With a very small $\beta$, the encoder drives $\boldsymbol{\sigma}$ towards zero and effectively becomes a deterministic autoencoder; the decoder then sees only the training latents themselves, and shapes break under the small errors of stage 2. The floor guarantees that the decoder sees a neighbourhood of every latent irrespective of $\beta$. Because the floor scales with the spread of the means, the encoder also cannot escape it by inflating $\boldsymbol{\mu}$ until the noise becomes relatively negligible.
+
+\paragraph{Schedule} Three schedules are overlaid (Fig.~\ref{fig:schedule}):
+\begin{enumerate}
+\item for the first 50 epochs, training is deterministic ($s_{\mathrm{n}}=0$), so that the decoder first learns to reconstruct shapes;
+\item over the next 100 epochs, the posterior-noise scale $s_{\mathrm{n}}$ is raised linearly from 0 to 1;
+\item the KL weight is raised linearly from 0 to $\beta$ over 200 epochs.
+\end{enumerate}
+As Section~\ref{sec:res-kl} shows, collapse happens in the window where noise is first introduced (epochs 50--150): if the KL term outweighs the reconstruction gain there, the encoder chooses to discard informative dimensions.
+The VAE is trained for 1,500 epochs (1,000 for MCB) with batch size 8 and AdamW (learning rate $10^{-4}$, weight decay $10^{-4}$, 20 warm-up epochs); all later stages use the exponential-moving-average (EMA) weights with decay 0.99.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.95\textwidth]{fig_schedule.png}
+\caption{Stage-1 schedule (MCB, 1,000 epochs): posterior-noise scale, KL weight and learning rate against epoch. The phase boundaries are at 50, 150 and 250 epochs; only after epoch 250 are all settings fixed, so validation errors are comparable only from there on.}
+\label{fig:schedule}
+\end{figure}
+
+\subsection{Stage 2: flow-matching prior}\label{sec:method-fm}
+
+\paragraph{Building the targets} Stage 1 is frozen and all training shapes are encoded. Instead of a single posterior mean per shape, the encoder is run $K=8$ times on different surface subsamples and a sample of Eq.~\eqref{eq:floor} is drawn each time. Stage 2 therefore sees each training shape as a small cloud rather than a point. Latents are flattened and standardised with element-wise training-set statistics, $\tilde{\mathbf{z}}=(\mathbf{z}-\mathbf{m})/\mathbf{s}\in\mathbb{R}^{D}$; the statistics are stored with the model and inverted after sampling.
+
+The reason for $K>1$ is shown numerically in Section~\ref{sec:res-tsize}. When the number of latent elements $D$ is tens of times the number of training shapes, a velocity field trained on posterior means alone becomes accurate only near the training points and never learns the regions between them. Generated samples are then drawn towards training shapes, and samples that land in between become latents the decoder has never seen and break. Posterior draws lie in the region the decoder was actually trained on in stage 1, so using them as targets aligns the region covered by stage 2 with the region in which the decoder can be trusted.
+
+\paragraph{Velocity network} $v_\theta(\tilde{\mathbf{z}},t,\mathbf{c})$ is a DiT \cite{peebles2023scalable} over the $T$ tokens. Tokens are lifted to width 512, a learned positional embedding is added, and 12 transformer blocks (8 heads) are followed by a projection back to $d=32$. The time $t$ is embedded with sinusoidal features and a width-128 MLP, and this embedding modulates every block through adaptive layer normalisation with zero-initialised gates (AdaLN-Zero; Fig.~\ref{fig:fm}).
+
+\paragraph{Objective} We use the rectified-flow objective \cite{liu2023flow}
+\begin{equation}
+\mathcal{L}_{\mathrm{FM}} = \mathbb{E}_{t,\mathbf{z}_0,\tilde{\mathbf{z}}_1}
+\big\|v_\theta\big((1-t)\mathbf{z}_0+t\tilde{\mathbf{z}}_1,\,t,\,\mathbf{c}\big)-(\tilde{\mathbf{z}}_1-\mathbf{z}_0)\big\|^2,
+\qquad \mathbf{z}_0\sim\mathcal{N}(\mathbf{0},\mathbf{I}_D).
+\label{eq:fm}
+\end{equation}
+Times are drawn from a logit-normal distribution \cite{esser2024scaling}, $t=\mathrm{sigmoid}(u)$ with $u\sim\mathcal{N}(\mu_u,1)$, whose centre is shifted towards the noise end by
+\begin{equation}
+\mu_u=-\ln\sqrt{T/32}
+\label{eq:shift}
+\end{equation}
+($-0.693$ for $T=128$, $-1.04$ for $T=256$, $-1.73$ for $T=1024$). This is the resolution-dependent timestep shift of SD3 \cite{esser2024scaling} with latent size in place of image size: a larger latent retains more signal at a given noise level, so more training is allocated to the high-noise regime in which coarse structure is decided. For $T=256$ the median time is 0.26 (Fig.~\ref{fig:fm}).
+Stage 2 is trained for 250 epochs with batch size 64, AdamW (learning rate $10^{-4}$, 10 warm-up epochs), mixed precision and EMA 0.99.
+
+\paragraph{Conditioning} The condition vector $\mathbf{c}$ (scalar volume, area, bounding-box dimensions, one-hot type, number of holes, etc.) is standardised with training-set statistics, clipped at $\pm5$ ($\pm10$ for MCB), embedded by a width-128 MLP and added to the time embedding.
+During training the condition embedding is replaced with probability 0.2 by a learned null embedding, so that the same network also learns the unconditional velocity \cite{ho2022classifier}.
+Two dropout modes are available. In \emph{all} mode the whole condition vector is dropped at once. In \emph{per-dimension} mode each condition is dropped independently with probability 0.2, and in addition the whole vector is dropped with probability 0.1. A model trained this way accepts partial conditions at sampling time (for example, type and number of holes given, dimensions left free).
+The separate whole-vector term is necessary: with 11 conditions dropped independently at 20\%, the probability that all are dropped simultaneously is $0.2^{11}\approx2\times10^{-8}$, so the unconditional branch used by classifier-free guidance (CFG) would effectively never be trained.
+Note also that an unspecified condition is not ``free'': the model fills it in according to its correlation with the specified conditions.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{sdfflow_flow_matching.png}
+\caption{Stage-2 flow matching. (a) One training step: the velocity $\tilde{\mathbf{z}}_1-\mathbf{z}_0$ is regressed at a point on the straight line between noise $\mathbf{z}_0$ and a training latent $\tilde{\mathbf{z}}_1$; times come from a logit-normal distribution shifted towards noise (median 0.26 for $T=256$). (b) The learned velocity field. (c) Sampling: 50 Euler steps from noise. Right: a DiT block, in which the time and condition embeddings enter through AdaLN-Zero.}
+\label{fig:fm}
+\end{figure}
+
+\subsection{Sampling and surface extraction}\label{sec:method-sample}
+
+From noise $\mathbf{z}_0\in\mathbb{R}^D$, $\mathrm{d}\mathbf{z}/\mathrm{d}t=v_\theta(\mathbf{z},t,\mathbf{c})$ is integrated from $t=0$ to 1 with $S=50$ explicit Euler steps,
+\begin{equation}
+\mathbf{z}_{i+1}=\mathbf{z}_i+\tfrac{1}{S}\,\hat v\big(\mathbf{z}_i,\,\tfrac{i}{S}\big),\qquad
+\hat v = v_\theta(\cdot,\varnothing) + w\big(v_\theta(\cdot,\mathbf{c})-v_\theta(\cdot,\varnothing)\big),
+\label{eq:euler}
+\end{equation}
+where $w$ is the CFG scale; the default $w=1$ uses the conditional velocity as is. Because the integration is deterministic, a shape is a fixed function $G(\mathbf{z}_0,\mathbf{c})$ of noise and condition, which is what makes interpolation (Section~\ref{sec:method-interp}) and noise-space search (Section~\ref{sec:method-opt}) possible.
+
+The result is mapped back to unstandardised units $\mathbf{Z}$, the SDF is evaluated on an $n^3$ grid over $[-1,1]^3$, and the zero level set is extracted by marching cubes \cite{lorensen1987marching}. Only the largest connected component is kept, but the number of components before this step is recorded.
+
+\paragraph{Banded decoding} Running the attention decoder at $256^3\approx1.7\times10^7$ points dominates the cost of generation. Since only cells near the zero level set affect the surface, the SDF is first evaluated on a coarse grid with a stride of five cells, and only blocks whose coarse values fall inside a band around zero are re-evaluated at full resolution. The remaining cells take interpolated coarse values, and interpolation does not change their sign.
+\pend{[The band width is chosen so that the surface matches dense evaluation. On an earlier model, the time per shape at $256^3$ fell from about 20\,s to about 2\,s; to be re-measured on the current model.]}
+
+\subsection{Condition accuracy}\label{sec:method-cond}
+
+The conditional velocity alone does not reproduce the requested descriptors accurately: in a preliminary DeepJEB experiment (Table~\ref{tab:guidance}), the median volume error of plain conditional sampling was 7.6\%. Raising the CFG scale does not help. On DeepJEB, $w=3$ increased the volume error 2.5-fold relative to $w=1$ (8.5\%$\rightarrow$21.2\%, 36 samples). SDFFlow instead applies three tools in sequence (Algorithm~\ref{alg:sample}); with all three disabled, sampling is bit-identical to plain sampling.
+
+\paragraph{Candidate ranking} $m$ times the requested number of samples is generated, all surfaces are extracted, and the requested number with the smallest measured descriptor errors is kept.
+
+\paragraph{Differentiable descriptors and calibration} To compute volume and area differentiably from the latent, the decoder is evaluated at the cell centres of a $48^3$ grid and a soft occupancy $o=\mathrm{sigmoid}(-f_\psi/\tau_s)$ with $\tau_s=0.032$ is formed. The volume is $\sum o\,h^3$ and the area is the sum of occupancy-gradient magnitudes, $\sum\|\nabla o\|\,h^3$.
+These approximations differ from the values measured on marching-cubes meshes but are nearly linear in them (DeepJEB volume: approximate $\approx0.86\times$ measured $+\,0.40$, $R^2=0.98$; area $R^2=0.60$). We therefore fit, on generated samples, a linear map $\text{approx}=a\cdot\text{measured}+b$ per descriptor and perform guidance and correction towards the target $a\,c^\star+b$ in approximate units.
+A calibration file records the SHA-256 hashes of the VAE and the stage-2 model, the grid resolution, $\tau_s$ and the measurement resolution, and is refused if any of them differs; reusing the calibration of a different model once produced a 23\% volume error. A calibration with $R^2<0.5$ is not stored, and samples with torn surfaces, whose volume is undefined, are excluded from the volume fit.
+
+\paragraph{Endpoint guidance} At every Euler step with $t\ge t_{\mathrm{start}}$ (default 0.3), the endpoint is predicted from the current state as \cite{bansal2024universal,feng2025guidance}
+\begin{equation}
+\hat{\mathbf{x}}_1=\mathbf{z}+(1-t)\,v_\theta(\mathbf{z},t,\mathbf{c}),
+\label{eq:x1hat}
+\end{equation}
+and the state is moved along the gradient of $\ell=\sum_k\big((g_k(\hat{\mathbf{x}}_1)-g_k^\star)/g_k^\star\big)^2$, where $g_k$ is an approximate descriptor and $g_k^\star$ its target in approximate units. The gradient is normalised per sample by its RMS:
+\begin{equation}
+\Delta\mathbf{z}=-\eta\,(1-t)\,\frac{\nabla_{\mathbf{z}}\ell}{\mathrm{RMS}(\nabla_{\mathbf{z}}\ell)}\cdot\Delta t\,S_{\mathrm{ref}},
+\label{eq:guidance}
+\end{equation}
+with $\eta=0.1$ and $S_{\mathrm{ref}}=50$. The last factor treats the correction as a velocity integrated over time, so that the total strength does not depend on the number of steps.
+
+\paragraph{Newton correction} After sampling and ranking, each retained latent is corrected for at most three rounds. The descriptors are measured on the marching-cubes surface, the Jacobian $J\in\mathbb{R}^{k\times D}$ of the approximate descriptors with respect to the standardised latent is obtained by automatic differentiation, and the minimum-norm step
+\begin{equation}
+\Delta\mathbf{z}=J^\top\big(JJ^\top+10^{-6}\mathbf{I}\big)^{-1}\mathbf{r},\qquad \mathbf{r}=a\odot(\mathbf{c}^\star-\mathbf{c}_{\mathrm{meas}}),
+\label{eq:newton}
+\end{equation}
+is computed for the residual in approximate units. The step RMS is capped at $0.12\sqrt{D}$, and $\Delta\mathbf{z}$, $\Delta\mathbf{z}/2$ and $\Delta\mathbf{z}/4$ are tried in turn; a step is accepted only if \emph{the reconstructed surface is closed and the measured relative residual decreases}. If no step is accepted, the correction stops. Since area is defined on open surfaces too, an area-only step could otherwise be accepted although it tears the surface; the closedness check is therefore applied to every corrected descriptor.
+
+\paragraph{Condition audit} For every exported shape, the requested and achieved values are recorded, either geometrically (volume, area, dimensions), by FE analysis (gmsh mesh and linear-static solve), or by a graph-neural-network surrogate.
+
+\begin{algorithm}[tbp]
+\caption{Conditional sampling with condition correction}\label{alg:sample}
+\begin{algorithmic}[1]
+\Require condition $\mathbf{c}^\star$, number of samples $n$, candidate multiplier $m$, calibration $(a,b)$
+\State draw noise $\mathbf{z}_0^{(1..nm)}\sim\mathcal{N}(\mathbf{0},\mathbf{I})$
+\For{$i=0,\ldots,S-1$} \Comment{Eq.~\eqref{eq:euler}}
+  \State $\mathbf{z}\gets\mathbf{z}+\frac1S\hat v(\mathbf{z},\frac iS)$
+  \If{guidance on \textbf{and} $t\ge t_{\mathrm{start}}$} $\mathbf{z}\gets\mathbf{z}+\Delta\mathbf{z}$ \Comment{Eq.~\eqref{eq:guidance}} \EndIf
+\EndFor
+\State decode all $nm$ latents $\rightarrow$ marching cubes $\rightarrow$ measure descriptors
+\State keep the $n$ samples with the smallest descriptor error
+\For{each retained latent, at most 3 rounds}
+  \State step of Eq.~\eqref{eq:newton}, with backtracking on closedness and residual decrease
+\EndFor
+\State decode, export, record requested and achieved values
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Interpolation and inversion}\label{sec:method-interp}
+
+Three interpolation paths are provided:
+\begin{itemize}
+\item \textbf{Noise slerp} (default): the initial noises $\mathbf{z}_0^A,\mathbf{z}_0^B$ of two generated samples are interpolated spherically and each intermediate noise is integrated again. The endpoints reproduce the original samples exactly, and intermediate noises stay on the high-density Gaussian shell, so intermediate shapes are samples of the distribution learned by stage 2.
+\item \textbf{Latent lerp}: the standardised latents are interpolated linearly and decoded directly. Since stage 2 is bypassed, intermediate latents can fall outside the learned distribution; this path is kept only for comparison.
+\item \textbf{Condition sweep}: one noise is fixed and only the condition vector moves linearly from $\mathbf{c}_A$ to $\mathbf{c}_B$ in standardised space, producing controlled variations such as ``increase only the volume''.
+\end{itemize}
+To interpolate between two real shapes, their latents are first mapped back to noise by integrating the ODE backwards (inversion). Integrating the inverted noise forwards again reproduced the original shape with a volumetric IoU (Section~\ref{sec:metrics}) of at least 0.9996 for every model tested (Section~\ref{sec:res-default}).
+
+\subsection{Solver-in-the-loop shape search}\label{sec:method-opt}
+
+The optimisation mode keeps the trained VAE and stage-2 model fixed and iterates generation $\rightarrow$ meshing $\rightarrow$ analysis $\rightarrow$ evaluation $\rightarrow$ search. Nothing is retrained, and the search stays inside the shape distribution the generator already knows (Algorithm~\ref{alg:opt}).
+
+\paragraph{The design variable is the noise} Modifying latents or conditions directly leaves the distribution learned by stage 2 and produces latents the decoder has never seen. The design variable $\mathbf{x}\in\mathbb{R}^K$ is therefore a coordinate in the initial-noise space, optionally augmented with condition dimensions (e.g.\ volume and area). The chart is
+\begin{equation}
+\mathbf{z}_0(\mathbf{x})=\frac{\boldsymbol{\epsilon}_0+\mathbf{x}^\top E}{\sqrt{1+\|\mathbf{x}\|^2}},\qquad \boldsymbol{\epsilon}_0\sim\mathcal{N}(\mathbf{0},\mathbf{I}_D),\quad E\in\mathbb{R}^{K\times D},\ E_{kj}\sim\mathcal{N}(0,1).
+\label{eq:chart}
+\end{equation}
+Because the coefficient vector $(1,\mathbf{x})/\sqrt{1+\|\mathbf{x}\|^2}$ has unit norm and $\boldsymbol{\epsilon}_0$ and the rows of $E$ are independent standard Gaussians, $\mathbf{z}_0(\mathbf{x})$ is exactly $\mathcal{N}(\mathbf{0},\mathbf{I}_D)$ at \emph{every} design point, and nothing is clipped. $\|\mathbf{x}\|$ sets the angle of rotation away from the reference noise $\boldsymbol{\epsilon}_0$: $\|\mathbf{x}\|=1$ corresponds to $45^\circ$, and a corner of the default search box ($1.25\sqrt{12}=4.33$) to $77^\circ$.
+A previous chart replaced only the components in a $K$-dimensional orthonormal subspace by $\mathbf{x}$ and clipped at the shell radius. With $D=16{,}384$, the norm of the out-of-subspace part is about $\sqrt{D}=128$, so the search moved only about 3\% of the noise norm and nearly every design decoded to the same shape. Eq.~\eqref{eq:chart} removes this problem; its purpose of staying on the Gaussian shell is the same as that of the QR transform of Jajal et al.\ \cite{jajal2025evolutionary}.
+
+\paragraph{Boundary conditions, allowables and analysis} DeepJEB provides no per-shape boundary-condition labels, so they are assigned by geometric rules. All shapes are aligned with $y$ as the long axis (length 1.8); the bottom faces of the two end pads are fixed, and the load of the GE bracket challenge is applied at the top of the lug rising in $+z$ near $y=0$. A shape missing either interface is not analysed as a cantilever but treated as a failed design.
+Stress and displacement allowables are not taken from the material; instead, $n_0$ random designs are analysed first and their medians become the allowables. Material allowables would make the constraints slack and turn the problem into effectively unconstrained mass minimisation.
+Analyses use gmsh \cite{geuzaine2009gmsh} four-node tetrahedra (tet4) and linear statics. Because tet4 elements are overly stiff, stress is reported as the 99.5th-percentile von Mises value and all analysis results are used only for relative comparison. The search mesh is a ranking tool; the winner, the baseline and representative designs are re-analysed on a finer mesh at the end.
+
+\paragraph{Selection rule} Every feasible design ranks above every infeasible one, and among feasible designs the lower objective (mass) wins. The quadratic exterior penalty $m/m_{\mathrm{ref}}+6g_s^2+3g_d^2$ has its minimum slightly beyond the constraint boundary, so final selection is not left to the penalty. If the search finds nothing better than the baseline design, the baseline is returned and this is recorded.
+A budget of zero skips CMA-ES and selects the lightest feasible design from a single analysed random population (screening mode).
+
+\begin{algorithm}[tbp]
+\caption{Noise-space CMA-ES search}\label{alg:opt}
+\begin{algorithmic}[1]
+\Require frozen VAE and stage-2 model, reference noise $\boldsymbol{\epsilon}_0$, directions $E$, budget $B$
+\State generate random designs $\mathbf{x}^{(1..n_0)}$ $\rightarrow$ mesh $\rightarrow$ FEA; stress and displacement allowables $\leftarrow$ medians
+\State baseline $\leftarrow$ best feasible design of this population
+\While{number of evaluations $<B$}
+  \State CMA-ES proposes $\mathbf{x}$ \cite{hansen2001completely}
+  \State $\mathbf{z}_0(\mathbf{x})$ (Eq.~\eqref{eq:chart}) $\rightarrow G(\mathbf{z}_0,\mathbf{c})\rightarrow$ marching cubes $\rightarrow$ gmsh tet4 $\rightarrow$ linear-static FEA
+  \State return the penalised score of mass, stress and displacement to CMA-ES
+\EndWhile
+\State select the winner by the feasibility-first rule; re-analyse on a finer mesh
+\end{algorithmic}
+\end{algorithm}
+
+%=====================================================================
+\section{Experimental setup}\label{sec:setup}
+%=====================================================================
+
+\subsection{Datasets}\label{sec:data}
+
+Table~\ref{tab:data} summarises the three datasets.
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabularx}{\textwidth}{l L L L}
+\toprule
+ & DeepJEB brackets \cite{hong2025deepjeb} & MCB nuts \cite{kim2020mcb} & DrivAerML bodies \cite{ashton2024drivaerml} \\
+\midrule
+Shapes & 2,138 (263 parents) & 1,305 before / 1,650 after rebuild & 484 \\
+Training / held-out file & 1,713 / 425 (209 / 54 parents) & 1,305 / none before, 1,320 / 330 after rebuild & 387 / 97 \\
+Train / val / test (in training file) & 1,371 / 180 / 162 & 1,044 / 130 / 131 $\rightarrow$ 1,056 / 132 / 132 & $\approx$310 / 39 / 38 \\
+Types & one bracket family & hex 824, lock 196, castle 181, slotted 59, square 45 (before rebuild) & passenger car (multi-part) \\
+Orientation & identical & mixed before rebuild (hole axis $z$ 742 / $x$ 330 / $y$ 128 / oblique 105) & identical \\
+Conditions & volume, area (all mode) & 5 before rebuild (3 extents, volume, area), 11 after (per-dimension mode) & -- \\
+Split & by parent & random & random \\
+\bottomrule
+\end{tabularx}
+\caption{Datasets. The training and held-out files are separated when the dataset is built, and the trainer further splits the training file into train / validation / test at about 80 / 10 / 10; only the train split updates weights. The DeepJEB held-out file is read by no training configuration and serves only as a reference set in Section~\ref{sec:res-bench}. Because DeepJEB contains many sibling variants of each parent, both splits are made by parent; a random split would place siblings of training shapes in the validation set and inflate the scores.}
+\label{tab:data}
+\end{table}
+
+\paragraph{DeepJEB} A synthetic dataset of jet-engine brackets (Fig.~\ref{fig:datajeb}). All shapes share the same three principal axes ($y$ long, $x$ intermediate, $z$ short), and several siblings derive from each parent. Besides the original (decimated) release, we rebuilt the dataset at full resolution, without face decimation and with duplicate faces repaired; one truncated STL is dropped, leaving 424 held-out shapes in that version.
+
+\paragraph{MCB nuts} Five nut types from the Mechanical Components Benchmark \cite{kim2020mcb} (Fig.~\ref{fig:dataex3}). Before rebuilding, shapes of the same type appeared both upright and lying on their side (Fig.~\ref{fig:orient}). The rebuild aligned shapes by their principal axes of inertia (fraction with the hole axis along $z$: 61\%$\rightarrow$98\%) and repaired defects in the ground-truth meshes (Section~\ref{sec:res-fail}).
+
+\paragraph{DrivAerML} Car-body surfaces from a high-fidelity external-aerodynamics dataset \cite{ashton2024drivaerml}. It has the fewest training shapes (about 310), and its bodies consist of several parts (body, wheels, mirrors), so that even the ground-truth shapes reconstruct as a single body only 6\% of the time. For this dataset we therefore report the number of large components and the training-set pull rather than the single-body rate.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig_data_jeb.png}
+\caption{DeepJEB brackets. Top: five siblings of parent 421. Bottom: one shape from each of five different parents. Siblings are slightly different variants of the same design.}
+\label{fig:datajeb}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig_data_ex3.png}
+\caption{The five MCB nut types (before rebuild). For each type, one real shape in the most common orientation and one in another orientation are shown.}
+\label{fig:dataex3}
+\end{figure}
+
+\subsection{Metrics}\label{sec:metrics}
+
+\begin{description}[leftmargin=0pt]
+\item[Reconstruction error.] Mean L1 SDF error over query points (against the clipped target) when validation shapes are passed through encoder and decoder.
+\item[Single-body rate.] Fraction of shapes that consist of a single connected component right after marching cubes, before the largest component is extracted. This is the most direct indicator of analysability. Since the ground-truth SDF extracted on the same grid need not reach 100\%, it is reported together with the ground-truth value.
+\item[Watertight rate.] Fraction of shapes whose surface is closed, so that their volume is defined.
+\item[Condition error.] Relative error between the requested descriptor and the one measured on the marching-cubes surface; median over shapes.
+\item[Active latent dimensions.] Fraction of latent elements whose variance of $\boldsymbol{\mu}$ across shapes exceeds the mean posterior variance. It approaches zero under collapse.
+\item[Training-set pull index.] For every generated shape, the latent distance to the nearest training shape is measured, and the median is placed on the distribution of the same distance for validation shapes. A value of 0 means generated shapes are as far from the training shapes as unseen real shapes; 1 means they are as close as the nearest 5\% of validation shapes. Larger values indicate copying.
+\item[Volumetric IoU and jump index.] The IoU of two shapes is the volume of the intersection of their interiors divided by that of the union, on a common $128^3$ grid. Along an interpolation path, the jump index is the largest change between neighbouring steps ($1-\mathrm{IoU}$) divided by the median change. A smooth path gives 1--2; a path that flips at once gives a large value.
+\item[Round-trip IoU.] IoU between a real shape and the shape regenerated from its inverted noise.
+\end{description}
+
+The evaluation sets of Sections~\ref{sec:res-kl}--\ref{sec:res-fail} contain 16--64 shapes per experiment, so a single shape accounts for 2--6\% and differences of a few percent can be chance. Repeating with a different seed moved the same metric by up to about 20 percentage points (Section~\ref{sec:res-tsize}). The benchmark of Section~\ref{sec:res-bench} uses distribution metrics between a generated set and a reference set (1-NNA, COV, MMD), defined there.
+
+\subsection{Experiments and default configuration}\label{sec:runs}
+
+The results come from seven groups of experiments run with the defaults current at the time (Table~\ref{tab:runs}). The present default configuration is given in Table~\ref{tab:train}.
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabularx}{\textwidth}{l l L l}
+\toprule
+Group & Data & Varied & Section \\
+\midrule
+E1 & MCB (before rebuild) & $T=32$, $\beta\in\{10^{-4},10^{-6},10^{-8},10^{-10}\}$ & \ref{sec:res-kl}, \ref{sec:res-interp} \\
+E2 & DeepJEB & runs J0--J3: $T\in\{32,512\}$, $\beta\in\{10^{-6},10^{-8},10^{-10}\}$, stage 1 for 500 epochs & \ref{sec:res-kl} \\
+E3 & DeepJEB, MCB, DrivAerML & $T\in\{32,128,512\}$ and the stage-2 recipe (runs K, X) & \ref{sec:res-tsize} \\
+E4 & all three & new default ($T=128$ + recipe) trained from scratch (runs C1--C3) & \ref{sec:res-default} \\
+E5 & MCB (before rebuild) & interpolation paths and condition sweeps & \ref{sec:res-interp} \\
+E6 & MCB (after rebuild) & orientation alignment, defect repair, 11 conditions, per-dimension dropout & \ref{sec:res-cond} \\
+E7 & DeepJEB (original release) & $T=128$, unconditional, six baselines under the same two-GPU-day budget & \ref{sec:res-bench} \\
+\bottomrule
+\end{tabularx}
+\caption{Experiment groups. Each group changes only the listed items relative to the default configuration at the time.}
+\label{tab:runs}
+\end{table}
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabularx}{\textwidth}{l l L}
+\toprule
+Part & Setting & Value \\
+\midrule
+\multirow{6}{*}{Stage-1 VAE} & Encoder & $N_e$ = 8,192 (DeepJEB) / 6,144 surface points, 8 Fourier bands, width 256, 8 heads, 4 cross-/self-attention pairs \\
+ & Latent & $T$ = 128 (256 released for full-resolution DeepJEB), $d=32$ \\
+ & Decoder & 4 cross-attention blocks, width 256, 8 heads \\
+ & Loss & $\tau=0.1$, $\lambda_s=1$, $\lambda_n=\lambda_e=0.1$, $\beta=10^{-8}$ \\
+ & Schedule & deterministic 50 epochs, noise ramp 100 epochs, KL ramp 200 epochs, $\rho=0.05$ \\
+ & Optimiser & 1,500 epochs (MCB 1,000), batch 8, AdamW $10^{-4}$, 20 warm-up epochs, EMA 0.99 \\
+\midrule
+\multirow{4}{*}{Stage-2 DiT} & Targets & $K=8$ posterior draws per shape, element-wise standardisation \\
+ & Network & width 512, 12 blocks, 8 heads, learned positional embedding, AdaLN-Zero, time embedding 128 \\
+ & Time & logit-normal, $\mu_u=-\ln\sqrt{T/32}$, standard deviation 1 \\
+ & Optimiser & 250 epochs, batch 64, AdamW $10^{-4}$, 10 warm-up epochs, mixed precision, EMA 0.99 \\
+\midrule
+Conditions & & MLP 128, clip $\pm5$ ($\pm10$ for MCB), dropout 0.2, all / per-dimension (+ whole vector 0.1) \\
+Sampling & & 50 Euler steps, CFG $w=1$, banded decoding, marching cubes, largest component \\
+\bottomrule
+\end{tabularx}
+\caption{Default configuration. The DeepJEB experiments in this paper used the original release with $T=32$, 128 and 512 (Table~\ref{tab:runs}); $T=256$ is the released setting for the full-resolution DeepJEB data.}
+\label{tab:train}
+\end{table}
+
+%=====================================================================
+\section{Results}\label{sec:results}
+%=====================================================================
+
+\subsection{Stage-1 latent collapse and the KL budget}\label{sec:res-kl}
+
+Table~\ref{tab:kl} collects eight stage-1 runs that vary the KL weight $\beta$. A value of $\beta=10^{-4}$, ``small'' by the standards of most VAE implementations, collapsed the MCB $T=32$ latent completely: the number of active dimensions dropped from 694 at epoch 55, just after noise was introduced, to 12 at epoch 60 and to 0 at epoch 65 (Fig.~\ref{fig:collapse}). DeepJEB with $T=512$ and $\beta=10^{-6}$ (J0) collapsed in the same window (1,518 active dimensions at epoch 150, 564 at 160, 43 at 200). Its validation SDF error reached its minimum of 0.00228 at epoch 75 and grew tenfold to 0.0223 by epoch 160.
+
+Whether collapse occurs is organised not by $\beta$ alone but by its product with the number of elements $D=T\cdot d$ over which the KL is summed (Fig.~\ref{fig:klbudget}): at the same $\beta$, a 16 times larger $D$ makes the KL term 16 times larger. The observed boundary is
+\begin{equation}
+\begin{aligned}
+\beta\cdot T\cdot d\ &\le\ 10^{-3} &&\text{(all runs healthy)},\\
+\beta\cdot T\cdot d\ &\ge\ 1.6\times10^{-2} &&\text{(all runs collapsed)}.
+\end{aligned}
+\label{eq:klbudget}
+\end{equation}
+Products between the two values were not tested. With the default $\beta=10^{-8}$, the product is $4.1\times10^{-5}$ for $T=128$, $8.2\times10^{-5}$ for $T=256$ and $3.3\times10^{-4}$ for $T=1024$, all inside the healthy range.
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabular}{l l r r r r l}
+\toprule
+Run & Data & $T$ & $\beta$ & $\beta\,T\,d$ & Active dims & Outcome \\
+\midrule
+E1-a & MCB & 32 & $10^{-4}$ & $1.0\times10^{-1}$ & 2 / 1,024 & collapsed \\
+J0 & DeepJEB & 512 & $10^{-6}$ & $1.6\times10^{-2}$ & 7 / 16,384 & collapsed \\
+E1-b & MCB & 32 & $10^{-6}$ & $1.0\times10^{-3}$ & -- & healthy \\
+E1-c & MCB & 32 & $10^{-8}$ & $1.0\times10^{-5}$ & -- & healthy \\
+E1-d & MCB & 32 & $10^{-10}$ & $1.0\times10^{-7}$ & -- & healthy \\
+J1 & DeepJEB & 512 & $10^{-8}$ & $1.6\times10^{-4}$ & 16,384 / 16,384 & healthy \\
+J2 & DeepJEB & 512 & $10^{-10}$ & $1.6\times10^{-6}$ & -- & healthy \\
+J3 & DeepJEB & 32 & $10^{-8}$ & $1.0\times10^{-5}$ & 1,024 / 1,024 & healthy \\
+\bottomrule
+\end{tabular}
+\caption{Stage-1 KL-weight runs. Active dimensions are counted at the last epoch; -- marks values not recorded (no collapse in the training curves).}
+\label{tab:kl}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.78\textwidth]{fig_kl_budget.png}
+\caption{KL budget map. Horizontal axis: number of latent elements $T\times32$; vertical axis: $\beta$. Runs below the solid teal line (product $=10^{-3}$) were all healthy; the red dashed line (product $=1.6\times10^{-2}$) marks where collapse was observed. The band between the two lines was not tested.}
+\label{fig:klbudget}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig_collapse.png}
+\caption{Stage-1 training curves. (a) Fraction of active latent dimensions (log scale). The two collapsed runs (MCB $\beta=10^{-4}$, DeepJEB J0) drop in the window where posterior noise is ramped up (epochs 50--150). (b) Validation SDF error. J0 reaches its minimum at epoch 75 and grows tenfold as it collapses.}
+\label{fig:collapse}
+\end{figure}
+
+\paragraph{Consequences of collapse} A collapsed stage 1 degrades stage 2. The cleanest comparison is the MCB series, which varies only $\beta$ at fixed $T$ (Table~\ref{tab:uncond}). The collapsed model's unconditional single-body rate was 37.5\%, less than half that of the healthy models (81.3--90.6\%), and its condition error was 8.15\%, five to six times theirs (1.41--1.68\%).
+On DeepJEB we compare J0 (collapsed) with J1 (healthy) at the same $T$ (Table~\ref{tab:jebeval}). J0 had a larger volume error when sampled with true conditions (11.7\% versus 8.3\%) and a 3.7 times larger latent discrepancy after an inversion round trip (0.37\% versus 0.10\%). Three of its 32 unconditional samples were near-copies of training shapes (none for J3 with $T=32$; undecidable for J1). J0's single-body rate, on the other hand, was higher than J1's (72\% versus 31\% unconditionally). With only seven active dimensions, J0's stage 2 effectively generates a very small latent and thus avoids the large-latent failure of Section~\ref{sec:res-tsize}; we note that this interpretation was not tested separately. The volume spread of unconditional samples was 0.037--0.041 for all three $T=512$ models, about half that of J3 (0.078); this reduction is an effect of latent size, not of collapse. In summary, on DeepJEB collapse clearly harmed condition accuracy and inversion.
+
+\begin{table}[tbp]
+\centering\small
+\resizebox{\textwidth}{!}{\begin{tabular}{l r r r r}
+\toprule
+ & J3 & J1 & J2 & J0 (collapsed) \\
+$T$, $\beta$ & 32, $10^{-8}$ & 512, $10^{-8}$ & 512, $10^{-10}$ & 512, $10^{-6}$ \\
+\midrule
+Unconditional, single body & 72\% & 31\% & 22\% & 72\% \\
+True conditions ($w=1$), single body & 100\% & 38\% & 28\% & 94\% \\
+\quad median volume error & 2.5\% & 8.3\% & 7.3\% & 11.7\% \\
+\quad median area error & 2.5\% & 4.0\% & 3.1\% & 4.7\% \\
+True conditions ($w=2$), median volume error & 4.3\% & 11.9\% & 13.3\% & 13.0\% \\
+Near-copies of training shapes & 0\% & (9.4\%) & (75\%) & 9.4\% \\
+Volume std.\ of unconditional samples & 0.078 & 0.038 & 0.037 & 0.041 \\
+Inversion interpolation of real pairs, intermediate single body & 96\% & 54\% & 58\% & 71\% \\
+Inversion round-trip latent discrepancy (median) & 0.01\% & 0.10\% & 0.10\% & 0.37\% \\
+Reference: validation reconstruction, single body & 81\% & 81\% & 88\% & 81\% \\
+\bottomrule
+\end{tabular}}
+\caption{DeepJEB generation by stage-1 setting (32 samples each; 24 for interpolation, 16 for reconstruction). The near-copy rates of J1 and J2 (in parentheses) cannot be judged: with 16,384 latent dimensions, all inter-shape distances become similar and the threshold (lowest 5\% of validation distances) nearly coincides with the median.}
+\label{tab:jebeval}
+\end{table}
+
+\begin{table}[tbp]
+\centering\small
+\resizebox{\textwidth}{!}{\begin{tabular}{l r r r r r}
+\toprule
+$\beta$ (MCB, $T=32$) & $10^{-4}$ (collapsed) & $10^{-6}$ & $10^{-8}$ & $10^{-10}$ & Ground-truth grid \\
+\midrule
+32 unconditional samples, single body & 37.5\% & 81.3\% & 81.3\% & 90.6\% & 90.8\% \\
+True conditions, $w=2$, mean error over 5 conditions & 8.15\% & 1.68\% & 1.62\% & 1.41\% & -- \\
+\bottomrule
+\end{tabular}}
+\caption{Stage-2 generation on MCB (before rebuild). ``Ground-truth grid'' is the single-body rate of the ground-truth SDF extracted on the same $128^3$ grid, an upper bound for generation.}
+\label{tab:uncond}
+\end{table}
+
+\subsection{Latent size and the stage-2 recipe}\label{sec:res-tsize}
+
+The number of latent tokens $T$ trades reconstruction accuracy against generation quality. With $T=512$ ($D=16{,}384$) reconstruction improves (MCB reconstruction error $6.81\times10^{-3}\rightarrow1.72\times10^{-3}$), but the latent then has 10--50 times more elements than there are training shapes, stage 2 sees each shape as an isolated point, and generation degrades. The unconditional single-body rate of DeepJEB J1 ($T=512$) was 31\%, far below the 72\% of J3 ($T=32$), and its pull index of 0.62 indicates samples clinging to training shapes (Table~\ref{tab:tsizejeb}, Fig.~\ref{fig:tsize}).
+
+Experiments that keep stage 1 fixed and change only stage 2 (runs K) separate the causes. The three remedies are (1) eight posterior draws per shape (Section~\ref{sec:method-fm}), (2) the timestep shift $\mu_u=-\ln\sqrt{T/32}$ (Eq.~\eqref{eq:shift}), and (3) a larger stage-2 network or longer training.
+\begin{itemize}
+\item \textbf{Eight draws} had the largest single effect. At $T=512$, the volume error fell from 8.3\% to 2.2\%, the pull index from 0.62 to 0.16, and the intermediate single-body rate of noise-pair interpolation rose from 15\% to 65\% (K2).
+\item \textbf{The timestep shift} alone raised the conditional single-body rate from 38\% to 69\% and lowered the volume error from 8.3\% to 3.2\%, but left the pull index at 0.66 (K6).
+\item \textbf{All three remedies together} raised the unconditional single-body rate at $T=512$ to 84\% (K15), above that of $T=32$ (72\%). With another seed (K17) it was 66\%, a seed-to-seed variation of about 20 percentage points.
+\item Removing the positional embedding collapsed unconditional generation at $T=512$ to 12\% (K5). At $T=32$ it helped (91\%, K8), but the volume error grew to 5.7\%.
+\end{itemize}
+The same trend appeared on MCB (Table~\ref{tab:tsizeother}). The $T=512$ baseline (X3) had an unconditional single-body rate of 19\% with 6.7 components on average; with the recipe (X3a) these became 72\% and 1.9, and the volume error fell from 8.9\% to 2.0\%.
+On DrivAerML ($\approx310$ shapes), the recipe reduced the pull index from 1.00--1.18 to 0.72, but not to the level of $T=32$ ($-0.16$).
+
+In cost, stage 1 at $T=512$ took 2--2.4 times as long as at $T=32$ (MCB: 27 versus 11 hours); stage 2 took 13 minutes for J3, 1 hour 20 minutes for K16 ($T=128$) and about 4 hours for K15 ($T=512$).
+
+These results motivated the default of Section~\ref{sec:res-default}: $T=128$ with all three remedies. With the recipe, $T=128$ (K16: unconditional single body 72\%, conditional single body 78\%, volume error 1.3\%, pull 0.19) was indistinguishable, within seed variation, from the two $T=512$ seeds with the recipe (K15, K17: 66--84\%, 81--84\%, 1.6--2.0\%, 0.16--0.26), at about one third of the stage-2 training time. Compared with $T=32$, it reconstructed validation shapes as a single body more often (94\% versus 81\%).
+
+\begin{table}[tbp]
+\centering\small\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{\begin{tabular}{l l r r r r r r r}
+\toprule
+Run & Setting & \shortstack[r]{Uncond.\\single body} & \shortstack[r]{True cond.\\single body} & \shortstack[r]{Volume\\error} & Pull & \shortstack[r]{Noise\\pair} & \shortstack[r]{Inver-\\sion} & \shortstack[r]{Latent\\lerp} \\
+\midrule
+J3 & $T=32$ baseline & 72 & 100 & 2.5 & $-0.10$ & 67 & 96 & 88 \\
+K4 & 32, 2,000 epochs & 81 & 91 & 2.6 & 0.09 & 75 & 96 & 88 \\
+K8 & 32, no positional embedding & 91 & 100 & 5.7 & $-0.84$ & 79 & 96 & 88 \\
+K14 & 32, 8 draws & 81 & 94 & 2.9 & 0.08 & 77 & 92 & 88 \\
+\midrule
+J4 & $T=128$ baseline & 59 & 72 & 4.5 & 0.12 & 67 & 88 & 96 \\
+K11 & 128, shift & 59 & 75 & 4.0 & 0.28 & 71 & 92 & 96 \\
+K16 & 128, all three & 72 & 78 & 1.3 & 0.19 & 67 & 92 & 96 \\
+\midrule
+J1 & $T=512$ baseline & 31 & 38 & 8.3 & 0.62 & 15 & 54 & 79 \\
+K1 & 512, 2,000 epochs & 38 & 53 & 5.6 & 0.31 & 38 & 67 & 79 \\
+K5 & 512, no positional embedding & 12 & 41 & 7.5 & 0.62 & 19 & 42 & 79 \\
+K6 & 512, shift & 44 & 69 & 3.2 & 0.66 & 56 & 71 & 79 \\
+K9 & 512, double shift & 41 & 56 & 3.7 & 0.74 & 35 & 62 & 79 \\
+K2 & 512, 8 draws & 47 & 62 & 2.2 & 0.16 & 65 & 83 & 79 \\
+K13 & 512, 8 draws, 250 epochs & 38 & 56 & 4.5 & 0.25 & 40 & 83 & 79 \\
+K3 & 512, larger stage 2 & 56 & 72 & 2.3 & 0.43 & 71 & 71 & 79 \\
+K12 & 512, 8 draws + shift & 66 & 72 & 2.4 & 0.35 & 77 & 79 & 79 \\
+K15 & 512, all three & 84 & 81 & 2.0 & 0.16 & 79 & 71 & 79 \\
+K17 & 512, all three, seed 7 & 66 & 84 & 1.6 & 0.26 & 77 & 92 & 79 \\
+\bottomrule
+\end{tabular}}
+\caption{DeepJEB latent size and stage-2 recipe (percentages except the pull index). Runs within a block share stage 1 and differ only in stage 2. 32 samples; 24--48 intermediate shapes for interpolation (single-body rate of intermediate shapes for noise-pair, inversion and latent-lerp paths). The validation reconstruction single-body rate is 81\% for $T=32$ and 512 and 94\% for $T=128$.}
+\label{tab:tsizejeb}
+\end{table}
+
+\begin{table}[tbp]
+\centering\small
+\resizebox{\textwidth}{!}{\begin{tabular}{l l r r r r r r}
+\toprule
+Data & Model & \shortstack[r]{Recon.\\error} & \shortstack[r]{Uncond.\\single body} & \shortstack[r]{Compo-\\nents} & \shortstack[r]{True cond.\\single body} & \shortstack[r]{Volume\\error} & Pull \\
+\midrule
+\multirow{4}{*}{MCB} & $T=32$ & $6.81\times10^{-3}$ & 81 & 1.4 & 78 & 7.7 & $-0.34$ \\
+ & $T=512$ (X3) & $1.72\times10^{-3}$ & 19 & 6.7 & 53 & 8.9 & 0.48 \\
+ & 512 + shift (X3s) & same & 56 & 5.0 & 59 & 4.1 & 0.53 \\
+ & 512 + recipe (X3a) & same & 72 & 1.9 & 66 & 2.0 & 0.26 \\
+\midrule
+\multirow{4}{*}{DrivAerML} & $T=32$ & $1.33\times10^{-3}$ & -- & 10.3 & -- & -- & $-0.16$ \\
+ & $T=512$ & $1.19\times10^{-3}$ & -- & 12.2 & -- & -- & 1.00 \\
+ & 512 + shift & same & -- & 11.3 & -- & -- & 1.18 \\
+ & 512 + recipe & same & -- & 11.9 & -- & -- & 0.72 \\
+\bottomrule
+\end{tabular}}
+\caption{Latent size on the other datasets (both stages retrained). Components are averages. DrivAerML bodies have several parts, so the single-body rate is not used.}
+\label{tab:tsizeother}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig_tsize_results.png}
+\caption{Summary of the latent-size study. (a) Main DeepJEB runs (dashed lines: J3). (b) Training-set pull index (dark bars: baseline; light bars: with remedies). (c) Validation reconstruction error at the last stage-1 epoch.}
+\label{fig:tsize}
+\end{figure}
+
+\subsection{Reproducing the new default}\label{sec:res-default}
+
+With the default changed to $T=128$ plus the three remedies, both stages were retrained from scratch on all three datasets (C1--C3). The results previously obtained by changing only stage 2---K18 on DeepJEB (unconditional single body 75\%, conditional single body 97\%, volume error 0.8\%, pull 0.14) and X3p on MCB (88\%, 94\%, 2.1\%, $-0.01$ in the same order)---were reproduced at a similar level (Table~\ref{tab:defaultgen}).
+DeepJEB C1 and MCB C3 reach volume errors of 1.4\% and 1.7\% with true conditions and a pull index of 0.08, i.e.\ they do not copy training shapes.
+DrivAerML C2 retains a pull of 0.48: all three runs trained at $T=128$ (0.34--0.48) are positive, and 3 of 32 samples are closer to a training shape than any validation shape is. With only about 310 training shapes, we consider $D=4{,}096$ still too large for this dataset.
+
+Interpolation was checked as well (Table~\ref{tab:defaultinterp}, Fig.~\ref{fig:defaultnative}). For inversion interpolation between real shapes, the two models differ by less than one intermediate shape, and the round-trip IoU is at least 0.9996 for every model. For noise-pair interpolation the new default is better: 92\% versus 67\% on DeepJEB and 88\% versus 77\% on MCB.
+
+\begin{table}[tbp]
+\centering\small
+\resizebox{\textwidth}{!}{\begin{tabular}{l l r r r r r r}
+\toprule
+Run & Data & \shortstack[r]{Recon.\\error} & \shortstack[r]{Uncond.\\single body} & \shortstack[r]{Compo-\\nents} & \shortstack[r]{True cond.\\single body} & \shortstack[r]{Volume\\error} & Pull \\
+\midrule
+C1 & DeepJEB & $1.10\times10^{-3}$ & 78\% & 1.2 & 91\% & 1.4\% & 0.08 \\
+C3 & MCB & $3.17\times10^{-3}$ & 94\% & 1.2 & 94\% & 1.7\% & 0.08 \\
+C2 & DrivAerML & $1.21\times10^{-3}$ & -- & 8.9 & -- & -- & 0.48 \\
+\bottomrule
+\end{tabular}}
+\caption{The new default ($T=128$ + all three remedies) trained from scratch (32 samples).}
+\label{tab:defaultgen}
+\end{table}
+
+\begin{table}[tbp]
+\centering\small\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{\begin{tabular}{l l r r r r r r}
+\toprule
+Data & Model & Recon. & Inversion & \shortstack[r]{Inversion +\\cond.\ sweep} & Noise pair & Latent lerp & Round-trip IoU \\
+\midrule
+\multirow{2}{*}{DeepJEB} & J3 ($T=32$) & 81 & 96 & 92 & 67 & 88 & 1.0000 \\
+ & C1 (new default) & 100 & 96 & 92 & 92 & 83 & 0.9998 \\
+\multirow{2}{*}{MCB} & $T=32$ & 75 & 74 & 75 & 77 & 79 & 0.9999 \\
+ & C3 (new default) & 81 & 75 & 79 & 88 & 71 & 0.9996 \\
+\multirow{2}{*}{DrivAerML} & $T=32$ & 3.56 & 3.75 & 3.71 & 3.48 & 4.04 & -- \\
+ & C2 (new default) & 3.50 & 3.71 & 3.96 & 3.60 & 3.79 & -- \\
+\bottomrule
+\end{tabular}}
+\caption{Intermediate shapes by interpolation path: single-body rate (\%) for DeepJEB and MCB, mean number of large components for DrivAerML. One intermediate shape corresponds to about 4\% (2\% for noise pairs).}
+\label{tab:defaultinterp}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig_default_native.png}
+\caption{Noise-slerp interpolation with the new default. Blue: two generated samples; orange: the midpoint ($\alpha=0.5$). Numbers in the titles are the recorded component counts.}
+\label{fig:defaultnative}
+\end{figure}
+
+\subsection{Comparison with existing generators}\label{sec:res-bench}
+
+We compare the unconditional generation of SDFFlow with six public 3D generators on the same data and under the same compute budget (E7).
+
+\paragraph{Data and splits} We use the original DeepJEB release (2,138 decimated meshes). The 1,713-shape training file is split by parent into 1,371 train / 180 validation / 162 test shapes, and the 425 shapes of 54 parents in the held-out file are used by no split (Table~\ref{tab:data}). Every model is trained on the same 1,371 shapes. Generated shapes are compared with two reference sets: the 425 held-out shapes, and the 342 validation and test shapes combined. Both contain shapes of parents unseen in training drawn from the same distribution as the training shapes, so the two references amount to repeating the same measurement on different samples.
+The held-out set contains one shape whose STL is truncated (131\_561). Its distance to the nearest generated or real shape is large, and it raises the held-out MMD of every model by $0.20$--$0.24\times10^{-3}$. Removing it lowers SDFFlow's held-out MMD from $2.67\times10^{-3}$ to $2.44\times10^{-3}$, equal to its value on the validation+test reference ($2.43\times10^{-3}$). Removal changes no ranking and moves 1-NNA and COV by at most 0.24 percentage points, so the tables report all 425 shapes.
+
+\paragraph{Baselines} DeepSDF \cite{park2019deepsdf} (auto-decoder SDF), PointFlow \cite{yang2019pointflow} (continuous normalising flow on point clouds), PVD \cite{zhou2021pvd} (point--voxel diffusion), LION \cite{zeng2022lion} (latent-point diffusion), LAS-Diffusion \cite{zheng2023lasdiffusion} (two-stage diffusion from $64^3$ occupancy voxels to a $128^3$ SDF octree) and 3DShape2VecSet \cite{zhang2023vecset} (occupancy VecSet with EDM diffusion). All use their official code and the hyperparameters of their ShapeNet single-category unconditional recipe for the category whose training-set size is closest to 1,371 (in most cases cars, 2,458 shapes). DeepSDF has no generative prior, so codes are drawn from a full-covariance Gaussian fitted to the learned shape codes. DeepSDF and LAS-Diffusion were trained on the 1,317 shapes whose SDF preprocessing succeeded.
+
+\paragraph{Compute budget} Each model was capped at two days on one RTX 3090 (two GPU-days). The cap was converted into a fixed number of updates using the time per update measured in isolation, and learning-rate warm-up and decay schedules were shortened proportionally. Each baseline therefore received 0.84--28\% of the updates of its original paper (Table~\ref{tab:bench}). LION's EMA weights did not converge within the reduced number of updates, so it was sampled with its training weights (see results). SDFFlow was trained with the settings of Table~\ref{tab:train}, $T=128$ and no conditions (1,500 stage-1 and 250 stage-2 epochs), in 52.6 hours in total (46.7 h stage 1, 5.9 h stage 2), about 2.19 GPU-days, exceeding the cap by about 10\%. Moreover, SDFFlow's settings were tuned on data of this kind whereas the baselines use their published settings. The comparison is therefore one of ``each method's default recipe under the same budget'', not of converged models.
+
+\paragraph{Generation and measurement} Each model generates 425 shapes twice with different seeds, and the mean of the two runs is reported. For models that output meshes (SDFFlow, DeepSDF, LAS-Diffusion, 3DShape2VecSet), the marching-cubes output of each code is used without post-processing. Shapes from 3DShape2VecSet touched the boundary of its generation grid $[-1,1]^3$, where marching cubes left the surface open on the box faces (41\% watertight); they were regenerated with the grid widened by two cells and padded with one layer of outside values (same seeds, same shapes). For point-cloud models (PointFlow, PVD, LION), 2,048 points are used for the distribution metrics, and a separate set of 16,384 points is meshed by screened Poisson reconstruction \cite{kazhdan2013screened} (depth 8) for the mesh metrics; LION is an exception explained in the results. Meshing 100 real shapes in the same way gives 91\% watertight, 94\% single body and 88\% tetrahedral meshing, so the mesh metrics of point-cloud models include the losses of Poisson reconstruction.
+
+\paragraph{Metrics} All shapes are scaled to a longest side of 1.8, and 1-NNA \cite{yang2019pointflow}, COV and MMD \cite{achlioptas2018learning} are computed with the Chamfer distance on 2,048 points. 1-NNA is the leave-one-out accuracy of a nearest-neighbour classifier separating generated from reference shapes; 50\% is ideal. COV is the fraction of reference shapes chosen at least once as the nearest neighbour of a generated shape, and MMD is the mean distance from each reference shape to its nearest generated shape. The near-copy rate is the fraction of generated shapes whose distance to the nearest training shape is below the 5th percentile of the same distance for reference shapes; by construction it is about 5\% for real data, and higher values indicate copying. Watertight and single-body rates are as in Section~\ref{sec:metrics}. The tetrahedral meshing rate is the fraction of shapes for which, after removing only floating components with fewer than 0.5\% of the faces, the gmsh \cite{geuzaine2009gmsh} retry procedure of the SDFFlow design loop produces a tetrahedral mesh within 300 seconds.
+
+\begin{table}[tbp]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l r r r r r r r@{}}
+\toprule
+ & & \multicolumn{3}{c}{Held-out set (425)} & \multicolumn{3}{c}{Validation + test (342)} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}
+Model & Updates & 1-NNA & COV & MMD & 1-NNA & COV & MMD \\
+ & vs.\ paper & (\%) & (\%) & ($10^{-3}$) & (\%) & (\%) & ($10^{-3}$) \\
+\midrule
+425 training shapes & -- & 55.5 & 57.4 & 2.69 & 56.8 & 57.3 & 2.43 \\
+Other reference set$^{a}$ & -- & 57.6 & 47.1 & 2.72 & 58.0 & 58.2 & 2.43 \\
+\midrule
+SDFFlow & 100\% & \textbf{60.7} & \textbf{53.1} & \textbf{2.67} & \textbf{57.9} & 56.1 & \textbf{2.43} \\
+PVD & 20.1\% & 62.8 & 49.8 & 2.77 & 62.8 & 49.0 & 2.56 \\
+LAS-Diffusion & 4.4\% & 69.8 & 44.8 & 2.75 & 71.0 & 47.4 & 2.49 \\
+PointFlow & 2.1\% & 77.0 & 49.1 & 2.75 & 77.0 & 51.5 & 2.52 \\
+DeepSDF & 28.2\% & 78.8 & 42.9 & 2.97 & 77.6 & 46.8 & 2.72 \\
+3DShape2VecSet & 0.84\% & 87.5 & 52.4 & 3.25 & 87.8 & \textbf{56.7} & 3.07 \\
+LION$^{b}$ & 6.1\% & 90.6 & 43.4 & 3.40 & 89.0 & 49.3 & 3.19 \\
+\bottomrule
+\end{tabular*}
+\caption{Distribution metrics of unconditional generation on DeepJEB (mean of two runs of 425 samples). 1-NNA is better closer to 50\%, COV higher and MMD lower. The first two rows replace the generator by real shapes and show what is attainable at this dataset size (first row: 425 shapes drawn at random from the training split). $^{a}$The held-out columns use the 342 validation+test shapes, and the validation+test columns the 425 held-out shapes, in place of generated shapes. Every held-out MMD includes the contribution of one truncated shape (about $0.2\times10^{-3}$; see text). $^{b}$Sampled with training weights instead of EMA weights (see text). Bold: best generator. Between the two runs, 1-NNA differed by at most 3.5 and COV by at most 3.2 percentage points.}
+\label{tab:bench}
+\end{table}
+
+\begin{table}[tbp]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l r r r r r@{}}
+\toprule
+ & \multicolumn{2}{c}{Near-copy (\%)} & Watertight & Single body & Tet mesh \\
+\cmidrule(lr){2-3}
+Model & held-out & val+test & (\%) & (\%) & (\%) \\
+\midrule
+Real data & 4.7 & 5.4 & -- & -- & -- \\
+Real $\rightarrow$ Poisson & -- & -- & 91 & 94 & 88 \\
+Real, 2,048 pts $\rightarrow$ Poisson & -- & -- & 61 & 91 & 59 \\
+\midrule
+SDFFlow & 6.0 & 6.5 & 96.8 & 84.6 & 99.9 \\
+LAS-Diffusion & 7.8 & 9.0 & 97.4 & 100 & 99.9 \\
+DeepSDF & 0.2 & 0.2 & 77.4 & 77.9 & 99.6 \\
+3DShape2VecSet & 0.1 & 0.1 & 99.3 & 85.3 & 98.7 \\
+PVD$^{\dagger}$ & 1.7 & 1.9 & 82 & 49 & 39 \\
+PointFlow$^{\dagger}$ & 0.5 & 0.6 & 93.2 & 89.7 & 37.6 \\
+LION$^{\ddagger}$ & 0.0 & 0.0 & 72 & 91 & 68 \\
+\bottomrule
+\end{tabular*}
+\caption{Copying of training shapes and analysability. The near-copy rate is defined in the text; the ``real data'' row (real shapes unseen in training) is its reference. The second and third rows mesh 100 real shapes converted to point clouds in the same way. Watertight, single-body (before removal of floating components) and tetrahedral meshing rates are over 850 shapes (two runs) for mesh-output models and 100 shapes (50 per run) for point-cloud models. $^{\dagger}$Point-cloud models are meshed from 16,384 points by screened Poisson reconstruction, so their values include its losses (second row). $^{\ddagger}$LION's 2,048-point samples used for the distribution metrics are meshed directly (see text); the third row is the matching control.}
+\label{tab:benchmesh}
+\end{table}
+
+\paragraph{Results} SDFFlow obtained the best 1-NNA and MMD on both reference sets and the highest COV on the held-out set (Table~\ref{tab:bench}). On the validation+test reference, its COV of 56.1\% is 0.6 percentage points below that of 3DShape2VecSet (56.7\%), less than the variation between two generation runs (up to 3.2 points). On the held-out reference, its 1-NNA of 60.7\% is 3--5 points from the value between real shape sets (55.5--57.6\%); on validation+test it is 57.9\%, inside the real-to-real range (56.8--58.0\%). The two references are finite samples of the same distribution, and the real-to-real value itself moves between 55.5\% and 58.0\% with the reference, so we do not interpret the difference between 60.7\% and 57.9\%. PVD follows (62.8\%); LAS-Diffusion, PointFlow and DeepSDF reach 70--79\%, 3DShape2VecSet 87.5--87.8\% and LION 89.0--90.6\%. 3DShape2VecSet combines a high COV with the worst 1-NNA and MMD among the mesh-output models: its samples spread near many reference shapes, but, trained for only 0.84\% of its original updates, many have wrong proportions or retain layered artefacts, holes or floating fragments (Fig.~\ref{fig:benchsamples}), and its distances to the nearest training shape have a long right tail compared with real shapes (Fig.~\ref{fig:benchnn}).
+
+Whether a good distribution match comes from copying training shapes is checked with the near-copy rate (Table~\ref{tab:benchmesh}). SDFFlow's 6.0--6.5\% is slightly more than one point above real data (4.7--5.4\%); since it varied between 4.2\% and 7.8\% across the two runs, we do not judge this difference. LAS-Diffusion has the highest rate (7.8--9.0\%). 3DShape2VecSet, PointFlow, DeepSDF and LION have low rates (0.0--0.6\%), but also poor distribution metrics: rather than avoiding the training shapes, they produce shapes that lie off the data distribution. PVD ranks second in distribution metrics with a near-copy rate of 1.7--1.9\%. Fig.~\ref{fig:benchnn} shows, for every generated shape, the distance to the nearest training shape. SDFFlow's distribution nearly coincides with that of real unseen shapes (validation+test); LAS-Diffusion is shifted left (towards the training shapes), PVD, PointFlow and DeepSDF slightly right, and 3DShape2VecSet and LION have long right tails.
+
+For analysability, mesh-output and point-cloud models separate. The four mesh-output models are tetrahedrally meshable in 98.7--99.9\% of cases (SDFFlow and LAS-Diffusion 99.9\%, DeepSDF 99.6\%, 3DShape2VecSet 98.7\%); padding the grid raised the watertight rate of 3DShape2VecSet from 41\% to 99.3\%. LAS-Diffusion produced cleaner meshes than SDFFlow, with 100\% single body and 97.4\% watertight (SDFFlow: 84.6\% and 96.8\%). SDFFlow's single-body rate is measured before floating fragments are removed; meshing succeeds despite the fragments, but for analysis only the largest component should be kept, as the default sampling configuration does (Table~\ref{tab:train}). After Poisson reconstruction, PVD and PointFlow are tetrahedrally meshable in only 38--39\% of cases, far below the 88\% of real shapes meshed the same way.
+
+LION has the worst 1-NNA of all seven models. Its official sampler uses EMA weights of the prior (decay 0.9999); the EMA starts from the weights of the first update without warm-up, so after the 17,679 updates within the budget, the initial weights still carry a share of $0.9999^{17{,}679}\approx 17\%$. These weights produce only lumped blobs (1-NNA 99.5\%), so the reported values are sampled with the training weights. The resulting shapes follow the DeepJEB skeleton but smear holes and thin members (Fig.~\ref{fig:benchsamples}), and their median distance to the nearest training shape, $4.3$--$4.6\times10^{-3}$, is twice that of real shapes ($2.1\times10^{-3}$). In LION, each latent point becomes one output point, so 16,384 output points require 16,384 latent points; beyond the 2,048 points on which the prior was trained, the shape extent grows about threefold and the noise increases, so the meshing procedure of the other point-cloud models could not be applied. We therefore mesh the 2,048-point samples used for the distribution metrics and use, as a control, real shapes reduced to 2,048 points and meshed in the same way (61\% watertight, 91\% single body, 59\% tetrahedral meshing). LION exceeds this control (72\%, 91\%, 68\%), presumably because blunt shapes without thin members close easily from sparse points; this does not indicate good mesh quality of the generator.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig_bench_samples.png}
+\caption{Unconditional samples per model. Top row: real shapes from the test split. Each other row shows, without selection, the first six samples of one model's first run. All shapes are scaled to the same longest side and rendered from the same viewpoint, so a shape with floating fragments appears smaller. Point-cloud models are shown after Poisson reconstruction; for LION, the 2,048-point samples are meshed.}
+\label{fig:benchsamples}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig_bench_nntrain.png}
+\caption{Chamfer distance from each generated shape to its nearest training shape (850 shapes, two runs). Grey line: the same distance for real shapes unseen in training (342 validation+test shapes). Dashed line: the near-copy threshold (5th percentile of the same distance for held-out shapes); the fraction to its left is the near-copy rate. The rightmost bar collects values beyond the top 2\% of all distances.}
+\label{fig:benchnn}
+\end{figure}
+
+\subsection{Condition control}\label{sec:res-cond}
+
+\paragraph{CFG scale} On DeepJEB, raising the CFG scale worsened condition accuracy: the volume error of J3 was 2.5\% at $w=1$ and 4.3\% at $w=2$ (Table~\ref{tab:jebeval}), and on another checkpoint $w=3$ increased it from 8.5\% to 21.2\%. On the rebuilt MCB data, $w=2$ did help: it reduced the volume error from 1.6\% to 1.1\% and raised the single-body rate from 86\% to 97\% (below). Because the effect of the scale changes sign between datasets, the default stays at $w=1$, and condition accuracy is obtained with the tools of Section~\ref{sec:method-cond}.
+
+\paragraph{Correction tools} Table~\ref{tab:guidance} reports a preliminary DeepJEB experiment. Endpoint guidance alone reduced the median volume error from 7.6\% to 1.7\%, Newton correction alone to 0.28\%, and both together to 0.077\%. These values were measured on an earlier checkpoint.
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabular}{l r}
+\toprule
+Method & Median volume error \\
+\midrule
+Plain conditional sampling & 7.6\% \\
+Endpoint guidance (Eq.~\eqref{eq:guidance}) & 1.7\% \\
+Newton correction (Eq.~\eqref{eq:newton}) & 0.28\% \\
+Guidance + Newton correction & 0.077\% \\
+\bottomrule
+\end{tabular}
+\caption{Preliminary experiment with the condition-correction tools (DeepJEB, earlier checkpoint). \pend{[To be re-measured on the current model.]}}
+\label{tab:guidance}
+\end{table}
+
+\paragraph{Condition sweeps} On MCB (before rebuild), one noise was fixed and the condition was moved from the values of one real shape to those of another (Table~\ref{tab:csweep}, Fig.~\ref{fig:csweep}). Bounding-box dimensions were met within 5\%, area within 7--11\% and volume within 8--18\%, with a volume rank correlation of 0.83--0.96. The single-body rate along the path, however, was only 54--77\%. Intermediate conditions---for instance the bounding box halfway between an upright and a lying hex nut---are almost absent from the data: only 6 of 1,305 real shapes lie within 10\% of the intermediate box. When asked for a condition where the data has nothing, the model breaks the shape to meet it.
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabular}{l c}
+\toprule
+Metric & Three models, $\beta\in\{10^{-6},10^{-8},10^{-10}\}$ \\
+\midrule
+Bounding-box error & $<5\%$ \\
+Area error & 7--11\% \\
+Volume error & 8--18\% (8--12\% at $w=2$) \\
+Mean error over 5 conditions & 5.8--8.6\% (collapsed model 14--16\%) \\
+Volume rank correlation & 0.83--0.96 \\
+Single body along the path & 54--77\% (54--64\% at $w=2$) \\
+\bottomrule
+\end{tabular}
+\caption{Condition sweeps (MCB before rebuild, 8 paths $\times$ 9 steps, $w\in\{1,2\}$). Ranges span the three models and both scales.}
+\label{tab:csweep}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig_csweep.png}
+\caption{Condition sweep from hex nut 443 (upright) to hex nut 938 (lying), one noise. Rows: three models $\times$ $w\in\{1,2\}$; columns: nine steps. The endpoints match the real shapes well, but almost every row breaks at steps 0.25--0.5. Labels above each cell: step, number of bodies (b), number of holes (g).}
+\label{fig:csweep}
+\end{figure}
+
+\paragraph{Rebuilt MCB} The model was retrained with orientation alignment, defect repair, 11 conditions (three extents, volume, area, five-way type one-hot, number of holes), a clip of $\pm10$ and per-dimension dropout (Fig.~\ref{fig:mcbrebuild}). The stage-1 validation error was $1.51\times10^{-3}$ (not comparable with the $3.17\times10^{-3}$ of C3, which uses a different validation set). Sampling with the true conditions of 64 validation shapes gave
+\begin{itemize}
+\item no nut without a hole, and the correct number of holes in 94--95\% of shapes;
+\item a median volume error of 1.6\% at $w=1$, 1.1\% at $w=2$ and 34.7\% without conditions (height error 1.1\% / 0.6\% / 37.6\%);
+\item a single-body rate of 86\% at $w=1$ and 97\% at $w=2$, ignoring fragments with less than 0.5\% of the surface area (94\% for stage-1 reconstruction and 89\% without conditions).
+\end{itemize}
+In a noise-slerp interpolation with only the type condition set to hex and all others left free, all seven shapes were single bodies.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig_mcb_rebuild.png}
+\caption{Rebuilt MCB, per-shape distributions (one sample per validation shape, 64 shapes). (a) Changes to the data and stage-1 validation error. (b) Number of holes minus true number of holes. (c) Number of components, ignoring fragments with less than 0.5\% of the surface area. (d) Relative volume error (closed shapes only). Blue: stage-1 reconstruction; orange and dark orange: sampling with the 11 true conditions at $w=1$ and $w=2$; grey: unconditional sampling.}
+\label{fig:mcbrebuild}
+\end{figure}
+
+\subsection{Interpolation and shape orientation}\label{sec:res-interp}
+
+On MCB before the rebuild, the factor that most affected interpolation paths was not the nut type but its orientation (Table~\ref{tab:orient}). With both endpoints in the same orientation the median jump index was 2.52; with different orientations it was 5.31, about twice as large. The same gap appeared for pairs of the same type (2.21 versus 5.09) and of different types (3.14 versus 5.39). The model learned upright nuts, nuts lying along $x$ and nuts lying along $y$ as separate clusters, and paths between clusters flip at once in the middle (Fig.~\ref{fig:orient}). DeepJEB, in which all shapes share one orientation, does not have this problem.
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabular}{l r r r}
+\toprule
+Endpoint orientations & Paths & Median jump index & Jump $>3$ \\
+\midrule
+Same & 66 & 2.52 & 39\% \\
+Different & 54 & 5.31 & 78\% \\
+\bottomrule
+\end{tabular}
+\caption{Jump index by endpoint orientation (MCB before rebuild, all models and path types pooled). A path is counted as ``different'' if either endpoint is oblique.}
+\label{tab:orient}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig_orient.png}
+\caption{Shape orientation. (a) Hole-axis direction per MCB type ($z$ / $x$ / $y$ / oblique). (b) In DeepJEB all shapes share the same three principal axes.}
+\label{fig:orient}
+\end{figure}
+
+We also compared ways of using the condition along a path (Table~\ref{tab:condcmp}). Fixing a single condition makes paths smooth (jump index 7.49$\rightarrow$2.44), but the two endpoints become nearly the same shape (endpoint difference 0.71--0.73$\rightarrow$0.09--0.19) and interpolation loses its meaning, because the five MCB conditions almost determine the shape. Inversion interpolation between two real shapes with the condition moved along changed most evenly (jump index 3.28--4.70$\rightarrow$1.96--2.33, largest single change 0.57--0.64$\rightarrow$0.48--0.49).
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabularx}{\textwidth}{L l l}
+\toprule
+Path & Median jump index & Largest single change \\
+\midrule
+(a) Noise pair: empty condition $\rightarrow$ one fixed condition & 7.49$\rightarrow$2.44, 3.14$\rightarrow$2.36 & endpoint difference 0.71--0.73$\rightarrow$0.09--0.19 \\
+(b) Inverted real pair: empty condition $\rightarrow$ condition also moved & 3.28$\rightarrow$1.96, 4.70$\rightarrow$2.33 & 0.57--0.64$\rightarrow$0.48--0.49 \\
+(c) Condition sweep only & (not interpretable) & 0.68--0.72 \\
+\bottomrule
+\end{tabularx}
+\caption{Three ways of using the condition (MCB before rebuild). Changes are per-path medians of $1-\mathrm{IoU}$. In (c) all neighbouring changes are large, which makes the jump index small, so the largest single change is used instead.}
+\label{tab:condcmp}
+\end{table}
+
+\subsection{Failure analysis}\label{sec:res-fail}
+
+\paragraph{Encoder bottleneck} On MCB (before rebuild, $\beta=10^{-6}$), the ratio of validation to training SDF error was 3.6 (4.7 after removing duplicates) but varied strongly by type (hex 1.05, lock 2.4, castle 10). All six validation shapes that actually produced detached fragments were castle nuts (probability of such a concentration by chance: 0.03\%). Wall thickness played no role (rank correlation $-0.02$).
+Optimising the latent directly against the decoder (1,000 steps) brought the error down to 1.04--1.09 times the ground-truth-grid level. The decoder can thus represent castle nuts; the bottleneck is the encoder, which fails to map unseen castle nuts to those latents. Where reconstruction accuracy matters, this latent refinement should be enabled.
+
+\paragraph{Limits of the ground truth} Extracting the ground-truth SDF on the same $128^3$ grid yields a single-body rate of only 90.8\%, and 66.7\% for castle nuts alone. Single-body rates of generated shapes must be read against this upper bound; a grid that misses a thin wall is not a failure of the generative model.
+
+\paragraph{Data defects} During the MCB rebuild we found defects in the ground-truth meshes. In 270 shapes, including 86\% of the castle nuts, the surface had holes, and SDF sign computation sealed the bore, turning them into ``nuts without a hole'' in the ground truth. The rebuild rejects any MeshFix repair that discards too much of the surface (a coverage check) and repairs castle nuts with a winding-number sign test instead; with these changes the number of hole-free ground-truth nuts fell from 77 to 3, and the retrained model generated no hole-free nut at all (Section~\ref{sec:res-cond}). Part of the defects in generated shapes was the model faithfully learning defects of the data.
+
+\paragraph{Validation duplicates} MCB has no parent information and was split at random; 27 of the 130 validation shapes duplicated training shapes, so validation scores may be optimistic. DeepJEB avoids this by its parent-grouped split.
+
+%=====================================================================
+\section{Discussion}\label{sec:discussion}
+%=====================================================================
+
+\subsection{What is standard and what is not}
+
+The SDFFlow network combines the encoder of 3DShape2VecSet, the SDF decoder of Hunyuan3D-2, the rectified-flow objective and timestep distribution of TripoSG and SD3, and the AdaLN-Zero blocks of DiT; this combination itself already exists in Hunyuan3D-2 and TripoSG (Table~\ref{tab:prior}).
+What differs is the response to problems created by the data scale. Large models fill their latent space densely with $10^5$ or more assets, so collapse and pull towards training shapes are less visible and are not reported. With a few thousand shapes or fewer, these two problems governed generation quality (Sections~\ref{sec:res-kl} and \ref{sec:res-tsize}).
+Condition correction and the solver-in-the-loop search turn the generator into a design tool. Endpoint guidance \cite{bansal2024universal,feng2025guidance}, noise-space optimisation \cite{benhamu2024dflow,jajal2025evolutionary} and shape inverse design \cite{threedid2025} each exist; SDFFlow connects them to descriptors calibrated against marching-cubes measurements and to a real FE solver.
+
+\subsection{Guidelines for small engineering datasets}\label{sec:guide}
+
+\begin{enumerate}
+\item \textbf{Compute the KL budget first.} Keep $\beta\,T\,d\le10^{-3}$, and monitor the fraction of active latent dimensions during epochs 50--150.
+\item \textbf{Compare the number of latent elements with the number of training shapes.} If $D$ is tens of times the number of shapes, use $K=8$ posterior draws and the timestep shift. If the pull index still exceeds 0.3, reduce $T$.
+\item \textbf{Align orientations.} Shapes of one type in different orientations are learned as different clusters; align by principal axes of inertia first.
+\item \textbf{Inspect the ground-truth meshes.} Holed surfaces corrupt SDF signs, and the model learns the defect. Record the single-body rate of the ground-truth grid as the upper bound for generation.
+\item \textbf{Split by parent.} Splitting data with sibling variants at random inflates validation scores.
+\item \textbf{Keep the CFG scale at 1.} Obtain condition accuracy from candidate ranking, endpoint guidance and Newton correction.
+\item \textbf{Do not request conditions absent from the data.} Conditions outside the training distribution, such as the middle of a condition sweep, break shapes.
+\item \textbf{Make the noise the design variable.} Editing latents directly leaves the region the decoder has seen; build the noise chart so that it is standard Gaussian at every point, as in Eq.~\eqref{eq:chart}.
+\end{enumerate}
+
+\subsection{Limitations}
+
+\begin{itemize}
+\item The evaluation sets of Sections~\ref{sec:res-kl}--\ref{sec:res-fail} are small (16--64 shapes), and most measurements use one seed and one split. Seed-to-seed variation reaches about 20 percentage points (Section~\ref{sec:res-tsize}), so differences below 10 points were not judged.
+\item The experiment groups use different defaults (Table~\ref{tab:runs}). For example, the interpolation and condition-sweep analyses (E5) were made with $T=32$ models on MCB before the rebuild and may not transfer unchanged to the current default.
+\item The evaluation metrics are mostly geometric. The distribution of structural performance of generated shapes was not compared with that of the training shapes.
+\item A $128^3$ grid misses thin walls and can underestimate the single-body rate.
+\item On DrivAerML, even the new default is pulled towards training shapes (0.48). The appropriate $T$ for datasets of a few hundred shapes remains open.
+\item The values of the condition-correction tools (Table~\ref{tab:guidance}) are preliminary results on an earlier checkpoint.
+\item The design search uses tet4 linear statics, so absolute stresses are unreliable and only relative rankings are used. This paper describes the search method only and does not report the performance of designs obtained with it.
+\item The comparison with existing models (Section~\ref{sec:res-bench}) is not one between converged models. Under the two-GPU-day cap the baselines received 0.84--28\% of their original updates, while SDFFlow received 100\% and exceeded the cap by about 10\%. SDFFlow's settings were tuned on data of this kind, whereas the baselines used their ShapeNet recipes unchanged. The comparison covers a single dataset (DeepJEB) and a single training run per model.
+\end{itemize}
+
+%=====================================================================
+\section{Conclusion}\label{sec:conclusion}
+%=====================================================================
+
+SDFFlow makes a standard VecSet SDF VAE with a flow-matching prior usable on a few hundred to a few thousand engineering shapes. In stage 1, a deterministic start, a posterior-noise ramp, a relative standard-deviation floor and the KL budget $\beta\,T\,d\le10^{-3}$ prevent latent collapse. In stage 2, eight posterior draws per shape and a latent-size-dependent timestep shift remove the pull towards training shapes and the shape breakage of large latents: on DeepJEB with $T=512$, the unconditional single-body rate rose from 31\% to 84\% and the volume error fell from 8.3\% to 2.0\%. With these settings as the new default, volume errors of 1.4--1.7\% and a pull index of 0.08 were reproduced on DeepJEB and MCB. Against six public generators under the same two-GPU-day budget, SDFFlow had the best 1-NNA and MMD (and the highest COV or within 0.6 points of it) with a near-copy rate close to that of real data; since the baselines received only 0.84--28\% of their original updates under this budget, this is not a ranking of converged models.
+For condition control, calibrated differentiable descriptors drive guidance and Newton correction in place of a larger CFG scale, and for design search, CMA-ES in a noise chart that preserves the standard Gaussian calls real meshing and FE analysis directly.
+The failure analysis showed that shape orientation, the encoder bottleneck and defects in the ground-truth meshes strongly shaped the generated results. No controlled comparison against architectural changes was made, so their effect is not measured against that of architecture; still, on small engineering datasets, data curation and evaluation protocol deserve attention before the architecture is changed.
+
+\section*{CRediT authorship contribution statement}
+\pend{To be completed according to the journal policy.}
+
+\section*{Declaration of competing interest}
+\pend{To be completed according to the journal policy.}
+
+\section*{Data availability}
+\pend{To be completed according to the journal policy.}
+
+\bibliographystyle{elsarticle-num}
+\bibliography{sdfflow_refs}
+
+\end{document}

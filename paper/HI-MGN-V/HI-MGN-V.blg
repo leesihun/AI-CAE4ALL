@@ -1,0 +1,68 @@
+This is BibTeX, Version 0.99e
+Capacity: max_strings=200000, hash_size=200000, hash_prime=170003
+The top-level auxiliary file: HI-MGN-V.aux
+Reallocating 'name_of_file' (item size: 1) to 15 items.
+The style file: elsarticle-num.bst
+Reallocating 'name_of_file' (item size: 1) to 11 items.
+Database file #1: references.bib
+Warning--empty pages in pfaff2021mesh
+Warning--empty pages in kendall2017uncertainties
+Warning--empty pages in lino2025distributions
+Warning--empty pages in sohn2015cvae
+Warning--empty pages in goodfellow2014generative
+Warning--empty pages in lipman2023flow
+Warning--empty pages in lienen2024turbdiff
+Warning--empty pages in oskarsson2024graphefm
+Warning--empty pages in minartz2023epns
+Warning--empty pages in perez2018film
+Warning--empty pages in peebles2023dit
+Warning--empty pages in kingma2014vae
+Warning--empty pages in liu2023rectified
+Warning--empty pages in karras2022edm
+Warning--empty pages in tolstikhin2018wae
+Warning--empty pages in vahdat2021lsgm
+Warning--empty pages in dai2019diagnosing
+Warning--empty pages in rombach2022latent
+Warning--empty pages in lakshminarayanan2017simple
+You've used 72 entries,
+            2952 wiz_defined-function locations,
+            1092 strings with 19818 characters,
+and the built_in function-call counts, 22875 in all, are:
+= -- 2089
+> -- 858
+< -- 19
++ -- 334
+- -- 262
+* -- 1714
+:= -- 3111
+add.period$ -- 86
+call.type$ -- 72
+change.case$ -- 83
+chr.to.int$ -- 0
+cite$ -- 91
+duplicate$ -- 765
+empty$ -- 2683
+format.name$ -- 332
+if$ -- 5952
+int.to.chr$ -- 0
+int.to.str$ -- 72
+missing$ -- 59
+newline$ -- 276
+num.names$ -- 72
+pop$ -- 580
+preamble$ -- 1
+purify$ -- 0
+quote$ -- 0
+skip$ -- 1416
+stack$ -- 0
+substring$ -- 857
+swap$ -- 176
+text.length$ -- 19
+text.prefix$ -- 0
+top$ -- 0
+type$ -- 0
+warning$ -- 19
+while$ -- 134
+width$ -- 74
+write$ -- 669
+(There were 19 warnings)

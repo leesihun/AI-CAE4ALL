@@ -1,0 +1,9 @@
+eq_stress
+eq_stress_g
+eq_flutter
+eq_flutter_g
+eq_gust
+eq_gust_s
+eq_mass
+eq_loss
+eq_opt

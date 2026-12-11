@@ -226,8 +226,8 @@ is_fields() {   # jid -> 0 when it scores whole fields (field_scores.py); eflow*
 # scored at k = 64 against the same n - k reference states (plots.py --k). EllipseFlow
 # needs no cap: every method has >= n / 2 draws per simulation (det's one is repeated).
 SHELL_QOI_K=64
-qoi_k_args() {  # i -> "--k 64" for a Shell QoI row, else nothing
-    is_foreign "$1" && ! is_fields "${JOB_IDS[$1]}" && echo "--k $SHELL_QOI_K"
+qoi_k_args() {  # i -> "--k 64" for a Shell QoI row (r16 / r17's, or this round's hybrid_e440), else nothing
+    ! is_fields "${JOB_IDS[$1]}" && echo "--k $SHELL_QOI_K"
 }
 is_post() {     # jid -> 0 for the posterior encoder's fields (lane c)
     case "$1" in post_*) return 0 ;; esac; return 1
@@ -634,7 +634,7 @@ print('ok' if have.lower() == os.environ['MPS_WANT'].lower() else 'the client la
     echo
     if [ -n "${MGNV_PYTHON:-}" ]; then   # Shell QoI rows finished in r16 / r17 are skipped above: rescore at k = 64
         for i in "${!JOB_IDS[@]}"; do
-            [ -n "$(qoi_k_args "$i")" ] || continue
+            is_foreign "$i" && [ -n "$(qoi_k_args "$i")" ] || continue
             "$MGNV_PYTHON" -B "$(cfg_round_dir "$i")/../plots.py" "$(cfg_round_dir "$i")" "${JOB_IDS[$i]}" --no-loss \
                 $(qoi_k_args "$i") > "$LOG_ROOT/${JOB_IDS[$i]}.plots_k.out" 2>&1 \
                 || echo "  ${JOB_IDS[$i]}: plots.py --k failed -- $LOG_ROOT/${JOB_IDS[$i]}.plots_k.out"

@@ -1,0 +1,276 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\emailauthor{kevin1007kr@gmail.com}{SiHun Lee}
+\emailauthor{shkang@sejong.ac.kr}{Seung-Hoon Kang\corref {cor1}}
+\Newlabel{cor1}{1}
+\Newlabel{1}{a}
+\Newlabel{2}{b}
+\citation{lee2024hvae,lee2025physics}
+\citation{lu2021learning,li2023fourier}
+\citation{wu2024transolver}
+\citation{pfaff2021mesh}
+\citation{derkiureghian2009aleatory}
+\@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{2}{section.1}\protected@file@percent }
+\newlabel{sec:intro}{{1}{2}{Introduction}{section.1}{}}
+\citation{ghanem1991stochastic,xiu2002wiener,stefanou2009stochastic}
+\citation{sacks1989design,rasmussen2006gaussian,higdon2008computer}
+\citation{tripathy2018deepuq,zhu2018bayesian}
+\citation{ankenman2010stochastic}
+\citation{koenker1978regression}
+\citation{zhu2021glam,zhu2023spce,luthen2023spectral,shen2025engression}
+\citation{bishop1994mixture,han2026multimodal}
+\citation{kendall2017uncertainties}
+\citation{lino2025distributions}
+\citation{sohn2015cvae}
+\citation{goodfellow2014generative}
+\citation{ho2020denoising}
+\citation{lipman2023flow}
+\citation{yang2019conditional,silionis2024deep,park2026dll}
+\citation{hendriks2025equivariant,zimmel2026bifork}
+\citation{lienen2024turbdiff,molinaro2024gencfd,liu2024uncertainty}
+\citation{price2025gencast,alet2025fgn,lang2024aifscrps,oskarsson2024graphefm}
+\citation{lino2025distributions}
+\citation{song2026pifm}
+\citation{lino2026sar}
+\citation{kuai2026matern}
+\citation{wang2026geolamp}
+\citation{dahlinger2023ltsgns,minartz2023epns}
+\citation{alet2025fgn}
+\citation{schreck2025sdl,buhmann2023epicgan,buhmann2023caloclouds,schnake2024calopointflow2}
+\citation{yang2019conditional}
+\citation{silionis2024deep}
+\citation{zimmel2026bifork}
+\citation{molinaro2024gencfd}
+\citation{park2026dll}
+\citation{hendriks2025equivariant}
+\citation{zimmel2026bifork}
+\citation{lienen2024turbdiff}
+\citation{liu2024uncertainty}
+\citation{song2026pifm}
+\citation{lino2025distributions}
+\citation{lino2026sar}
+\citation{lee2026himgn}
+\citation{pfaff2021mesh}
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Generative surrogates of physical fields. {\fontfamily  {pzd}\fontencoding  {U}\fontseries  {m}\fontshape  {n}\selectfont  \char 51}: met; {\fontfamily  {pzd}\fontencoding  {U}\fontseries  {m}\fontshape  {n}\selectfont  \char 55}: not met, met only in part, or not reported. FM: flow matching.}}{5}{table.1}\protected@file@percent }
+\newlabel{tab:properties}{{1}{5}{Generative surrogates of physical fields. \yes : met; \no : not met, met only in part, or not reported. FM: flow matching}{table.1}{}}
+\citation{lee2026himgn}
+\@writefile{toc}{\contentsline {section}{\numberline {2}Methodology}{7}{section.2}\protected@file@percent }
+\newlabel{sec:method}{{2}{7}{Methodology}{section.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}Model definition}{7}{subsection.2.1}\protected@file@percent }
+\newlabel{sec:problem}{{2.1}{7}{Model definition}{subsection.2.1}{}}
+\newlabel{eq:generator}{{1}{7}{Model definition}{equation.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}Architecture}{7}{subsection.2.2}\protected@file@percent }
+\newlabel{sec:arch}{{2.2}{7}{Architecture}{subsection.2.2}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces Framework of HI-MGN-V in training and inference.}}{8}{figure.1}\protected@file@percent }
+\newlabel{fig:framework}{{1}{8}{Framework of HI-MGN-V in training and inference}{figure.1}{}}
+\citation{lee2026himgn}
+\newlabel{eq:edge_update}{{2}{9}{Architecture}{equation.2}{}}
+\newlabel{eq:node_update}{{3}{9}{Architecture}{equation.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.3}Probabilistic extension}{9}{subsection.2.3}\protected@file@percent }
+\newlabel{sec:prob}{{2.3}{9}{Probabilistic extension}{subsection.2.3}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2.3.1}Latent variable}{9}{subsubsection.2.3.1}\protected@file@percent }
+\newlabel{sec:placement}{{2.3.1}{9}{Latent variable}{subsubsection.2.3.1}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Architecture of HI-MGN-V: (a) graph network with the hierarchical processor, (b) FPS--Voronoi hierarchy and coarse-to-fine graph, (c) latent modulation of a message passing block, (d) part of the latent variable read by each node, and (e) posterior encoder and flow-matching prior.}}{10}{figure.2}\protected@file@percent }
+\newlabel{fig:arch}{{2}{10}{Architecture of HI-MGN-V: (a) graph network with the hierarchical processor, (b) FPS--Voronoi hierarchy and coarse-to-fine graph, (c) latent modulation of a message passing block, (d) part of the latent variable read by each node, and (e) posterior encoder and flow-matching prior}{figure.2}{}}
+\citation{perez2018film,peebles2023dit}
+\citation{kingma2014vae}
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Latent placements of HI-MGN-V.}}{11}{table.2}\protected@file@percent }
+\newlabel{tab:placement}{{2}{11}{Latent placements of HI-MGN-V}{table.2}{}}
+\newlabel{eq:mod}{{4}{11}{Latent variable}{equation.4}{}}
+\newlabel{eq:mod_out}{{6}{11}{Latent variable}{equation.6}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2.3.2}Posterior encoder}{11}{subsubsection.2.3.2}\protected@file@percent }
+\newlabel{sec:encoder}{{2.3.2}{11}{Posterior encoder}{subsubsection.2.3.2}{}}
+\citation{lipman2023flow,liu2023rectified}
+\citation{karras2022edm}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2.3.3}Conditional flow-matching prior}{12}{subsubsection.2.3.3}\protected@file@percent }
+\newlabel{sec:prior}{{2.3.3}{12}{Conditional flow-matching prior}{subsubsection.2.3.3}{}}
+\newlabel{eq:path}{{7}{12}{Conditional flow-matching prior}{equation.7}{}}
+\newlabel{eq:fm}{{8}{12}{Conditional flow-matching prior}{equation.8}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.4}Loss and training}{12}{subsection.2.4}\protected@file@percent }
+\newlabel{sec:training}{{2.4}{12}{Loss and training}{subsection.2.4}{}}
+\newlabel{eq:loss}{{9}{12}{Loss and training}{equation.9}{}}
+\citation{gretton2012kernel,zhao2019infovae,tolstikhin2018wae}
+\citation{vahdat2021lsgm}
+\citation{dai2019diagnosing,rombach2022latent,lino2025distributions}
+\citation{gneiting2007strictly}
+\newlabel{eq:mmd}{{10}{13}{Loss and training}{equation.10}{}}
+\@writefile{loa}{\contentsline {algorithm}{\numberline {1}{\ignorespaces Two-phase training of HI-MGN-V.}}{14}{algorithm.1}\protected@file@percent }
+\newlabel{alg:train}{{1}{14}{Loss and training}{algorithm.1}{}}
+\citation{lino2025distributions,lino2026sar}
+\citation{lee2026himgn}
+\citation{lino2025distributions}
+\citation{lino2026sar}
+\citation{lino2025distributions,lino2026sar}
+\@writefile{toc}{\contentsline {section}{\numberline {3}Numerical examples}{16}{section.3}\protected@file@percent }
+\newlabel{sec:numerical}{{3}{16}{Numerical examples}{section.3}{}}
+\@writefile{toc}{\contentsline {paragraph}{Compared models}{16}{section*.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Training}{16}{section*.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Evaluation metrics}{16}{section*.3}\protected@file@percent }
+\citation{luthen2023spectral,kansal2023evaluating}
+\citation{lino2025distributions}
+\newlabel{eq:areal}{{11}{17}{Evaluation metrics}{equation.11}{}}
+\newlabel{eq:w2field}{{12}{17}{Evaluation metrics}{equation.12}{}}
+\citation{lino2025distributions,lino2026sar}
+\citation{lino2025distributions,lino2026sar}
+\citation{lino2025distributions,lino2026sar}
+\citation{lee2026himgn}
+\citation{lino2025distributions}
+\citation{lino2026sar}
+\citation{hutchinson1970postbuckling}
+\citation{nasa1968sp8007,gerasimidis2018knockdown}
+\citation{wagner2025structured}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Ellipse flow}{18}{subsection.3.1}\protected@file@percent }
+\newlabel{sec:ellipse}{{3.1}{18}{Ellipse flow}{subsection.3.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{Problem and data}{18}{section*.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Settings and metrics}{18}{section*.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Results}{18}{section*.6}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Scores on the EllipseFlow benchmark. The scores of the benchmark are means over the 50 test simulations, and those of this work are aggregated as described in Section~\ref {sec:numerical}. Higher is better for $R^2$, lower is better for the Wasserstein distances, and 1 is ideal for $\mathcal  {R}$. For the reference states alone, the Wasserstein distances are those between the two halves of the states.}}{19}{table.3}\protected@file@percent }
+\newlabel{tab:ellipse}{{3}{19}{Scores on the EllipseFlow benchmark. The scores of the benchmark are means over the 50 test simulations, and those of this work are aggregated as described in Section~\ref {sec:numerical}. Higher is better for $R^2$, lower is better for the Wasserstein distances, and 1 is ideal for $\mathcal {R}$. For the reference states alone, the Wasserstein distances are those between the two halves of the states}{table.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Post-buckling of cylindrical shells}{19}{subsection.3.2}\protected@file@percent }
+\newlabel{sec:dataset}{{3.2}{19}{Post-buckling of cylindrical shells}{subsection.3.2}{}}
+\@writefile{toc}{\contentsline {paragraph}{Problem}{19}{section*.7}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Dataset}{19}{section*.8}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces Shell-buckling test case: (a) geometry and boundary conditions, and (b) section through the dimple imperfection of amplitude $a$ and width $l_c$.}}{20}{figure.3}\protected@file@percent }
+\newlabel{fig:geom}{{3}{20}{Shell-buckling test case: (a) geometry and boundary conditions, and (b) section through the dimple imperfection of amplitude $a$ and width $l_c$}{figure.3}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces Shell-buckling dataset.}}{20}{table.4}\protected@file@percent }
+\newlabel{tab:dataset}{{4}{20}{Shell-buckling dataset}{table.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{Scatter of the response}{20}{section*.9}\protected@file@percent }
+\citation{lakshminarayanan2017simple,blundell2015weight,gal2016dropout}
+\citation{lino2025distributions}
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Three of the 64 FE analyses of one geometry ($\lambda =0.82$): dimple imperfection on the unrolled shell (left) and resulting displacement field (right). The shell (a) does not buckle, (b) buckles at the dimple, and (c) buckles around the whole circumference. The circle marks the dimple.}}{21}{figure.4}\protected@file@percent }
+\newlabel{fig:dimples}{{4}{21}{Three of the 64 FE analyses of one geometry ($\lambda =0.82$): dimple imperfection on the unrolled shell (left) and resulting displacement field (right). The shell (a) does not buckle, (b) buckles at the dimple, and (c) buckles around the whole circumference. The circle marks the dimple}{figure.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{Settings}{21}{section*.10}\protected@file@percent }
+\citation{lee2026himgn}
+\citation{lino2025distributions}
+\citation{lino2026sar}
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces Scatter of the FE results: (a) peak displacement of the 64 analyses of the geometry of Fig.~\ref {fig:dimples} against the dimple amplitude, with its histogram, and (b) fraction of buckled analyses against the load ratio $\lambda $ for the 210 geometries. The dashed line in (a) is the buckling threshold, and the circle in (b) marks the geometry of (a).}}{22}{figure.5}\protected@file@percent }
+\newlabel{fig:diag}{{5}{22}{Scatter of the FE results: (a) peak displacement of the 64 analyses of the geometry of Fig.~\ref {fig:dimples} against the dimple amplitude, with its histogram, and (b) fraction of buckled analyses against the load ratio $\lambda $ for the 210 geometries. The dashed line in (a) is the buckling threshold, and the circle in (b) marks the geometry of (a)}{figure.5}{}}
+\@writefile{toc}{\contentsline {paragraph}{Evaluation metrics}{22}{section*.11}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Results}{22}{section*.12}\protected@file@percent }
+\citation{lee2026himgn}
+\citation{lino2025distributions}
+\citation{lino2026sar}
+\citation{kingma2014vae,sohn2015cvae}
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces Probabilistic accuracy on the inference set of the shell-buckling example ($\mathcal  {R}$: mean over geometries; $W_2$: root mean square over geometries; 1 is ideal for $\mathcal  {R}$, lower is better for $W_2$). For the FE results alone, the Wasserstein distances are those between two halves of the FE analyses.}}{23}{table.5}\protected@file@percent }
+\newlabel{tab:main}{{5}{23}{Probabilistic accuracy on the inference set of the shell-buckling example ($\mathcal {R}$: mean over geometries; $W_2$: root mean square over geometries; 1 is ideal for $\mathcal {R}$, lower is better for $W_2$). For the FE results alone, the Wasserstein distances are those between two halves of the FE analyses}{table.5}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces Computational cost in the shell-buckling example on a single NVIDIA GeForce RTX 3090 GPU.}}{23}{table.6}\protected@file@percent }
+\newlabel{tab:cost}{{6}{23}{Computational cost in the shell-buckling example on a single NVIDIA GeForce RTX 3090 GPU}{table.6}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {4}Ablation study}{23}{section.4}\protected@file@percent }
+\newlabel{sec:ablation}{{4}{23}{Ablation study}{section.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{Latent placement}{23}{section*.13}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Regularizer}{23}{section*.14}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Learned prior}{24}{section*.15}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces Ablation results on the inference set of the shell-buckling example (1 is ideal for $\mathcal  {R}$, lower is better for $W_2$).}}{24}{table.7}\protected@file@percent }
+\newlabel{tab:ablation}{{7}{24}{Ablation results on the inference set of the shell-buckling example (1 is ideal for $\mathcal {R}$, lower is better for $W_2$)}{table.7}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces Latent placements on the EllipseFlow benchmark (1 is ideal for $\mathcal  {R}$, lower is better for $W_2$).}}{24}{table.8}\protected@file@percent }
+\newlabel{tab:ablation_flow}{{8}{24}{Latent placements on the EllipseFlow benchmark (1 is ideal for $\mathcal {R}$, lower is better for $W_2$)}{table.8}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5}Conclusions}{24}{section.5}\protected@file@percent }
+\newlabel{sec:conclusion}{{5}{24}{Conclusions}{section.5}{}}
+\@writefile{toc}{\let\numberline\tmptocnumberline}
+\@writefile{toc}{\contentsline {section}{\numberline {Appendix~A}Training settings}{25}{appendix.A}\protected@file@percent }
+\newlabel{app:hyper}{{Appendix~A}{25}{Training settings}{appendix.A}{}}
+\@writefile{toc}{\contentsline {paragraph}{Node features and hierarchy}{25}{section*.18}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {A.1}{\ignorespaces Training and model settings of HI-MGN-V common to the two examples.}}{26}{table.appA.1}\protected@file@percent }
+\newlabel{tab:hyper}{{A.1}{26}{Training and model settings of HI-MGN-V common to the two examples}{table.appA.1}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {A.2}{\ignorespaces Settings of HI-MGN-V that differ between the examples. In the shell-buckling example, the meshes are rotated about the cylinder axis and reflected in $x$ and $y$ at random.}}{26}{table.appA.2}\protected@file@percent }
+\newlabel{tab:hyper_ex}{{A.2}{26}{Settings of HI-MGN-V that differ between the examples. In the shell-buckling example, the meshes are rotated about the cylinder axis and reflected in $x$ and $y$ at random}{table.appA.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {A.3}{\ignorespaces Numbers of parameters of HI-MGN-V in the shell-buckling example. The deterministic HI-MGN with the same processor has 4,667,523 parameters.}}{26}{table.appA.3}\protected@file@percent }
+\newlabel{tab:params}{{A.3}{26}{Numbers of parameters of HI-MGN-V in the shell-buckling example. The deterministic HI-MGN with the same processor has 4,667,523 parameters}{table.appA.3}{}}
+\citation{lino2025distributions}
+\@writefile{toc}{\contentsline {paragraph}{Regularizer}{27}{section*.19}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Prior}{27}{section*.20}\protected@file@percent }
+\newlabel{eq:std}{{A.4}{27}{Prior}{equation.A.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{Number of epochs}{27}{section*.21}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{LDGN and SAR}{27}{section*.22}\protected@file@percent }
+\citation{lino2025distributions}
+\@writefile{lot}{\contentsline {table}{\numberline {A.4}{\ignorespaces QoI distribution distance $W_2^{\mathrm  {QoI}}$ of the hybrid model in the shell-buckling example for different numbers of epochs.}}{28}{table.appA.4}\protected@file@percent }
+\newlabel{tab:epochs}{{A.4}{28}{QoI distribution distance $W_2^{\mathrm {QoI}}$ of the hybrid model in the shell-buckling example for different numbers of epochs}{table.appA.4}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {Appendix~B}Dataset details}{28}{appendix.B}\protected@file@percent }
+\newlabel{app:dataset}{{Appendix~B}{28}{Dataset details}{appendix.B}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {B.1}{\ignorespaces Datasets of the two numerical examples. A case is a flow simulation or a shell geometry.}}{28}{table.appB.1}\protected@file@percent }
+\newlabel{tab:datasets}{{B.1}{28}{Datasets of the two numerical examples. A case is a flow simulation or a shell geometry}{table.appB.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{Finite element model}{28}{section*.23}\protected@file@percent }
+\bibstyle{elsarticle-num}
+\bibdata{references}
+\@writefile{toc}{\contentsline {paragraph}{Imperfection}{29}{section*.24}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Geometries}{29}{section*.25}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {B.1}{\ignorespaces Geometries of the training data and of the inference set in the four design variables.}}{29}{figure.appB.1}\protected@file@percent }
+\newlabel{fig:eval}{{B.1}{29}{Geometries of the training data and of the inference set in the four design variables}{figure.appB.1}{}}
+\bibcite{lee2024hvae}{{1}{}{{}}{{}}}
+\bibcite{lee2025physics}{{2}{}{{}}{{}}}
+\bibcite{lu2021learning}{{3}{}{{}}{{}}}
+\bibcite{li2023fourier}{{4}{}{{}}{{}}}
+\bibcite{wu2024transolver}{{5}{}{{}}{{}}}
+\@writefile{lot}{\contentsline {table}{\numberline {B.2}{\ignorespaces Geometries of the inference set with 256 FE analyses each ($\lambda $: load ratio; $P_b$: FE buckling probability).}}{30}{table.appB.2}\protected@file@percent }
+\newlabel{tab:ood}{{B.2}{30}{Geometries of the inference set with 256 FE analyses each ($\lambda $: load ratio; $P_b$: FE buckling probability)}{table.appB.2}{}}
+\bibcite{pfaff2021mesh}{{6}{}{{}}{{}}}
+\bibcite{derkiureghian2009aleatory}{{7}{}{{}}{{}}}
+\bibcite{ghanem1991stochastic}{{8}{}{{}}{{}}}
+\bibcite{xiu2002wiener}{{9}{}{{}}{{}}}
+\bibcite{stefanou2009stochastic}{{10}{}{{}}{{}}}
+\bibcite{sacks1989design}{{11}{}{{}}{{}}}
+\bibcite{rasmussen2006gaussian}{{12}{}{{}}{{}}}
+\bibcite{higdon2008computer}{{13}{}{{}}{{}}}
+\bibcite{tripathy2018deepuq}{{14}{}{{}}{{}}}
+\bibcite{zhu2018bayesian}{{15}{}{{}}{{}}}
+\bibcite{ankenman2010stochastic}{{16}{}{{}}{{}}}
+\bibcite{koenker1978regression}{{17}{}{{}}{{}}}
+\bibcite{zhu2021glam}{{18}{}{{}}{{}}}
+\bibcite{zhu2023spce}{{19}{}{{}}{{}}}
+\bibcite{luthen2023spectral}{{20}{}{{}}{{}}}
+\bibcite{shen2025engression}{{21}{}{{}}{{}}}
+\bibcite{bishop1994mixture}{{22}{}{{}}{{}}}
+\bibcite{han2026multimodal}{{23}{}{{}}{{}}}
+\bibcite{kendall2017uncertainties}{{24}{}{{}}{{}}}
+\bibcite{lino2025distributions}{{25}{}{{}}{{}}}
+\bibcite{sohn2015cvae}{{26}{}{{}}{{}}}
+\bibcite{goodfellow2014generative}{{27}{}{{}}{{}}}
+\bibcite{ho2020denoising}{{28}{}{{}}{{}}}
+\bibcite{lipman2023flow}{{29}{}{{}}{{}}}
+\bibcite{yang2019conditional}{{30}{}{{}}{{}}}
+\bibcite{silionis2024deep}{{31}{}{{}}{{}}}
+\bibcite{park2026dll}{{32}{}{{}}{{}}}
+\bibcite{hendriks2025equivariant}{{33}{}{{}}{{}}}
+\bibcite{zimmel2026bifork}{{34}{}{{}}{{}}}
+\bibcite{lienen2024turbdiff}{{35}{}{{}}{{}}}
+\bibcite{molinaro2024gencfd}{{36}{}{{}}{{}}}
+\bibcite{liu2024uncertainty}{{37}{}{{}}{{}}}
+\bibcite{price2025gencast}{{38}{}{{}}{{}}}
+\bibcite{alet2025fgn}{{39}{}{{}}{{}}}
+\bibcite{lang2024aifscrps}{{40}{}{{}}{{}}}
+\bibcite{oskarsson2024graphefm}{{41}{}{{}}{{}}}
+\bibcite{song2026pifm}{{42}{}{{}}{{}}}
+\bibcite{lino2026sar}{{43}{}{{}}{{}}}
+\bibcite{kuai2026matern}{{44}{}{{}}{{}}}
+\bibcite{wang2026geolamp}{{45}{}{{}}{{}}}
+\bibcite{dahlinger2023ltsgns}{{46}{}{{}}{{}}}
+\bibcite{minartz2023epns}{{47}{}{{}}{{}}}
+\bibcite{schreck2025sdl}{{48}{}{{}}{{}}}
+\bibcite{buhmann2023epicgan}{{49}{}{{}}{{}}}
+\bibcite{buhmann2023caloclouds}{{50}{}{{}}{{}}}
+\bibcite{schnake2024calopointflow2}{{51}{}{{}}{{}}}
+\bibcite{lee2026himgn}{{52}{}{{}}{{}}}
+\bibcite{perez2018film}{{53}{}{{}}{{}}}
+\bibcite{peebles2023dit}{{54}{}{{}}{{}}}
+\bibcite{kingma2014vae}{{55}{}{{}}{{}}}
+\bibcite{liu2023rectified}{{56}{}{{}}{{}}}
+\bibcite{karras2022edm}{{57}{}{{}}{{}}}
+\bibcite{gretton2012kernel}{{58}{}{{}}{{}}}
+\bibcite{zhao2019infovae}{{59}{}{{}}{{}}}
+\bibcite{tolstikhin2018wae}{{60}{}{{}}{{}}}
+\bibcite{vahdat2021lsgm}{{61}{}{{}}{{}}}
+\bibcite{dai2019diagnosing}{{62}{}{{}}{{}}}
+\bibcite{rombach2022latent}{{63}{}{{}}{{}}}
+\bibcite{gneiting2007strictly}{{64}{}{{}}{{}}}
+\bibcite{kansal2023evaluating}{{65}{}{{}}{{}}}
+\bibcite{hutchinson1970postbuckling}{{66}{}{{}}{{}}}
+\bibcite{nasa1968sp8007}{{67}{}{{}}{{}}}
+\bibcite{gerasimidis2018knockdown}{{68}{}{{}}{{}}}
+\bibcite{wagner2025structured}{{69}{}{{}}{{}}}
+\bibcite{lakshminarayanan2017simple}{{70}{}{{}}{{}}}
+\bibcite{blundell2015weight}{{71}{}{{}}{{}}}
+\bibcite{gal2016dropout}{{72}{}{{}}{{}}}
+\providecommand\NAT@force@numbers{}\NAT@force@numbers
+\gdef \@abspage@last{39}

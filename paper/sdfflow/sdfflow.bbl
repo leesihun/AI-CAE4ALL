@@ -1,0 +1,213 @@
+\begin{thebibliography}{10}
+\expandafter\ifx\csname url\endcsname\relax
+  \def\url#1{\texttt{#1}}\fi
+\expandafter\ifx\csname urlprefix\endcsname\relax\def\urlprefix{URL }\fi
+\expandafter\ifx\csname href\endcsname\relax
+  \def\href#1#2{#2} \def\path#1{#1}\fi
+
+\bibitem{oh2019deep}
+S.~Oh, Y.~Jung, S.~Kim, I.~Lee, N.~Kang, Deep generative design: Integration of
+  topology optimization and generative models, Journal of Mechanical Design
+  141~(11) (2019) 111405.
+
+\bibitem{regenwetter2022deep}
+L.~Regenwetter, A.~H. Nobari, F.~Ahmed, Deep generative models in engineering
+  design: A review, Journal of Mechanical Design 144~(7) (2022) 071704.
+
+\bibitem{park2019deepsdf}
+J.~J. Park, P.~Florence, J.~Straub, R.~Newcombe, S.~Lovegrove, {DeepSDF}:
+  Learning continuous signed distance functions for shape representation, in:
+  Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern
+  Recognition, 2019, pp. 165--174.
+
+\bibitem{kingma2014auto}
+D.~P. Kingma, M.~Welling, Auto-encoding variational {B}ayes, in: International
+  Conference on Learning Representations (ICLR), 2014.
+
+\bibitem{lipman2023flow}
+Y.~Lipman, R.~T.~Q. Chen, H.~Ben-Hamu, M.~Nickel, M.~Le, Flow matching for
+  generative modeling, in: International Conference on Learning Representations
+  (ICLR), 2023.
+
+\bibitem{liu2023flow}
+X.~Liu, C.~Gong, Q.~Liu, Flow straight and fast: Learning to generate and
+  transfer data with rectified flow, in: International Conference on Learning
+  Representations (ICLR), 2023.
+
+\bibitem{zhang2023vecset}
+B.~Zhang, J.~Tang, M.~Nie{\ss}ner, P.~Wonka, {3DShape2VecSet}: A {3D} shape
+  representation for neural fields and generative diffusion models, ACM
+  Transactions on Graphics 42~(4) (2023) 1--16.
+
+\bibitem{zhang2024clay}
+L.~Zhang, Z.~Wang, Q.~Zhang, Q.~Qiu, A.~Pang, H.~Jiang, W.~Yang, L.~Xu, J.~Yu,
+  {CLAY}: A controllable large-scale generative model for creating high-quality
+  {3D} assets, ACM Transactions on Graphics 43~(4) (2024) 1--20.
+
+\bibitem{zhao2025hunyuan3d}
+Z.~Zhao, et~al., {Hunyuan3D} 2.0: Scaling diffusion models for high resolution
+  textured {3D} assets generation, arXiv:2501.12202 (2025).
+
+\bibitem{li2025triposg}
+Y.~Li, et~al., {TripoSG}: High-fidelity {3D} shape synthesis using large-scale
+  rectified flow models, arXiv:2502.06608 (2025).
+
+\bibitem{lorensen1987marching}
+W.~E. Lorensen, H.~E. Cline, Marching cubes: A high resolution {3D} surface
+  construction algorithm, in: Proceedings of the 14th Annual Conference on
+  Computer Graphics and Interactive Techniques (SIGGRAPH), 1987, pp. 163--169.
+
+\bibitem{remelli2020meshsdf}
+E.~Remelli, A.~Lukoianov, S.~Richter, B.~Guillard, T.~Bagautdinov, P.~Baque,
+  P.~Fua, {MeshSDF}: Differentiable iso-surface extraction, in: Advances in
+  Neural Information Processing Systems, Vol.~33, 2020, pp. 22468--22478.
+
+\bibitem{gropp2020implicit}
+A.~Gropp, L.~Yariv, N.~Haim, M.~Atzmon, Y.~Lipman, Implicit geometric
+  regularization for learning shapes, in: Proceedings of the 37th International
+  Conference on Machine Learning (ICML), 2020, pp. 3789--3799.
+
+\bibitem{talabot2025partsdf}
+N.~Talabot, O.~Clerc, A.~C. Demirtas, D.~Oner, P.~Fua, {PartSDF}: Part-based
+  implicit neural representation for composite {3D} shape parametrization and
+  optimization, Transactions on Machine Learning ResearchArXiv:2502.12985
+  (2025).
+
+\bibitem{qi2017pointnetpp}
+C.~R. Qi, L.~Yi, H.~Su, L.~J. Guibas, {PointNet++}: Deep hierarchical feature
+  learning on point sets in a metric space, in: Advances in Neural Information
+  Processing Systems, Vol.~30, 2017.
+
+\bibitem{peebles2023scalable}
+W.~Peebles, S.~Xie, Scalable diffusion models with transformers, in:
+  Proceedings of the IEEE/CVF International Conference on Computer Vision,
+  2023, pp. 4195--4205.
+
+\bibitem{esser2024scaling}
+P.~Esser, S.~Kulal, A.~Blattmann, R.~Entezari, J.~M{\"u}ller, H.~Saini,
+  Y.~Levi, D.~Lorenz, A.~Sauer, F.~Boesel, et~al., Scaling rectified flow
+  transformers for high-resolution image synthesis, in: Proceedings of the 41st
+  International Conference on Machine Learning (ICML), 2024.
+
+\bibitem{xiang2025trellis}
+J.~Xiang, et~al., Structured {3D} latents for scalable and versatile {3D}
+  generation, in: Proceedings of the IEEE/CVF Conference on Computer Vision and
+  Pattern Recognition, 2025, arXiv:2412.01506.
+
+\bibitem{chen2025dora}
+R.~Chen, et~al., Dora: Sampling and benchmarking for {3D} shape variational
+  auto-encoders, in: Proceedings of the IEEE/CVF Conference on Computer Vision
+  and Pattern Recognition, 2025, arXiv:2412.17808.
+
+\bibitem{zhang2025lagem}
+B.~Zhang, P.~Wonka, {LaGeM}: A large geometry model for {3D} representation
+  learning and diffusion, in: International Conference on Learning
+  Representations (ICLR), 2025, arXiv:2410.01295.
+
+\bibitem{zhao2023michelangelo}
+Z.~Zhao, et~al., Michelangelo: Conditional {3D} shape generation based on
+  shape-image-text aligned latent representation, in: Advances in Neural
+  Information Processing Systems, 2023.
+
+\bibitem{chou2023diffusionsdf}
+G.~Chou, Y.~Bahat, F.~Heide, {Diffusion-SDF}: Conditional generative modeling
+  of signed distance functions, in: Proceedings of the IEEE/CVF International
+  Conference on Computer Vision, 2023.
+
+\bibitem{ho2022classifier}
+J.~Ho, T.~Salimans, Classifier-free diffusion guidance, arXiv preprint
+  arXiv:2207.12598 (2022).
+
+\bibitem{yang2019pointflow}
+G.~Yang, X.~Huang, Z.~Hao, M.-Y. Liu, S.~Belongie, B.~Hariharan, {PointFlow}:
+  {3D} point cloud generation with continuous normalizing flows, in:
+  Proceedings of the IEEE/CVF International Conference on Computer Vision
+  (ICCV), 2019, pp. 4541--4550.
+
+\bibitem{zhou2021pvd}
+L.~Zhou, Y.~Du, J.~Wu, {3D} shape generation and completion through point-voxel
+  diffusion, in: Proceedings of the IEEE/CVF International Conference on
+  Computer Vision (ICCV), 2021, pp. 5826--5835.
+
+\bibitem{zeng2022lion}
+X.~Zeng, A.~Vahdat, F.~Williams, Z.~Gojcic, O.~Litany, S.~Fidler, K.~Kreis,
+  {LION}: Latent point diffusion models for {3D} shape generation, in: Advances
+  in Neural Information Processing Systems (NeurIPS), 2022.
+
+\bibitem{zheng2023lasdiffusion}
+X.-Y. Zheng, H.~Pan, P.-S. Wang, X.~Tong, Y.~Liu, H.-Y. Shum, Locally
+  attentional {SDF} diffusion for controllable {3D} shape generation, ACM
+  Transactions on Graphics 42~(4) (2023) 91:1--91:13.
+
+\bibitem{bagazinski2024cshipgen}
+N.~J. Bagazinski, F.~Ahmed, {C-ShipGen}: A conditional guided diffusion model
+  for parametric ship hull design, in: Proceedings of the 15th International
+  Marine Design Conference (IMDC), 2024, arXiv:2407.03333.
+
+\bibitem{threedid2025}
+Y.~Hao, L.~Zhu, Y.~Yang, {3DID}: Direct {3D} inverse design for aerodynamics
+  with physics-aware optimization, in: Advances in Neural Information
+  Processing Systems, 2025, arXiv:2512.08987.
+
+\bibitem{hong2025deepjeb}
+S.~Hong, Y.~Kwon, D.~Shin, J.~Park, N.~Kang, {DeepJEB}: {3D} deep
+  learning-based synthetic jet engine bracket dataset, Journal of Mechanical
+  DesignArXiv:2406.09047 (2025).
+
+\bibitem{bansal2024universal}
+A.~Bansal, H.-M. Chu, A.~Schwarzschild, S.~Sengupta, M.~Goldblum, J.~Geiping,
+  T.~Goldstein, Universal guidance for diffusion models, in: International
+  Conference on Learning Representations (ICLR), 2024, arXiv:2302.07121.
+
+\bibitem{feng2025guidance}
+R.~Feng, C.~Yu, W.~Deng, P.~Hu, T.~Wu, On the guidance of flow matching, in:
+  Proceedings of the 42nd International Conference on Machine Learning, Vol.
+  267 of PMLR, 2025, pp. 16993--17029.
+
+\bibitem{benhamu2024dflow}
+H.~Ben-Hamu, O.~Puny, I.~Gat, B.~Karrer, U.~Singer, Y.~Lipman, {D-Flow}:
+  Differentiating through flows for controlled generation, in: Proceedings of
+  the 41st International Conference on Machine Learning, 2024,
+  arXiv:2402.14017.
+
+\bibitem{jajal2025evolutionary}
+P.~Jajal, N.~J. Eliopoulos, B.~S.-H. Chou, G.~K. Thiruvathukal, J.~C. Davis,
+  Y.-H. Lu, Inference-time alignment of diffusion models via evolutionary
+  algorithms, arXiv:2506.00299 (2025).
+
+\bibitem{hansen2001completely}
+N.~Hansen, A.~Ostermeier, Completely derandomized self-adaptation in evolution
+  strategies, Evolutionary Computation 9~(2) (2001) 159--195.
+
+\bibitem{geuzaine2009gmsh}
+C.~Geuzaine, J.-F. Remacle, Gmsh: A {3-D} finite element mesh generator with
+  built-in pre- and post-processing facilities, International Journal for
+  Numerical Methods in Engineering 79~(11) (2009) 1309--1331.
+
+\bibitem{tancik2020fourier}
+M.~Tancik, P.~P. Srinivasan, B.~Mildenhall, S.~Fridovich-Keil, N.~Raghavan,
+  U.~Singhal, R.~Ramamoorthi, J.~T. Barron, R.~Ng, Fourier features let
+  networks learn high frequency functions in low dimensional domains, in:
+  Advances in Neural Information Processing Systems, Vol.~33, 2020, pp.
+  7537--7547.
+
+\bibitem{kim2020mcb}
+S.~Kim, H.-g. Chi, X.~Hu, Q.~Huang, K.~Ramani, A large-scale annotated
+  mechanical components benchmark for classification and retrieval tasks with
+  deep neural networks, in: European Conference on Computer Vision (ECCV),
+  2020, pp. 175--191.
+
+\bibitem{ashton2024drivaerml}
+N.~Ashton, et~al., {DrivAerML}: High-fidelity computational fluid dynamics
+  dataset for road-car external aerodynamics, arXiv:2408.11969 (2024).
+
+\bibitem{kazhdan2013screened}
+M.~Kazhdan, H.~Hoppe, Screened {Poisson} surface reconstruction, ACM
+  Transactions on Graphics 32~(3) (2013) 29:1--29:13.
+
+\bibitem{achlioptas2018learning}
+P.~Achlioptas, O.~Diamanti, I.~Mitliagkas, L.~Guibas, Learning representations
+  and generative models for {3D} point clouds, in: Proceedings of the 35th
+  International Conference on Machine Learning (ICML), 2018, pp. 40--49.
+
+\end{thebibliography}

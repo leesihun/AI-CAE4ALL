@@ -1,0 +1,2 @@
+C:\Users\Lee\AppData\Local\Temp\claude\e3949848fcddc9f9\44055662-20ac-4515-adfb-0f5918441d2b\scratchpad\deck\figs\analysis.py:125: DeprecationWarning: `trapz` is deprecated. Use `trapezoid` instead, or one of the numerical integration functions in `scipy.integrate`.
+  return float(np.trapz(np.nan_to_num(h), t) * L), q, h

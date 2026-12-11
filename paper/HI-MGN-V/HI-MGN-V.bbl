@@ -1,0 +1,447 @@
+\begin{thebibliography}{10}
+\expandafter\ifx\csname url\endcsname\relax
+  \def\url#1{\texttt{#1}}\fi
+\expandafter\ifx\csname urlprefix\endcsname\relax\def\urlprefix{URL }\fi
+\expandafter\ifx\csname href\endcsname\relax
+  \def\href#1#2{#2} \def\path#1{#1}\fi
+
+\bibitem{lee2024hvae}
+S.~Lee, S.~Lee, K.~Jang, H.~Cho, S.~Shin, Data-driven nonlinear parametric
+  model order reduction framework using deep hierarchical variational
+  autoencoder, Engineering with Computers 40 (2024) 2385--2400.
+\newblock \href {https://doi.org/10.1007/s00366-023-01916-6}
+  {\path{doi:10.1007/s00366-023-01916-6}}.
+
+\bibitem{lee2025physics}
+S.~Lee, S.-H. Kang, S.~Lee, S.~Shin, Physics-aware neural network-based
+  parametric model-order reduction of the electromagnetic analysis for a coated
+  component, Engineering with Computers 41 (2025) 785--799.
+\newblock \href {https://doi.org/10.1007/s00366-024-02056-1}
+  {\path{doi:10.1007/s00366-024-02056-1}}.
+
+\bibitem{lu2021learning}
+L.~Lu, P.~Jin, G.~Pang, Z.~Zhang, G.~E. Karniadakis, Learning nonlinear
+  operators via {DeepONet} based on the universal approximation theorem of
+  operators, Nature Machine Intelligence 3 (2021) 218--229.
+\newblock \href {https://doi.org/10.1038/s42256-021-00302-5}
+  {\path{doi:10.1038/s42256-021-00302-5}}.
+
+\bibitem{li2023fourier}
+Z.~Li, D.~Z. Huang, B.~Liu, A.~Anandkumar,
+  \href{https://jmlr.org/papers/v24/23-0064.html}{Fourier neural operator with
+  learned deformations for {PDEs} on general geometries}, Journal of Machine
+  Learning Research 24~(388) (2023) 1--26.
+\newline\urlprefix\url{https://jmlr.org/papers/v24/23-0064.html}
+
+\bibitem{wu2024transolver}
+H.~Wu, H.~Luo, H.~Wang, J.~Wang, M.~Long, Transolver: A fast transformer solver
+  for {PDEs} on general geometries, arXiv preprint arXiv:2402.02366 (2024).
+
+\bibitem{pfaff2021mesh}
+T.~Pfaff, M.~Fortunato, A.~Sanchez-Gonzalez, P.~W. Battaglia,
+  \href{https://arxiv.org/abs/2010.03409}{Learning mesh-based simulation with
+  graph networks}, in: International Conference on Learning Representations,
+  2021.
+\newline\urlprefix\url{https://arxiv.org/abs/2010.03409}
+
+\bibitem{derkiureghian2009aleatory}
+A.~Der~Kiureghian, O.~Ditlevsen, Aleatory or epistemic? {Does} it matter?,
+  Structural Safety 31~(2) (2009) 105--112.
+
+\bibitem{ghanem1991stochastic}
+R.~G. Ghanem, P.~D. Spanos, Stochastic Finite Elements: A Spectral Approach,
+  Springer, New York, 1991.
+
+\bibitem{xiu2002wiener}
+D.~Xiu, G.~E. Karniadakis, The {Wiener--Askey} polynomial chaos for stochastic
+  differential equations, SIAM Journal on Scientific Computing 24~(2) (2002)
+  619--644.
+
+\bibitem{stefanou2009stochastic}
+G.~Stefanou, The stochastic finite element method: Past, present and future,
+  Computer Methods in Applied Mechanics and Engineering 198~(9--12) (2009)
+  1031--1051.
+
+\bibitem{sacks1989design}
+J.~Sacks, W.~J. Welch, T.~J. Mitchell, H.~P. Wynn, Design and analysis of
+  computer experiments, Statistical Science 4~(4) (1989) 409--423.
+
+\bibitem{rasmussen2006gaussian}
+C.~E. Rasmussen, C.~K.~I. Williams, Gaussian Processes for Machine Learning,
+  MIT Press, Cambridge, MA, 2006.
+
+\bibitem{higdon2008computer}
+D.~Higdon, J.~Gattiker, B.~Williams, M.~Rightley, Computer model calibration
+  using high-dimensional output, Journal of the American Statistical
+  Association 103~(482) (2008) 570--583.
+
+\bibitem{tripathy2018deepuq}
+R.~K. Tripathy, I.~Bilionis, Deep {UQ}: Learning deep neural network surrogate
+  models for high dimensional uncertainty quantification, Journal of
+  Computational Physics 375 (2018) 565--588.
+
+\bibitem{zhu2018bayesian}
+Y.~Zhu, N.~Zabaras, Bayesian deep convolutional encoder--decoder networks for
+  surrogate modeling and uncertainty quantification, Journal of Computational
+  Physics 366 (2018) 415--447.
+
+\bibitem{ankenman2010stochastic}
+B.~Ankenman, B.~L. Nelson, J.~Staum, Stochastic kriging for simulation
+  metamodeling, Operations Research 58~(2) (2010) 371--382.
+
+\bibitem{koenker1978regression}
+R.~Koenker, G.~Bassett, Regression quantiles, Econometrica 46~(1) (1978)
+  33--50.
+
+\bibitem{zhu2021glam}
+X.~Zhu, B.~Sudret, \href{https://arxiv.org/abs/2007.00996}{Emulation of
+  stochastic simulators using generalized lambda models}, SIAM/ASA Journal on
+  Uncertainty Quantification 9~(4) (2021) 1345--1380.
+\newblock \href {https://doi.org/10.1137/20M1337302}
+  {\path{doi:10.1137/20M1337302}}.
+\newline\urlprefix\url{https://arxiv.org/abs/2007.00996}
+
+\bibitem{zhu2023spce}
+X.~Zhu, B.~Sudret, \href{https://arxiv.org/abs/2202.03344}{Stochastic
+  polynomial chaos expansions to emulate stochastic simulators}, International
+  Journal for Uncertainty Quantification 13~(2) (2023) 31--52.
+\newblock \href
+  {https://doi.org/10.1615/Int.J.UncertaintyQuantification.2022042912}
+  {\path{doi:10.1615/Int.J.UncertaintyQuantification.2022042912}}.
+\newline\urlprefix\url{https://arxiv.org/abs/2202.03344}
+
+\bibitem{luthen2023spectral}
+N.~L{\"u}then, S.~Marelli, B.~Sudret, A spectral surrogate model for stochastic
+  simulators computed from trajectory samples, Computer Methods in Applied
+  Mechanics and Engineering 406 (2023) 115875.
+\newblock \href {https://doi.org/10.1016/j.cma.2022.115875}
+  {\path{doi:10.1016/j.cma.2022.115875}}.
+
+\bibitem{shen2025engression}
+X.~Shen, N.~Meinshausen, \href{https://arxiv.org/abs/2307.00835}{Engression:
+  extrapolation through the lens of distributional regression}, Journal of the
+  Royal Statistical Society Series B: Statistical Methodology (2025).
+\newline\urlprefix\url{https://arxiv.org/abs/2307.00835}
+
+\bibitem{bishop1994mixture}
+C.~M. Bishop, Mixture density networks, Tech. Rep. NCRG/94/004, Aston
+  University, Birmingham, UK (1994).
+
+\bibitem{han2026multimodal}
+J.~Han, B.~Bahmani, \href{https://arxiv.org/abs/2602.10451}{A multimodal
+  conditional mixture model with distribution-level physics priors},
+  International Journal for Numerical Methods in Engineering (2026) e70346\href
+  {https://doi.org/10.1002/nme.70346} {\path{doi:10.1002/nme.70346}}.
+\newline\urlprefix\url{https://arxiv.org/abs/2602.10451}
+
+\bibitem{kendall2017uncertainties}
+A.~Kendall, Y.~Gal, What uncertainties do we need in {Bayesian} deep learning
+  for computer vision?, in: Advances in Neural Information Processing Systems,
+  Vol.~30, 2017.
+
+\bibitem{lino2025distributions}
+M.~Lino, T.~Pfaff, N.~Thuerey, \href{https://arxiv.org/abs/2504.02843}{Learning
+  distributions of complex fluid simulations with diffusion graph networks},
+  in: International Conference on Learning Representations, 2025.
+\newline\urlprefix\url{https://arxiv.org/abs/2504.02843}
+
+\bibitem{sohn2015cvae}
+K.~Sohn, H.~Lee, X.~Yan, Learning structured output representation using deep
+  conditional generative models, in: Advances in Neural Information Processing
+  Systems, Vol.~28, 2015.
+
+\bibitem{goodfellow2014generative}
+I.~Goodfellow, J.~Pouget-Abadie, M.~Mirza, B.~Xu, D.~Warde-Farley, S.~Ozair,
+  A.~Courville, Y.~Bengio, Generative adversarial nets, in: Advances in Neural
+  Information Processing Systems, Vol.~27, 2014.
+
+\bibitem{ho2020denoising}
+J.~Ho, A.~Jain, P.~Abbeel, Denoising diffusion probabilistic models, in:
+  Advances in Neural Information Processing Systems, Vol.~33, 2020, pp.
+  6840--6851.
+
+\bibitem{lipman2023flow}
+Y.~Lipman, R.~T.~Q. Chen, H.~Ben-Hamu, M.~Nickel, M.~Le,
+  \href{https://arxiv.org/abs/2210.02747}{Flow matching for generative
+  modeling}, in: International Conference on Learning Representations, 2023.
+\newline\urlprefix\url{https://arxiv.org/abs/2210.02747}
+
+\bibitem{yang2019conditional}
+Y.~Yang, P.~Perdikaris, \href{https://arxiv.org/abs/1901.04878}{Conditional
+  deep surrogate models for stochastic, high-dimensional, and multi-fidelity
+  systems}, Computational Mechanics 64 (2019) 417--434.
+\newblock \href {https://doi.org/10.1007/s00466-019-01718-y}
+  {\path{doi:10.1007/s00466-019-01718-y}}.
+\newline\urlprefix\url{https://arxiv.org/abs/1901.04878}
+
+\bibitem{silionis2024deep}
+N.~E. Silionis, T.~Liangou, K.~N. Anyfantis,
+  \href{https://www.sciencedirect.com/science/article/abs/pii/S0045794924001913}{Deep
+  learning-based surrogate models for spatial field solution reconstruction and
+  uncertainty quantification in structural health monitoring applications},
+  Computers \& Structures 301 (2024) 107462.
+\newblock \href {https://doi.org/10.1016/j.compstruc.2024.107462}
+  {\path{doi:10.1016/j.compstruc.2024.107462}}.
+\newline\urlprefix\url{https://www.sciencedirect.com/science/article/abs/pii/S0045794924001913}
+
+\bibitem{park2026dll}
+S.~Park, A.~Zhou, H.~Kim, A.~B. Farimani,
+  \href{https://arxiv.org/abs/2602.04139v2}{Generative neural operators through
+  diffusion last layer}, arXiv:2602.04139v2; ICML 2026 (2026).
+\newline\urlprefix\url{https://arxiv.org/abs/2602.04139v2}
+
+\bibitem{hendriks2025equivariant}
+F.~Hendriks, O.~Roko{\v s}, M.~Do{\v s}k{\'a}{\v r}, M.~G.~D. Geers,
+  V.~Menkovski, \href{https://arxiv.org/abs/2509.03340}{Equivariant flow
+  matching for symmetry-breaking bifurcation problems}, {Machine Learning and
+  the Physical Sciences Workshop}, {NeurIPS} 2025; arXiv:2509.03340 (2025).
+\newline\urlprefix\url{https://arxiv.org/abs/2509.03340}
+
+\bibitem{zimmel2026bifork}
+A.~Zimmel, F.~Hendriks, M.~Holzleitner, F.~Sestak, M.~Weichselbaumer,
+  V.~Menkovski, J.~Brandstetter,
+  \href{https://arxiv.org/abs/2610.12449v1}{{Bi-FORK}: Generative modeling of
+  high-dimensional bifurcating systems}, arXiv:2610.12449v1 (2026).
+\newline\urlprefix\url{https://arxiv.org/abs/2610.12449v1}
+
+\bibitem{lienen2024turbdiff}
+M.~Lienen, D.~L{\"u}dke, J.~Hansen-Palmus, S.~G{\"u}nnemann,
+  \href{https://arxiv.org/abs/2306.01776}{From zero to turbulence: Generative
+  modeling for {3D} flow simulation}, in: International Conference on Learning
+  Representations, 2024.
+\newline\urlprefix\url{https://arxiv.org/abs/2306.01776}
+
+\bibitem{molinaro2024gencfd}
+R.~Molinaro, S.~Lanthaler, B.~Raoni{\'c}, et~al.,
+  \href{https://arxiv.org/abs/2409.18359}{Generative {AI} for fast and accurate
+  statistical computation of fluids}, arXiv:2409.18359 (2024).
+\newline\urlprefix\url{https://arxiv.org/abs/2409.18359}
+
+\bibitem{liu2024uncertainty}
+Q.~Liu, N.~Thuerey, \href{https://arxiv.org/abs/2312.05320}{Uncertainty-aware
+  surrogate models for airfoil flow simulations with denoising diffusion
+  probabilistic models}, AIAA Journal 62~(8) (2024).
+\newline\urlprefix\url{https://arxiv.org/abs/2312.05320}
+
+\bibitem{price2025gencast}
+I.~Price, A.~Sanchez-Gonzalez, F.~Alet, et~al., Probabilistic weather
+  forecasting with machine learning, Nature 637 (2025) 84--90.
+\newblock \href {https://doi.org/10.1038/s41586-024-08252-9}
+  {\path{doi:10.1038/s41586-024-08252-9}}.
+
+\bibitem{alet2025fgn}
+F.~Alet, I.~Price, A.~El-Kadi, D.~Masters, S.~Markou, T.~R. Andersson,
+  J.~Stott, R.~Lam, M.~Willson, A.~Sanchez-Gonzalez, P.~Battaglia,
+  \href{https://arxiv.org/abs/2506.10772}{Skillful joint probabilistic weather
+  forecasting from marginals}, arXiv:2506.10772 (2025).
+\newline\urlprefix\url{https://arxiv.org/abs/2506.10772}
+
+\bibitem{lang2024aifscrps}
+S.~Lang, M.~Alexe, M.~C.~A. Clare, et~al.,
+  \href{https://arxiv.org/abs/2412.15832}{{AIFS-CRPS}: Ensemble forecasting
+  using a model trained with a loss function based on the continuous ranked
+  probability score}, arXiv:2412.15832 (2024).
+\newline\urlprefix\url{https://arxiv.org/abs/2412.15832}
+
+\bibitem{oskarsson2024graphefm}
+J.~Oskarsson, T.~Landelius, M.~P. Deisenroth, F.~Lindsten,
+  \href{https://arxiv.org/abs/2406.04759}{Probabilistic weather forecasting
+  with hierarchical graph neural networks}, in: Advances in Neural Information
+  Processing Systems, Vol.~37, 2024.
+\newline\urlprefix\url{https://arxiv.org/abs/2406.04759}
+
+\bibitem{song2026pifm}
+X.~Song, T.~Yu,
+  \href{https://ojs.aaai.org/index.php/AAAI/article/view/37072}{Physically-informed
+  flow matching with graph neural networks for complex fluid dynamics},
+  Proceedings of the AAAI Conference on Artificial Intelligence 40~(2) (2026)
+  1024--1032.
+\newblock \href {https://doi.org/10.1609/aaai.v40i2.37072}
+  {\path{doi:10.1609/aaai.v40i2.37072}}.
+\newline\urlprefix\url{https://ojs.aaai.org/index.php/AAAI/article/view/37072}
+
+\bibitem{lino2026sar}
+M.~Lino, N.~Thuerey, \href{https://arxiv.org/abs/2604.11403v1}{One scale at a
+  time: Scale-autoregressive modeling for fluid flow distributions},
+  arXiv:2604.11403v1 (2026).
+\newline\urlprefix\url{https://arxiv.org/abs/2604.11403v1}
+
+\bibitem{kuai2026matern}
+T.~Kuai, A.~Maesumi, D.~Ritchie, N.~Aigerman,
+  \href{https://arxiv.org/abs/2605.19305}{Mat{\'e}rn noise for
+  triangulation-agnostic flow matching on meshes}, sIGGRAPH 2026;
+  arXiv:2605.19305 (2026).
+\newline\urlprefix\url{https://arxiv.org/abs/2605.19305}
+
+\bibitem{wang2026geolamp}
+Z.~Wang, M.~Xu, T.~Mukerji,
+  \href{https://arxiv.org/abs/2609.00297}{Geometry-aware latent autoregressive
+  generative model for {PDEs} in complex domains}, arXiv:2609.00297 (2026).
+\newline\urlprefix\url{https://arxiv.org/abs/2609.00297}
+
+\bibitem{dahlinger2023ltsgns}
+P.~Dahlinger, N.~Freymuth, M.~Volpp, T.~Hoang, G.~Neumann,
+  \href{https://arxiv.org/abs/2311.05256}{Latent task-specific graph network
+  simulators}, arXiv:2311.05256 (2023).
+\newline\urlprefix\url{https://arxiv.org/abs/2311.05256}
+
+\bibitem{minartz2023epns}
+K.~Minartz, Y.~Poels, S.~Koop, V.~Menkovski,
+  \href{https://arxiv.org/abs/2305.14286}{Equivariant neural simulators for
+  stochastic spatiotemporal dynamics}, in: Advances in Neural Information
+  Processing Systems, Vol.~36, 2023.
+\newline\urlprefix\url{https://arxiv.org/abs/2305.14286}
+
+\bibitem{schreck2025sdl}
+J.~S. Schreck, W.~E. Chapman, C.~Becker, D.~J. Gagne, II, D.~Kimpara,
+  N.~Cherukuru, J.~Berner, K.~J. Mayer, N.~Sobhani,
+  \href{https://arxiv.org/abs/2512.18815}{Controllable probabilistic
+  forecasting with stochastic decomposition layers}, arXiv:2512.18815 (2025).
+\newline\urlprefix\url{https://arxiv.org/abs/2512.18815}
+
+\bibitem{buhmann2023epicgan}
+E.~Buhmann, G.~Kasieczka, J.~Thaler, {EPiC-GAN}: Equivariant point cloud
+  generation for particle jets, SciPost Physics 15 (2023) 130.
+\newblock \href {https://doi.org/10.21468/SciPostPhys.15.4.130}
+  {\path{doi:10.21468/SciPostPhys.15.4.130}}.
+
+\bibitem{buhmann2023caloclouds}
+E.~Buhmann, S.~Diefenbacher, E.~Eren, F.~Gaede, G.~Kasieczka, A.~Korol,
+  W.~Korcari, K.~Kr{\"u}ger, P.~McKeown, {CaloClouds}: Fast
+  geometry-independent highly-granular calorimeter simulation, Journal of
+  Instrumentation 18 (2023) P11025.
+\newblock \href {https://doi.org/10.1088/1748-0221/18/11/P11025}
+  {\path{doi:10.1088/1748-0221/18/11/P11025}}.
+
+\bibitem{schnake2024calopointflow2}
+S.~Schnake, D.~Kr{\"u}cker, K.~Borras,
+  \href{https://arxiv.org/abs/2403.15782}{{CaloPointFlow II}: Generating
+  calorimeter showers as point clouds}, arXiv:2403.15782 (2024).
+\newline\urlprefix\url{https://arxiv.org/abs/2403.15782}
+
+\bibitem{lee2026himgn}
+S.~Lee, D.-H. Park, T.~Bang, S.-H. Kang, {HI-MeshGraphNets}: Efficient and
+  accurate mesh-based physics learning with hierarchical multi-scale graph
+  neural networks, manuscript (2026).
+
+\bibitem{perez2018film}
+E.~Perez, F.~Strub, H.~de~Vries, V.~Dumoulin, A.~Courville,
+  \href{https://arxiv.org/abs/1709.07871}{{FiLM}: Visual reasoning with a
+  general conditioning layer}, in: Proceedings of the AAAI Conference on
+  Artificial Intelligence, Vol.~32, 2018.
+\newline\urlprefix\url{https://arxiv.org/abs/1709.07871}
+
+\bibitem{peebles2023dit}
+W.~Peebles, S.~Xie, \href{https://arxiv.org/abs/2212.09748}{Scalable diffusion
+  models with transformers}, in: IEEE/CVF International Conference on Computer
+  Vision, 2023.
+\newline\urlprefix\url{https://arxiv.org/abs/2212.09748}
+
+\bibitem{kingma2014vae}
+D.~P. Kingma, M.~Welling, \href{https://arxiv.org/abs/1312.6114}{Auto-encoding
+  variational bayes}, in: International Conference on Learning Representations,
+  2014.
+\newline\urlprefix\url{https://arxiv.org/abs/1312.6114}
+
+\bibitem{liu2023rectified}
+X.~Liu, C.~Gong, Q.~Liu, \href{https://arxiv.org/abs/2209.03003}{Flow straight
+  and fast: Learning to generate and transfer data with rectified flow}, in:
+  International Conference on Learning Representations, 2023.
+\newline\urlprefix\url{https://arxiv.org/abs/2209.03003}
+
+\bibitem{karras2022edm}
+T.~Karras, M.~Aittala, T.~Aila, S.~Laine,
+  \href{https://arxiv.org/abs/2206.00364}{Elucidating the design space of
+  diffusion-based generative models}, in: Advances in Neural Information
+  Processing Systems, Vol.~35, 2022.
+\newline\urlprefix\url{https://arxiv.org/abs/2206.00364}
+
+\bibitem{gretton2012kernel}
+A.~Gretton, K.~M. Borgwardt, M.~J. Rasch, B.~Sch{\"o}lkopf, A.~Smola, A kernel
+  two-sample test, Journal of Machine Learning Research 13 (2012) 723--773.
+
+\bibitem{zhao2019infovae}
+S.~Zhao, J.~Song, S.~Ermon, \href{https://arxiv.org/abs/1706.02262}{{InfoVAE}:
+  Balancing learning and inference in variational autoencoders}, in:
+  Proceedings of the AAAI Conference on Artificial Intelligence, Vol.~33, 2019,
+  pp. 5885--5892.
+\newline\urlprefix\url{https://arxiv.org/abs/1706.02262}
+
+\bibitem{tolstikhin2018wae}
+I.~Tolstikhin, O.~Bousquet, S.~Gelly, B.~Sch{\"o}lkopf,
+  \href{https://arxiv.org/abs/1711.01558}{Wasserstein auto-encoders}, in:
+  International Conference on Learning Representations, 2018.
+\newline\urlprefix\url{https://arxiv.org/abs/1711.01558}
+
+\bibitem{vahdat2021lsgm}
+A.~Vahdat, K.~Kreis, J.~Kautz,
+  \href{https://arxiv.org/abs/2106.05931}{Score-based generative modeling in
+  latent space}, in: Advances in Neural Information Processing Systems,
+  Vol.~34, 2021.
+\newline\urlprefix\url{https://arxiv.org/abs/2106.05931}
+
+\bibitem{dai2019diagnosing}
+B.~Dai, D.~Wipf, \href{https://arxiv.org/abs/1903.05789}{Diagnosing and
+  enhancing {VAE} models}, in: International Conference on Learning
+  Representations, 2019.
+\newline\urlprefix\url{https://arxiv.org/abs/1903.05789}
+
+\bibitem{rombach2022latent}
+R.~Rombach, A.~Blattmann, D.~Lorenz, P.~Esser, B.~Ommer,
+  \href{https://arxiv.org/abs/2112.10752}{High-resolution image synthesis with
+  latent diffusion models}, in: IEEE/CVF Conference on Computer Vision and
+  Pattern Recognition, 2022.
+\newline\urlprefix\url{https://arxiv.org/abs/2112.10752}
+
+\bibitem{gneiting2007strictly}
+T.~Gneiting, A.~E. Raftery, Strictly proper scoring rules, prediction, and
+  estimation, Journal of the American Statistical Association 102~(477) (2007)
+  359--378.
+
+\bibitem{kansal2023evaluating}
+R.~Kansal, A.~Li, J.~Duarte, N.~Chernyavskaya, M.~Pierini, B.~Orzari, T.~Tomei,
+  \href{https://arxiv.org/abs/2211.10295}{Evaluating generative models in high
+  energy physics}, Physical Review D 107 (2023) 076017.
+\newline\urlprefix\url{https://arxiv.org/abs/2211.10295}
+
+\bibitem{hutchinson1970postbuckling}
+J.~W. Hutchinson, W.~T. Koiter, Postbuckling theory, Applied Mechanics Reviews
+  23 (1970) 1353--1366.
+
+\bibitem{nasa1968sp8007}
+V.~I. Weingarten, P.~Seide, J.~P. Peterson, Buckling of thin-walled circular
+  cylinders, NASA Space Vehicle Design Criteria NASA SP-8007, National
+  Aeronautics and Space Administration, revised August 1968 (1968).
+
+\bibitem{gerasimidis2018knockdown}
+S.~Gerasimidis, E.~Virot, J.~W. Hutchinson, S.~M. Rubinstein, On establishing
+  buckling knockdowns for imperfection-sensitive shell structures, Journal of
+  Applied Mechanics 85~(9) (2018) 091010.
+\newblock \href {https://doi.org/10.1115/1.4040455}
+  {\path{doi:10.1115/1.4040455}}.
+
+\bibitem{wagner2025structured}
+H.~N.~R. Wagner, C.~H{\"u}hne, R.~Khakimova, S.~Niemann, M.~Wang, J.~Zhang,
+  Structured chaos: redefining the design of buckling-critical cylindrical
+  shells, Proceedings of the Royal Society A 481 (2025) 20250196.
+\newblock \href {https://doi.org/10.1098/rspa.2025.0196}
+  {\path{doi:10.1098/rspa.2025.0196}}.
+
+\bibitem{lakshminarayanan2017simple}
+B.~Lakshminarayanan, A.~Pritzel, C.~Blundell, Simple and scalable predictive
+  uncertainty estimation using deep ensembles, in: Advances in Neural
+  Information Processing Systems, Vol.~30, 2017.
+
+\bibitem{blundell2015weight}
+C.~Blundell, J.~Cornebise, K.~Kavukcuoglu, D.~Wierstra, Weight uncertainty in
+  neural networks, in: Proceedings of the 32nd International Conference on
+  Machine Learning, Vol.~37 of Proceedings of Machine Learning Research, 2015,
+  pp. 1613--1622.
+
+\bibitem{gal2016dropout}
+Y.~Gal, Z.~Ghahramani, Dropout as a {Bayesian} approximation: Representing
+  model uncertainty in deep learning, in: Proceedings of the 33rd International
+  Conference on Machine Learning, Vol.~48 of Proceedings of Machine Learning
+  Research, 2016, pp. 1050--1059.
+
+\end{thebibliography}

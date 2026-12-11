@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "C:\Users\Lee\AppData\Local\Temp\claude\e3949848fcddc9f9\44055662-20ac-4515-adfb-0f5918441d2b\scratchpad\deck\figs\config_figs.py", line 24, in <module>
+    spc123456 = X[M.spc["123456"]]; spc3 = X[M.spc["3"]]; spc1 = X[M.spc["1"]]
+KeyError: '123456'

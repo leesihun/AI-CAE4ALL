@@ -1,0 +1,766 @@
+\documentclass[preprint,12pt]{elsarticle}
+
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{pifont}
+\usepackage{graphicx}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[section]{placeins}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks,breaklinks]{hyperref}
+\usepackage{xurl}
+\setlength{\belowcaptionskip}{4pt}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}p{0.95cm}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\zg}{\mathbf{z}_{g}}
+\newcommand{\zl}{\mathbf{z}_{\ell}}
+\newcommand{\bx}{\mathbf{x}}
+\newcommand{\by}{\mathbf{y}}
+\newcommand{\bz}{\mathbf{z}}
+% Check/cross table marks
+\newcommand{\yes}{\ding{51}}
+\newcommand{\no}{\ding{55}}
+
+\algrenewcommand\algorithmicrequire{\textbf{Input:}}
+\algrenewcommand\algorithmicensure{\textbf{Output:}}
+
+\setlength{\emergencystretch}{2em}
+
+\journal{Computer Methods in Applied Mechanics and Engineering}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{HI-MGN-V: Variational hierarchical interpolating MeshGraphNets for probabilistic prediction of physical fields under unobserved variability}
+
+\author[1]{SiHun Lee}
+\ead{kevin1007kr@gmail.com}
+\author[2]{Dong-Hyuk Park}
+\author[2]{Taesoo Bang}
+\author[2]{Seung-Hoon Kang\corref{cor1}}
+\ead{shkang@sejong.ac.kr}
+\cortext[cor1]{Corresponding author}
+
+\affiliation[1]{organization={Mobile Experience, Digital Twin AX Lab., Samsung Electronics Co.}, addressline={129, Samsung-ro, Yeongtong-gu}, city={Suwon-si}, postcode={16677}, state={Gyeonggi-do}, country={Republic of Korea}}
+\affiliation[2]{organization={Department of Aerospace System Engineering, Sejong University}, addressline={209, Neungdong-ro, Gwangjin-gu}, city={Seoul}, postcode={05006}, country={Republic of Korea}}
+
+\begin{abstract}
+In a real-world system, the response to an input depends not only on deterministic factors, but also on probabilistic factors. Many of these factors cannot be fully measured or controlled, and they can be either aleatoric or epistemic. The response of a system is therefore intrinsically a probability distribution to some degree. Most machine-learned physics surrogate models, however, are deterministic. These deterministic models usually predict the conditional mean of a response, which carries no information on its variability and, when the distribution has several modes, need not correspond to any physically realizable response.
+
+We propose HI-MGN-V, a generative probabilistic extension of Hierarchical Interpolating MeshGraphNets (HI-MGN) that predicts the distribution of the physical response. HI-MGN-V adds a set of latent variables to the hierarchical multiscale processor of HI-MGN to account for the effect of unmeasured inputs. The latent variables are trained on probabilistic response of a system, and at prediction, they are drawn from a prior learned by conditional flow matching. Here, we implement a hybrid approach that combines global and local latent variables to represent both structure-wide and regional effects of the unmeasured inputs.
+
+HI-MGN-V is evaluated on a new benchmark of imperfection-sensitive buckling of axially compressed cylindrical shells. The buckling of cylindrical shells exhibits bimodal probabilistic behavior depending on different random geometric imperfections. The proposed method is compared with the deterministic HI-MGN and two probabilistic mesh-based surrogates in terms of the realism of each generated physics field, the agreement with the distribution of finite element results, and extrapolation to designs outside the training range.
+% TODO(results): headline result once the RTX 3090 runs finish, then close as the HI-MGN abstract does:
+% "These results suggest that latent modulation of a hierarchical GNN provides an effective and practical route toward probabilistic mesh-based surrogate modeling."
+\end{abstract}
+
+\begin{highlights}
+\item HI-MGN-V extends HI-MGN to probabilistic field prediction on unstructured meshes.
+\item A latent variable modulates every message passing block of the hierarchical GNN.
+\item A global and a local latent variable are sampled jointly from a learned prior.
+\item A shell-buckling benchmark with repeated FE analyses per design is released.
+% TODO(results): one highlight for the main result once the RTX 3090 runs finish.
+% Elsevier: 3-5 highlights, at most 85 characters each including spaces.
+\end{highlights}
+
+\begin{keyword}
+Graph Neural Network \sep Mesh-based Simulation \sep Generative surrogate model \sep Probabilistic prediction \sep Geometric imperfection \sep Shell buckling \sep Flow matching
+\end{keyword}
+
+\end{frontmatter}
+
+%======================================================================
+\section{Introduction}\label{sec:intro}
+
+Data-driven surrogate models of physical analyses, using machine learning methods such as variational autoencoders \cite{lee2024hvae,lee2025physics}, neural operators \cite{lu2021learning,li2023fourier}, transformers \cite{wu2024transolver} and, graph neural networks \cite{pfaff2021mesh} have attracted increasing attention as fast alternatives for numerical simulation. These surrogates are deterministic: they learn a one-to-one map in which one input with its boundary conditions gives one response field. This assumption holds when every input of the analysis is known and can be modelled. In practice however, an engineering system has inputs that are neither measured nor controlled, such as geometric imperfections, material variability and tolerances. Some of them are aleatoric, as they vary randomly from one manufactured part to the next, and others are epistemic, as they are fixed but not known. The same nominal design then gives a scatter of responses, with combined nominal and unmeasured response. For reliability and robust design, this scatter is the quantity of interest, such as probability of failure and defects may be obtained from it. 
+
+% 이 부분은 뒤로 가야할듯
+%It is obtained today by repeating the finite element (FE) analysis over sampled realizations of the unmeasured input for every design. When the scatter is multimodal, as in a thin shell that stays unbuckled under one geometric imperfection and buckles under another \cite{hutchinson1970postbuckling}, a deterministic surrogate trained by the mean squared error (MSE) converges to the mean of the possible responses. This mean lies between the modes and is not a response that any analysis produces. A surrogate for such problems must therefore be probabilistic and generate the scatter of response fields from the nominal input alone. Data to train and test such a surrogate are also missing: to our knowledge, no public dataset provides several FE analyses per design under a hidden random input on meshes that change with the design (Table~\ref{tab:properties}).
+
+Surrogates of input scatter have been studied mainly for scalar or low-dimensional outputs. Stochastic emulators model the response distribution of a scalar quantity \cite{zhu2021glam,zhu2023spce,luthen2023spectral}, and engression learns a generative regression with a scoring rule \cite{shen2025engression}. For imperfect shells, neural networks and regression models predict the scalar buckling load from the parameters of each imperfection realization, so the imperfection is a known input \cite{schweizer2025ann,liang2026cylindrical}. For fields, conditional VAEs, conditional generative adversarial networks and mixture density networks were applied to random initial conditions, loads and imperfections \cite{yang2019conditional,silionis2024deep,han2026multimodal}, and to as-fabricated photonic devices and printed unit cells on pixel grids \cite{azimi2026genfab,zheng2026gust}. Equivariant flow matching \cite{hendriks2025equivariant} and Bi-FORK \cite{zimmel2026bifork} generate symmetry-breaking and bifurcating solutions of one nominal problem. These works predict scalar or homogenized quantities, take the random input as known, or work on structured grids. None of them generates the response fields caused by an unmeasured input on unstructured meshes that change with the design.
+
+Generative surrogates on unstructured meshes have mostly been developed for turbulent flows. Latent diffusion graph networks (LDGN) compress a flow field by a multiscale graph VAE and generate it by a diffusion model on the coarse latent graph \cite{lino2025distributions}, and the scale-autoregressive model (SAR) generates the latent field scale by scale with flow matching \cite{lino2026sar}. Diffusion and flow-matching models for flows and probabilistic weather models generate states in a similar manner \cite{song2026pifm,molinaro2024gencfd,lienen2024turbdiff,liu2024uncertainty,oskarsson2024graphefm,price2025gencast,alet2025fgn}, and a diffusion last layer adds generated scatter to a neural operator \cite{park2026dll}. However, these models differ from the present problem in two respects. First, their scatter is mostly the evolution of a turbulent state in time, and the reference ensemble consists of states of one long simulation instead of repeated analyses with a random input. Second, the generative model produces the whole response: in LDGN and SAR, the latent variable is the compressed field itself, and the decoder only lifts it to the fine mesh. In structural problems, the nominal design determines much of the response, and the unmeasured input decides the rest. It is then more natural to let a deterministic network compute the response from the design and to generate only the part that the unmeasured input changes.
+
+Where the latent variable enters the network is another design choice. A global latent variable is one vector per sample, as in latent graph simulators \cite{dahlinger2023ltsgns,nath2026uresvgae} and in FGN, a probabilistic weather model that perturbs a deterministic graph network with a low-dimensional noise vector \cite{alet2025fgn}. A local latent variable is attached to positions or regions: it is the coarse latent field in LDGN and SAR, a latent variable on the top level of a hierarchical graph in Graph-EFM \cite{oskarsson2024graphefm}, and spatially varying noise in AIFS-CRPS \cite{lang2024aifscrps}. A global latent variable can switch the response of the whole structure but cannot place a local event, whereas a local latent variable can place it but must coordinate over many regions to change the global state. On graphs, EPNS compares a global latent variable with node-wise latent variables and adopts one of them \cite{minartz2023epns}. Outside mesh-based simulation, the two have been combined in a weather model \cite{schreck2025sdl} and in point-cloud generators of particle physics \cite{buhmann2023epicgan,buhmann2023caloclouds,schnake2024calopointflow2}. Each of the mesh-based surrogates above uses one of the two, and we are not aware of one that combines them.
+
+Table~\ref{tab:properties} positions the related generative works by their data, by the construction of the model and by three criteria of evaluation. For the data, it names the cause of the scatter and marks whether this cause is an unmeasured input, i.e., a stated random input whose realization the model does not receive, and whether the data contain several solver results for the same model input, so that the predicted scatter can be compared with the solver scatter input by input. For the model, it marks whether the model operates directly on unstructured meshes that change from sample to sample, and whether its random variable has a global part, one vector per sample, and a local part distributed in space. For the evaluation, it marks whether (a) every generated sample is scored against the reference (\textit{sample realism}), (b) the distribution of whole fields is compared with the reference distribution (\textit{distribution match}), and (c) both checks are repeated on inputs outside the training range (\textit{out-of-range inference}). The marks are strict, and the criterion of every column is given in \ref{app:criteria}.
+
+In this work, we propose \textit{HI-MGN-V} (Variational HI-MGN), a generative extension of Hierarchical Interpolating MeshGraphNets (HI-MGN) \cite{lee2026himgn} for probabilistic field prediction on unstructured meshes. HI-MGN is a graph neural network (GNN) that extends MeshGraphNets (MGN) \cite{pfaff2021mesh} with a multiscale hierarchy built from the input mesh by farthest point sampling (FPS) and Voronoi clustering. HI-MGN-V preserves the encoder--processor--decoder structure and the hierarchical multiscale processor of HI-MGN, and adds a latent variable that accounts for the effect of the unmeasured input. The latent variable modulates the node features before every message passing block, so the graph network computes the part of the response that the nominal input determines, and the latent variable selects among the responses that it does not determine. During training, a posterior encoder infers the latent variable from the FE result. At prediction, the FE result is not available, and the latent variable is drawn from a prior that is learned by conditional flow matching and depends on the nominal input only. Repeated draws then give different response fields for the same design, each with one forward pass of the graph network. The latent variable consists of a global part, one vector shared by the whole structure, and a local part, a field on the coarsest level of the hierarchy, and the two parts are sampled jointly. The framework is shown in Fig.~\ref{fig:framework}, and the last row of Table~\ref{tab:properties} places HI-MGN-V among the related works.
+
+\begin{table}[!htbp]
+\centering
+\caption{Positioning of probabilistic surrogates of physical fields. \yes: met and reported; \no: not met, met in part, or not reported. Unm.: unmeasured input; Sev.: several results per input; Mesh: unstructured mesh; Glob.\ and Loc.: global and local latent variable; (a) sample realism; (b) distribution match; (c) out-of-range inference.}
+\label{tab:properties}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\textwidth}{@{}Y >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{1.72cm} *{8}{>{\centering\arraybackslash}p{0.72cm}}@{}}
+\hline
+ & & & \multicolumn{2}{c}{Data} & \multicolumn{3}{c}{Model} & \multicolumn{3}{c}{Evaluation} \\
+\cline{4-5}\cline{6-8}\cline{9-11}
+Work & Method & Cause of scatter & Unm. & Sev. & Mesh & Glob. & Loc. & (a) & (b) & (c) \\
+\hline
+Yang \& Perdikaris, Burgers \cite{yang2019conditional} & VAE + GAN & initial condition & \yes & \yes & \no & \yes & \no & \no & \no & \no \\
+CVAE, plate and hull \cite{silionis2024deep} & CVAE, CNN & load & \yes & \no & \no & \yes & \no & \no & \no & \no \\
+Han \& Bahmani \cite{han2026multimodal} & MDN & imperfection, initial condition & \yes & \yes & \no & \yes & \no & \no & \no & \no \\
+Gen-Fab, photonic device \cite{azimi2026genfab} & cGAN, U-Net & imperfection & \yes & \yes & \no & \yes & \no & \yes & \no & \no \\
+GUST, printed unit cell \cite{zheng2026gust} & diffusion, U-Net & imperfection & \yes & \yes & \no & \no & \yes & \no & \no & \no \\
+Equivariant FM, beam \cite{hendriks2025equivariant} & FM, EGNN & bifurcation & \no & \no & \yes & \no & \yes & \no & \yes & \no \\
+Bi-FORK, metamaterial \cite{zimmel2026bifork} & AE + FM & bifurcation & \no & \no & \yes & \yes & \no & \yes & \no & \no \\
+Bi-FORK, Allen--Cahn \cite{zimmel2026bifork} & AE + FM & initial condition & \yes & \yes & \no & \no & \yes & \yes & \no & \no \\
+\hline
+LDGN, EllipseFlow \cite{lino2025distributions} & VAE + diffusion, GNN & temporal & \no & \yes & \yes & \no & \yes & \yes & \yes & \yes \\
+SAR, EllipseFlow \cite{lino2026sar} & VAE + FM, GNN & temporal & \no & \yes & \yes & \no & \yes & \yes & \yes & \yes \\
+PIFM-GN, EllipseFlow \cite{song2026pifm} & FM, GNN & temporal & \no & \yes & \no & \no & \yes & \yes & \no & \no \\
+Turbulence diffusion \cite{lienen2024turbdiff} & diffusion, U-Net & temporal & \no & \yes & \no & \no & \yes & \no & \no & \no \\
+GenCFD, shear flow \cite{molinaro2024gencfd} & diffusion, U-Net & initial condition & \yes & \yes & \no & \no & \yes & \no & \no & \no \\
+Airfoil diffusion \cite{liu2024uncertainty} & diffusion, U-Net & temporal & \no & \yes & \no & \no & \yes & \no & \no & \no \\
+Diffusion last layer \cite{park2026dll} & neural operator + FM & forcing & \yes & \yes & \no & \yes & \no & \no & \yes & \no \\
+Graph-EFM, weather \cite{oskarsson2024graphefm} & CVAE, GNN & initial condition & \no & \no & \no & \no & \yes & \no & \no & \no \\
+FGN, weather \cite{alet2025fgn} & CRPS-trained GNN & initial condition & \no & \no & \no & \yes & \no & \no & \no & \no \\
+\hline
+HI-MGN-V (ours) & VAE + FM, GNN & unobserved (imperfection) & \yes & \yes & \yes & \yes & \yes & \no & \no & \no \\
+\hline
+\end{tabularx}
+\par\smallskip
+{\raggedright Method: the generative model, then the network where the paper fixes one (AE autoencoder, FM flow matching, MDN mixture density network, EGNN equivariant GNN). Gen-Fab and GUST generate the as-fabricated shape, not a response field, and name the fabrication process as the unmeasured input without a random parameter. Several results per input from the states of one simulation (LDGN, SAR, PIFM-GN, turbulence diffusion) are not independent repetitions of an analysis. The equivariant-FM reference is one solution and its mirror image, on a chain of 3--12 nodes. The airfoil-diffusion scatter is the pseudo-time of an unconverged solver. Graph-EFM and FGN state no random input and score ensembles against a single analysis. For this work, (a)--(c) are marked \no{} until the scores of Table~\ref{tab:main} are reported.\par}
+% Cause/Unm./Sev./(a)-(c) graded 2026-10-20 from the full texts (Silionis et al. from arXiv v1, 2302.08329);
+% LDGN/SAR re-checked 2026-12-01 and again 2026-12-04, all marks kept. LDGN: (a) R2 of each sample to its
+% best-correlated reference state; (b) graph-wise W2 over the joint distribution of all nodes (Tables 7-8);
+% (c) both on LowRe, HighRe, Thin, Thick, AoA (Table 2). SAR uses the same sets and metrics; Wing has no
+% out-of-range set in either paper. Gen-Fab (a) rests on IoU to a fabricated replicate; its W-D/KL-D are
+% pixel-intensity histograms (b X). GUST W-D is per stiffness component (b X).
+% Mesh/Glob./Loc. graded 2026-12-04 from the full texts; the Graph-EFM and FGN rows added the same day.
+% Mesh: fixed grids or meshes interpolated to a grid are X (DLL: 256/128^2 grids; Gen-Fab: 2048^2 pixels;
+% Airfoil: mesh interpolated to an s x s grid; Bi-FORK Allen-Cahn: periodic 64^3; Graph-EFM: ERA5 1.5 deg/MEPS;
+% FGN: 0.25 deg grid). Equivariant FM: EGNN on a chain of 3-12 nodes (tick, see caption). Bi-FORK metamaterial:
+% point clouds of 1,000-36,000 nodes over 1,020 geometries. PIFM-GN (close call): mesh-native, but per-sample
+% node counts are not reported in the main text and Table 2 covers Ellipse only -> X under the strict rule.
+% Glob.: Yang z in R^32; CVAE z in R^32 (plate) / R^2 (hull); Han: MDN component index m drawn per sample in
+% the scalar examples (never stated for the Chafee-Infante field; if drawn per x it would be Loc.); Gen-Fab
+% z in R^16 tiled over the image; Bi-FORK metamaterial: 128 learned Perceiver tokens without spatial index
+% (close call); DLL theta in R^64 coefficients of an FNO basis; FGN eps in R^32 through conditional LayerNorm.
+% Loc.: diffusion/FM noise fields (GUST, TurbDiff, GenCFD, Airfoil, PIFM-GN, Equivariant FM per node);
+% Bi-FORK Allen-Cahn 4^3 ViT latent grid; LDGN coarse latent graph; SAR per-node latent per scale;
+% Graph-EFM Z on the top mesh level (42 or 81 nodes).
+% Graph-EFM/FGN: the scatter is attributed to imperfect initial states, but no random input is stated (Unm. X);
+% one reanalysis/analysis per initialization (Sev. X); ensemble-mean RMSE, CRPS, spread-skill, spectra (a, b X);
+% year-held-out tests on the same grid (c X).
+% Caption notes trimmed 2026-12-04 to fit one page: Gen-Fab scores each sample by IoU with a fabricated replicate
+% (replicates for test designs only) and compares sets by pixel-intensity histograms; GUST compares response scatter
+% through scalar homogenized stiffnesses only. FGN method: CRPS-trained GNN, noise through conditional LayerNorm,
+% plus a 4-seed ensemble.
+% The row HI-MGN-V stays X on (a)-(c) until Table tab:main holds 3090 scores.
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/framework.pdf}
+\caption{Framework of HI-MGN-V in training and inference.}
+\label{fig:framework}
+\end{figure}
+
+Table~\ref{tab:compare} compares HI-MGN-V with the mesh-based models that are closest to it in construction. MGN and HI-MGN are deterministic. LDGN and SAR are generative, but their latent variable is the compressed field, and their sampler iterates on a latent graph tied to the FE mesh. In HI-MGN-V, the response is computed by a deterministic hierarchical processor that reads the nominal input, and the latent variable only modulates its blocks.
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\caption{Construction of the closest mesh-based models. FM: flow matching.}
+\label{tab:compare}
+\renewcommand{\arraystretch}{1.25}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{1.6cm} >{\raggedright\arraybackslash}p{1.9cm} >{\raggedright\arraybackslash}p{2.1cm} Y >{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}p{1.8cm}@{}}
+\hline
+Model & Generative model & Latent variable & Role of the latent variable & Sampling iterates on & Hierarchy \\
+\hline
+MGN \cite{pfaff2021mesh} & none & none & -- & -- & flat \\
+HI-MGN \cite{lee2026himgn} & none & none & -- & -- & FPS--Voronoi V-cycle \\
+LDGN \cite{lino2025distributions} & VAE + diffusion & field on the coarse latent graph & is the compressed field; the decoder lifts it to the mesh & coarse latent graph, every diffusion step & multiscale VAE \\
+SAR \cite{lino2026sar} & VAE + FM, scale-autoregressive & field per scale & is the compressed field, generated coarse to fine & every scale, every integration step & mesh coarsening per scale \\
+\hline
+HI-MGN-V (ours) & posterior encoder + conditional FM prior & global vector, coarse-cluster field, or both & modulates every block of a deterministic V-cycle that reads the nominal input & latent variable only ($3\times32$ values and 256 coarse clusters), 30 Heun steps; one V-cycle pass per field & FPS--Voronoi V-cycle \\
+\hline
+\end{tabularx}
+\end{table}
+
+We evaluate HI-MGN-V against the deterministic HI-MGN and two generative mesh-based surrogates, LDGN and SAR, on the imperfection-sensitive buckling of axially compressed cylindrical shells with varying geometry, where the random imperfection of every analysis is hidden from the models. The contributions of this work are as follows:
+
+\begin{itemize}
+\item \textit{Probabilistic field prediction on unstructured meshes.} HI-MGN-V generates the scatter of response fields caused by an unmeasured input from the nominal input alone, with a deterministic hierarchical GNN that is modulated by a latent variable and a prior learned by conditional flow matching (Section~\ref{sec:method}).
+\item \textit{Hybrid latent variable.} A global vector and a local field on the coarsest level of the hierarchy are combined and sampled jointly, which is, to our knowledge, the first such combination on unstructured meshes. Its effect is examined in the ablation study of Section~\ref{sec:ablation}.
+\item \textit{Benchmark and evaluation of input scatter.} A shell-buckling dataset with 64 to 256 FE analyses per design is generated and released. The generated fields are scored design by design on the realism of each field, on the agreement of their distribution with the FE results, and on designs outside the training range (Section~\ref{sec:numerical}).
+\end{itemize}
+
+The remainder of this paper is organized as follows. Section~\ref{sec:method} describes the proposed HI-MGN-V framework, including the model definition, the network architecture, the latent variable, and the training procedure. In Section~\ref{sec:numerical}, the benchmark is introduced and HI-MGN-V is compared with the baseline models. Section~\ref{sec:ablation} presents the ablation study. Finally, conclusions are given in Section~\ref{sec:conclusion}.
+
+%======================================================================
+\section{Methodology}\label{sec:method}
+
+% ----------------------------------------------------------------------
+\subsection{Model definition}\label{sec:problem}
+
+Let $c$ denote the nominal input of an analysis, i.e., the mesh of the nominal geometry with its boundary conditions, loads and parameters, and let $\xi$ denote the inputs that are not measured. The numerical solver gives the response field $\by=S(c,\xi)\in\R^{N\times d_y}$ on the $N$ nodes of the mesh. Since $\xi$ is random, the responses of one nominal input follow a conditional distribution $p(\by\mid c)$. The training data consist of $M$ analyses with different realizations of $\xi$ for every nominal input, and $\xi$ itself is not given to the model. HI-MGN-V is a generator of this distribution,
+\begin{equation}
+  \hat\by = D_\psi(c,\bz),\qquad \bz\sim p_\theta(\bz\mid c),
+  \label{eq:generator}
+\end{equation}
+where $D_\psi$ is the graph network, $\bz$ is the latent variable, and $p_\theta$ is the prior. Each draw of $\bz$ gives one response field, and the distribution of the generated fields $\hat\by$ approximates $p(\by\mid c)$. The latent variable is not an estimate of $\xi$. It is only required that different values of $\bz$ lead to the different responses that $\xi$ causes. During training, the latent variable of each FE result is given by a posterior encoder $q_\phi(\bz\mid c,\by)$.
+
+% ----------------------------------------------------------------------
+\subsection{Architecture}\label{sec:arch}
+
+HI-MGN-V consists of three networks, as shown in Fig.~\ref{fig:arch}: the graph network $D_\psi$, the posterior encoder $q_\phi$, and the prior $p_\theta$. The graph network uses the encoder--processor--decoder structure of HI-MGN \cite{lee2026himgn}. The encoder embeds the node and edge features of the mesh, the hierarchical processor updates them by message passing under the modulation of the latent variable, and the decoder maps the node states to the response field. Throughout the model, MLPs with two hidden layers and SiLU activations are used, and LayerNorm is applied to their outputs except in the decoder. All node and edge states have the same dimension $d_h$, and square brackets denote the concatenation of vectors.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.94\linewidth]{figures/network.pdf}
+\caption{Architecture of HI-MGN-V: (a) graph network with the hierarchical processor, (b) FPS--Voronoi hierarchy and coarse-to-fine graph, (c) latent modulation of a message passing block, (d) part of the latent variable read by each node, and (e) posterior encoder and flow-matching prior.}
+\label{fig:arch}
+\end{figure}
+
+\paragraph{Encoder}
+The mesh is represented as a graph whose nodes are the mesh nodes and whose edges are the element edges. The node and edge features are embedded into node and edge states by two MLPs, $\mathbb{E}_V$ and $\mathbb{E}_M$,
+\begin{equation}
+  h_i = \mathbb{E}_{V}(v_i),\qquad v_i = \bigl[\,\mathbf{q}_i,\ p_i,\ \mathbf{n}_i\,\bigr],
+\end{equation}
+\begin{equation}
+  \varepsilon_{ij} = \mathbb{E}_{M}(e_{ij}),\qquad e_{ij} = \bigl[\,\mathbf{d}^{\text{cur}}_{ij},\ \|\mathbf{d}^{\text{cur}}_{ij}\|,\ \mathbf{d}^{\text{ref}}_{ij},\ \|\mathbf{d}^{\text{ref}}_{ij}\|\,\bigr],
+\end{equation}
+where $\mathbf{q}_i$ contains the nodal quantities given by the nominal input, $p_i$ contains positional features of node $i$, $\mathbf{n}_i$ is the one-hot node type, and $\mathbf{d}^{\text{cur}}_{ij}$ and $\mathbf{d}^{\text{ref}}_{ij}$ are the relative position vectors of nodes $i$ and $j$ in the current and reference configurations.
+
+\paragraph{Message passing block}
+Each message passing block updates the edge states and then the node states with residual connections,
+\begin{align}
+  \varepsilon_{ij} &\leftarrow \varepsilon_{ij} + \phi_{M}\!\big([\,h_i,\,h_j,\,\varepsilon_{ij}\,]\big), \label{eq:edge_update}\\[2pt]
+  h_i &\leftarrow h_i + \phi_{V}\!\Big(\big[\,h_i,\;\textstyle\sum_j \varepsilon_{ij}\,\big]\Big), \label{eq:node_update}
+\end{align}
+where $\phi_M$ and $\phi_V$ are the edge and node MLPs of the block.
+
+\paragraph{Decoder}
+After the processor, the decoder MLP $\mathbb{D}$ maps the state of every fine node to the response,
+\begin{equation}
+  \hat{\by}_i = \mathcal{N}^{-1}\bigl(\mathbb{D}(h_i)\bigr),
+\end{equation}
+where $\mathcal{N}^{-1}$ denotes the inverse of the output normalization.
+
+% ----------------------------------------------------------------------
+\subsection{Hierarchical multiscale processor}\label{sec:vcycle}
+
+The processor of HI-MGN-V is the hierarchical multiscale processor of HI-MGN. It operates on $K+1$ levels of the same mesh, from the fine mesh ($k=0$) to the coarsest graph ($k=K$), and visits them in a V-cycle: message passing and pooling down to the coarsest level, and interpolation and message passing back to the fine mesh.
+
+\paragraph{Coarsening}
+The coarse graphs are built from the input mesh alone by the FPS--Voronoi coarsening of HI-MGN \cite{lee2026himgn}. On each level, FPS selects a user-set number of seed nodes, and every node is assigned to its nearest seed in the number of mesh edges, which divides the graph into clusters. Each cluster becomes a coarse node, and two coarse nodes are connected only if a mesh edge joins their clusters. The cluster map from level $k$ to level $k+1$ is denoted by $C^{(k)}$, and the coarsest level has $n_c$ clusters.
+
+\paragraph{Pooling}
+The state of a coarse node $a$ is the mean of the states of the nodes in its cluster $\mathcal{C}_a$,
+\begin{equation}
+  h_a = \frac{1}{|\mathcal{C}_a|}\sum_{i\in\mathcal{C}_a} h_i ,
+\end{equation}
+and the node states before pooling are stored as skip states $s_i$.
+
+\paragraph{Interpolation}
+The coarse node states are projected back to the finer level by a learned interpolation GNN. Each fine node $i$ receives messages from the set $\mathcal{C}(i)$ of its own cluster and the adjacent clusters,
+\begin{equation}
+  \mu_{ia} = \psi_{I}\bigl([\,h_a,\ s_i,\ \mathbf{x}_i-\mathbf{x}_a\,]\bigr),
+  \label{eq:interp_msg}
+\end{equation}
+\begin{equation}
+  h^{\mathrm{up}}_i = \phi_{I}\Bigl(\bigl[\,s_i,\ \textstyle\sum_{a\in\mathcal{C}(i)}\mu_{ia}\,\bigr]\Bigr),\qquad h_i = W_{\mathrm{skip}}\,[\,s_i,\ h^{\mathrm{up}}_i\,] + b_{\mathrm{skip}},
+  \label{eq:interp_node}
+\end{equation}
+where $\psi_I$ and $\phi_I$ are MLPs, $\mathbf{x}_i-\mathbf{x}_a$ is the offset of the fine node from the seed of cluster $a$ in the reference configuration, and $W_{\mathrm{skip}}$ and $b_{\mathrm{skip}}$ merge the interpolated state with the skip state.
+
+% ----------------------------------------------------------------------
+\subsection{Latent variable}\label{sec:placement}
+
+The latent variable is the only stochastic input of the graph network. Two questions define it: where it lives on the hierarchy, and how it acts on the message passing blocks.
+
+\paragraph{Latent placement}
+The latent variable has a global part and a local part, $\bz=(\zg,\zl)$. The global part $\zg\in\R^{(K+1)\times d_g}$ holds one vector for each level, $\zg^{(k)}\in\R^{d_g}$, which is shared by all nodes of that level. It represents effects of the unmeasured input that concern the whole structure, such as whether the structure buckles. The local part $\zl\in\R^{n_c\times d_\ell}$ holds one vector for each cluster of the coarsest level. It represents regional effects, such as where a local event forms. A node $v$ at level $k$ reads the vector $\zeta_k(v)$ listed in Table~\ref{tab:placement}, where $a(v)$ denotes the coarsest cluster that contains $v$. Since every node reads the vector of its coarsest cluster at every level, the local part acts on the whole V-cycle and not only on the coarsest level. The proposed model uses both parts (\textit{hybrid}). The \textit{global} and \textit{local} placements, which use one part only, are compared in the ablation study of Section~\ref{sec:ablation}.
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\caption{Latent placements of HI-MGN-V.}
+\label{tab:placement}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lccc}
+\hline
+Placement & Latent variable $\bz$ & Vector $\zeta_k(v)$ read by node $v$ at level $k$ & Dimension \\
+\hline
+Global & $\zg$ & $\zg^{(k)}$ & $d_g$ \\
+Local & $\zl$ & $\zl[a(v)]$ & $d_\ell$ \\
+Hybrid (proposed) & $(\zg,\zl)$ & $\bigl[\,\zl[a(v)],\ \zg^{(k)}\,\bigr]$ & $d_g+d_\ell$ \\
+\hline
+\end{tabular*}
+\end{table}
+
+\paragraph{Latent modulation}
+The latent variable enters the processor before every message passing block by a gated feature-wise linear modulation \cite{perez2018film,peebles2023dit}. For block $j$ with the message passing update $B_j$ of Eqs.~\eqref{eq:edge_update} and \eqref{eq:node_update}, a linear layer maps the vector $\zeta$ read by a node to a scale $\gamma$, a shift $\beta$ and a gate $g$,
+\begin{align}
+  (\gamma,\ \beta,\ g) &= W_j\,\mathrm{SiLU}(\zeta) + b_j,\qquad \gamma,\beta,g\in\R^{d_h}, \label{eq:mod}\\
+  \tilde h &= h\odot(1+\gamma) + \beta, \\
+  h' &= h + g\odot\bigl(B_j(\tilde h)-\tilde h\bigr), \label{eq:mod_out}
+\end{align}
+where $h$ and $h'$ are the node states before and after the block. The scale and the shift change the input of the block, and the gate changes the strength of its update. The modulation is initialized to $\gamma=\beta=0$ and $g=1$, for which every block is the unmodulated block of HI-MGN. HI-MGN-V therefore starts training as the deterministic model and learns the dependence on $\bz$ from there. The edge states are not modulated. The forward pass of the processor is summarized in Algorithm~\ref{alg:vcycle}.
+
+\begin{algorithm}[!htbp]
+\caption{Hierarchical multiscale processor of HI-MGN-V with latent modulation.}
+\label{alg:vcycle}
+\begin{algorithmic}[1]
+\Require Fine node states $h$; latent variable $\bz$; graph edges $\{E^{(k)}\}_{k=0}^{K}$; cluster maps $\{C^{(k)}\}_{k=0}^{K-1}$; numbers of blocks $\{L_s\}_{s=0}^{2K}$
+\Ensure Updated fine node states $h$
+\Statex \textbf{Step 1: downsampling}
+\For{$k = 0,\dots,K-1$}
+    \For{$j = 1,\dots,L_k$}
+        \State $h = \mathrm{ModulatedBlock}\bigl(h,\ \zeta_k,\ E^{(k)}\bigr)$ \Comment{Eqs.~\eqref{eq:mod}--\eqref{eq:mod_out}}
+    \EndFor
+    \State $s^{(k)} = h$ \Comment{skip states}
+    \State $h = \mathrm{MeanPool}\bigl(h,\ C^{(k)}\bigr)$
+\EndFor
+\Statex \textbf{Step 2: coarsest-level propagation}
+\For{$j = 1,\dots,L_K$}
+    \State $h = \mathrm{ModulatedBlock}\bigl(h,\ \zeta_K,\ E^{(K)}\bigr)$
+\EndFor
+\Statex \textbf{Step 3: upsampling}
+\For{$k = K-1,\dots,0$}
+    \State $h = \mathrm{Interpolate}\bigl(h,\ s^{(k)},\ C^{(k)}\bigr)$ \Comment{Eqs.~\eqref{eq:interp_msg} and \eqref{eq:interp_node}}
+    \For{$j = 1,\dots,L_{2K-k}$}
+        \State $h = \mathrm{ModulatedBlock}\bigl(h,\ \zeta_k,\ E^{(k)}\bigr)$
+    \EndFor
+\EndFor
+\State \Return $h$
+\end{algorithmic}
+\end{algorithm}
+
+% ----------------------------------------------------------------------
+\subsection{Posterior encoder}\label{sec:encoder}
+
+During training, the latent variable of an FE result is inferred by the posterior encoder $q_\phi(\bz\mid c,\by)=\N(\mu_\phi,\operatorname{diag}\sigma_\phi^2)$, a GNN on the fine mesh that reads the FE result $\by$ together with the node and edge features of the nominal input. A trunk of message passing blocks is followed by one branch for each part of the latent variable. The global branch averages the node states over the mesh with learned attention weights and gives the mean and the standard deviation of $\zg$. The local branch pools the node states to the coarsest clusters, applies message passing on the coarsest graph, and gives the mean and the standard deviation of $\zl$ for every cluster. The latent variable is then sampled by the reparameterization $\bz=\mu_\phi+\sigma_\phi\odot\epsilon$ with $\epsilon\sim\N(0,I)$ \cite{kingma2014vae}.
+
+Without a constraint, the encoder could store the whole FE result in $\bz$, and no prior could reproduce such a latent variable. The latent variable is therefore regularized toward the standard normal distribution. Instead of the Kullback--Leibler divergence of each sample, which pushes every posterior toward the same distribution, the maximum mean discrepancy (MMD) between the latent variables of a batch and standard normal samples is used \cite{gretton2012kernel,zhao2019infovae,tolstikhin2018wae},
+\begin{equation}
+  \mathcal{L}_{\mathrm{MMD}} = \frac{1}{n^2}\sum_{i,i'}\kappa(\bz_i,\bz_{i'}) + \frac{1}{n^2}\sum_{j,j'}\kappa(\mathbf{e}_j,\mathbf{e}_{j'}) - \frac{2}{n^2}\sum_{i,j}\kappa(\bz_i,\mathbf{e}_j),
+  \label{eq:mmd}
+\end{equation}
+where $\bz_i$ are the latent variables of the batch, $\mathbf{e}_j\sim\N(0,I)$, and $\kappa$ is a Gaussian kernel. The MMD constrains the distribution of the latent variables over the batch, so each FE result keeps its own latent variable. The regularizer is evaluated for the global and local parts separately and summed (\ref{app:hyper}).
+
+% ----------------------------------------------------------------------
+\subsection{Conditional flow-matching prior}\label{sec:prior}
+
+At prediction, the FE result is not available, and the latent variable must be drawn from the nominal input alone. The distribution of the latent variables that the encoder assigns to the FE results of one design is not a standard normal distribution: it depends on the design, for example on how likely the design is to buckle. HI-MGN-V therefore learns the prior $p_\theta(\bz\mid c)$ by conditional flow matching \cite{lipman2023flow,liu2023rectified}. A velocity network $v_\theta$ transports Gaussian noise $\epsilon$ to a latent variable $\bz'$ drawn from the posterior encoder along a straight path,
+\begin{align}
+  \bz_t &= \bigl(1-(1-\sigma_{\min})t\bigr)\epsilon + t\,\bz', \label{eq:path}\\
+  \mathcal{L}_{\mathrm{FM}} &= \E\,\bigl\|v_\theta(\bz_t,t,c) - \bigl(\bz'-(1-\sigma_{\min})\epsilon\bigr)\bigr\|^2 , \label{eq:fm}
+\end{align}
+where $t\in[0,1]$ is the pseudo-time and $\sigma_{\min}$ is a small constant. A sample of the prior is obtained by integrating $\mathrm{d}\bz_t/\mathrm{d}t=v_\theta(\bz_t,t,c)$ from $\bz_0=\epsilon$ to $t=1$ with a small number of Heun steps \cite{karras2022edm}.
+
+The velocity network reads the nominal input through a condition network, a small GNN on the fine mesh that is evaluated once for each design. The velocity of the global part is given by an MLP that reads $\zg$, the pseudo-time and the condition averaged over the mesh. The velocity of the local part is given by message passing blocks on the coarsest graph that read $\zl$ and the condition pooled to the coarsest clusters. In the hybrid placement, the two exchange information at every block, so the global and local parts are sampled jointly (\ref{app:hyper}). The integration runs on the latent variable only, i.e., on a short vector and on the $n_c$ nodes of the coarsest graph, and not on the fine mesh. The cost of sampling is therefore small compared with the forward pass of the graph network.
+
+% ----------------------------------------------------------------------
+\subsection{Loss and training}\label{sec:training}
+
+The three networks are trained with the loss
+\begin{equation}
+  \mathcal{L}(\psi,\phi,\theta) = w_{\mathrm{rec}}\,\frac{1}{N}\sum_{i=1}^{N}\bigl\|\hat\by_i-\by_i\bigr\|^2 + w_{\mathrm{reg}}\,\mathcal{L}_{\mathrm{MMD}} + w_{\mathrm{pv}}\,\mathcal{L}_{\mathrm{PV}} + w_{\mathrm{fm}}\,\mathcal{L}_{\mathrm{FM}},
+  \label{eq:loss}
+\end{equation}
+where the first term is the reconstruction error of the normalized response with $\bz$ drawn from the posterior encoder, $\mathcal{L}_{\mathrm{MMD}}$ is the regularizer of Eq.~\eqref{eq:mmd}, and $\mathcal{L}_{\mathrm{FM}}$ is the flow-matching loss of Eq.~\eqref{eq:fm}. The term $\mathcal{L}_{\mathrm{PV}}$ is the squared error of the peak-to-valley range of a selected response component over each mesh, which preserves the amplitude of localized responses that contribute little to the nodal average.
+
+Training has two phases, as summarized in Algorithm~\ref{alg:train}. In the first phase, the three networks are trained together. The target $\bz'$ of the flow-matching loss is a second draw of the posterior encoder with the gradient stopped, so the prior follows the encoder, and the encoder is shaped by the other three terms only. In the second phase, the graph network and the posterior encoder are frozen, the latent variable is standardized with statistics of the frozen encoder, and the prior alone is trained on this fixed target. This two-phase scheme follows latent generative models, in which the generative model is fitted to a fixed latent space \cite{dai2019diagnosing,rombach2022latent,lino2025distributions}. An exponential moving average (EMA) of the weights is kept, and the model with the lowest continuous ranked probability score (CRPS) \cite{gneiting2007strictly} of fields generated from the prior on the validation set is selected.
+
+The alternative is to pass the gradient of $\mathcal{L}_{\mathrm{FM}}$ to the encoder, which trains the prior end to end with the encoder, as in LSGM \cite{vahdat2021lsgm}. $\mathcal{L}_{\mathrm{FM}}$ then plays the role of the rate term of a conditional VAE \cite{sohn2015cvae} and pulls the latent variable toward what the nominal input can predict. This coupling has a degenerate solution: an encoder that ignores $\by$ and returns a function of $c$ alone is predicted exactly by the prior, and its latent variables can still match $\N(0,I)$ over the batch, so the regularizer does not exclude it. The detached target exerts no pull toward this solution.
+
+\begin{algorithm}[!htbp]
+\caption{Two-phase training of HI-MGN-V.}
+\label{alg:train}
+\begin{algorithmic}[1]
+\Require Training set $\{(c,\by)\}$; number of epochs $E$; number of first-phase epochs $E_1$
+\Ensure Graph network $D_\psi$; posterior encoder $q_\phi$; prior $p_\theta$
+\For{epoch $=1,\dots,E$}
+    \If{epoch $=E_1+1$}
+        \State Freeze $\psi$ and $\phi$; compute the standardization $(\bar\bz,\mathbf{r})$ of the latent variable from $q_\phi$ over the training set
+    \EndIf
+    \For{each batch $(c,\by)$}
+        \State $(\mu,\sigma) = q_\phi(c,\by)$;\quad $\bz' = \mathrm{sg}(\mu+\sigma\odot\epsilon')$;\quad $t\sim U[0,1]$
+        \If{epoch $\le E_1$} \Comment{Phase 1: all networks}
+            \State $\bz = \mu+\sigma\odot\epsilon$;\quad $\hat\by = D_\psi(c,\bz)$
+            \State Update $\psi,\phi,\theta$ with $\mathcal{L}$ of Eq.~\eqref{eq:loss}
+        \Else \Comment{Phase 2: prior only}
+            \State Update $\theta$ with $\mathcal{L}_{\mathrm{FM}}$ on the target $(\bz'-\bar\bz)/\mathbf{r}$
+        \EndIf
+    \EndFor
+    \State Validate with fields generated from the prior and keep the best model
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+At prediction, the posterior encoder is not used. For a new design, the condition network is evaluated once, the prior integrates one noise sample for every requested field, and the graph network generates each field in a single forward pass.
+
+%======================================================================
+\section{Numerical examples}\label{sec:numerical}
+
+In this section, HI-MGN-V is evaluated on a problem in which one nominal design gives clearly different responses: the buckling of axially compressed cylindrical shells with random geometric imperfections. The dataset was generated for this study.
+
+\paragraph{Compared models}
+HI-MGN-V is compared with three models. The deterministic HI-MGN \cite{lee2026himgn} uses the same inputs, hierarchy and processor as HI-MGN-V and is trained by the MSE, and an ensemble of three independently trained HI-MGN models is included as the simplest way to obtain several fields from a deterministic surrogate. LDGN \cite{lino2025distributions} and SAR \cite{lino2026sar} are the two generative mesh-based surrogates of Table~\ref{tab:properties}. They are trained with the code of their authors, ported into the same data pipeline, where one design takes the place of one flow problem and its FE analyses take the place of the flow states. Both keep the hyperparameters and the training schedule that their authors use for their wing dataset, in which the learning rate is reduced when the training loss stops improving and training ends once it falls below a threshold (\ref{app:baselines}). All models receive the same nominal input, and none receives the imperfection.
+
+\paragraph{Training}
+The hierarchy of HI-MGN-V and HI-MGN has three levels with $N$, 4096 and 256 nodes and the block configuration $[4, 6, 8, 6, 4]$, i.e., 28 message passing blocks, and a state dimension of $d_h=128$. The latent variable of HI-MGN-V has $d_g=32$ for each of the three levels and $d_\ell=4$ for each of the $n_c=256$ coarsest clusters. Both models are trained for 120 epochs with a batch size of 6 using the Adam optimizer with a learning rate of $10^{-4}$ and cosine annealing, and the first 80 epochs form the first phase of HI-MGN-V. Both are trained with three random seeds. The remaining settings are given in \ref{app:hyper}.
+% TODO(decision): 120 or 240 epochs for the main runs (RTX 3090: batch 6, 1920 steps per epoch); update this paragraph and the appendix table with the chosen value.
+
+\paragraph{Computational cost}
+For computational cost comparisons, each model is trained on a single NVIDIA GeForce RTX 3090 GPU.
+% TODO(authors): CPU model of the training server.
+
+\paragraph{Evaluation metrics}
+All scores are computed for each design separately, by comparing the fields generated for the design with the FE analyses of the same design. For every FE analysis, 4 fields are generated. The distance between two fields is the root mean square of the nodal difference, $d(\hat\by,\by)=\bigl(\frac1N\sum_i\|\hat\by_i-\by_i\|^2\bigr)^{1/2}$, in units of the FE scatter of the design, i.e., the root mean square distance of its FE results from their mean. Three questions are asked. (a) \textit{Sample realism}: is every generated field as close to an FE result as FE results are to one another? The FE results of the design are split into a reference half $A$ and a held-out half $B$, and $\delta(\by)=\min_{k\in A}d(\by,\by_k)$ is the distance from a field to its nearest FE result in $A$. Sample realism is the ratio of the median nearest distances of the generated fields $\hat\by_j$ and of the held-out FE results,
+\begin{equation}
+  \mathcal{R}=\frac{\operatorname*{med}_{j}\,\delta(\hat\by_j)}{\operatorname*{med}_{j\in B}\,\delta(\by_j)},
+  \label{eq:areal}
+\end{equation}
+which is 1 for a perfect generator. A value below 1 means that the generated fields lie closer to the FE results than the FE results lie to one another, and a value above 1 means that they lie away from every FE result. (b) \textit{Distribution match}: do the generated fields follow the distribution of the FE results? It is measured by the \textit{joint distribution distance}, the 2-Wasserstein distance between $n$ generated fields and $n$ FE results, each field taken as one point in the joint space of all nodes,
+\begin{equation}
+  W_2^{\mathrm{joint}}=\Bigl(\min_{\pi}\frac1n\sum_{j}d(\hat\by_j,\by_{\pi(j)})^2\Bigr)^{1/2},
+  \label{eq:w2field}
+\end{equation}
+where $\pi$ runs over the one-to-one assignments, and by the \textit{QoI distribution distance} $W_2^{\mathrm{QoI}}$, the 2-Wasserstein distance between the generated and FE distributions of a scalar quantity of interest (QoI), here the peak displacement, normalized by the FE standard deviation. (c) \textit{Out-of-range inference}: the scores of (a) and (b) are repeated on designs outside the training range. Since a finite number of FE results also has a nonzero distance to another set of FE results of the same design, every score is reported beside the value that FE results alone reach \cite{luthen2023spectral,kansal2023evaluating}. Details are given in \ref{app:metrics}.
+
+% ----------------------------------------------------------------------
+\subsection{Axially compressed cylindrical shells with random imperfections}\label{sec:dataset}
+
+\paragraph{Problem}
+Thin cylindrical shells under axial compression are the classical example of a structure with an unmeasured input. Their buckling load is highly sensitive to small geometric imperfections \cite{hutchinson1970postbuckling}, design still relies on empirical knockdown factors drawn as lower bounds of test data \cite{nasa1968sp8007,gerasimidis2018knockdown}, and probabilistic design replaces these factors by Monte Carlo FE analyses over sampled imperfections \cite{wagner2025structured}. Near the critical load, one nominal shell stays unbuckled under one imperfection and buckles under another, so its response is bimodal.
+
+A thin cylindrical shell of radius $R$, thickness $t$ and length $L$ is clamped at the bottom rim and compressed by a prescribed end shortening $\Delta$ of the top rim, as shown in Fig.~\ref{fig:geom}. The material is linear elastic steel, and the shell is meshed with quadrilateral shell elements. The nominal input $c$ consists of the mesh of the perfect cylinder, the thickness and the end shortening, and the response $\by$ is the displacement field at the end of loading. The unmeasured input $\xi$ is a geometric imperfection: before each analysis, one dimple with a random amplitude and a random position is added to the shell surface, as shown in Fig.~\ref{fig:geom}(b). The imperfection enters only the initial geometry of the solver and is not given to any model.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/shell_geometry.pdf}
+\caption{Shell-buckling test case: (a) geometry and boundary conditions, and (b) section through the dimple imperfection of amplitude $a$ and width $l_c$.}
+\label{fig:geom}
+\end{figure}
+
+\paragraph{Dataset}
+The dataset contains 210 geometries, each of which is one design $(R,t,L,\Delta)$: 150 from a Latin hypercube over $R\in[100,200]$\,mm, $t\in[1,2]$\,mm, $L\in[150,300]$\,mm and $\Delta\in[1,3]$\,mm, and 60 near the onset of buckling, where the scatter is largest. Every geometry is analyzed 64 times with different imperfections by the explicit FE solver OpenRadioss, which gives 13,440 analyses on meshes of 19,936 to 108,506 nodes. The repeated analyses of one geometry form the reference distribution of that geometry, so the generated scatter is compared with the FE scatter design by design. The dataset is split by geometry into 180 training, 15 validation and 15 test geometries. In addition, a separate \textit{inference set} of 16 geometries is analyzed 256 times each: eight inside the training range near the onset of buckling, and eight outside the training range, each of which moves one design variable beyond its range. All scores in this study are computed on the inference set, and the test geometries are used only to monitor the training. The dataset is summarized in Table~\ref{tab:dataset}, and the details are given in \ref{app:dataset}.
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\caption{Shell-buckling dataset.}
+\label{tab:dataset}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}ll}
+\hline
+Quantity & Value \\
+\hline
+Geometries (training / validation / test) & 180 / 15 / 15 \\
+FE analyses per geometry & 64 \\
+Geometries of the inference set (inside / outside range) & 8 / 8 \\
+FE analyses per geometry of the inference set & 256 \\
+Number of nodes (minimum / median / maximum) & 19,936 / 45,326 / 108,506 \\
+Nominal input & Mesh, thickness $t$, end shortening $\Delta$ \\
+Unmeasured input & Dimple imperfection (amplitude and position) \\
+Response & Displacement field at the end of loading \\
+\hline
+\end{tabular*}
+\end{table}
+
+\paragraph{Scatter of the response}
+Figs.~\ref{fig:dimples} and~\ref{fig:diag} show why this problem requires a probabilistic surrogate. For the same nominal geometry, some imperfections leave the shell unbuckled and others trigger buckling (Fig.~\ref{fig:dimples}), so the peak displacement of the 64 analyses is bimodal (Fig.~\ref{fig:diag}(a)). The fraction of buckled analyses rises from zero to one with the load ratio $\lambda=\Delta/d_{cr}$, where $d_{cr}$ is the classical critical end shortening (Fig.~\ref{fig:diag}(b)), and the largest buckle often forms away from the dimple (Fig.~\ref{fig:dimples}(c)). A surrogate therefore has to reproduce three things from the nominal input: how often the shell buckles, what the buckled and unbuckled fields look like, and how the buckles are distributed over the shell.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/shell_imperfection.pdf}
+\caption{Three of the 64 FE analyses of one geometry ($\lambda=0.82$): dimple imperfection on the unrolled shell (left) and resulting displacement field (right). The shell (a) does not buckle, (b) buckles at the dimple, and (c) buckles around the whole circumference. The circle marks the dimple.}
+\label{fig:dimples}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/shell_scatter.pdf}
+\caption{Scatter of the FE results: (a) peak displacement of the 64 analyses of the geometry of Fig.~\ref{fig:dimples} against the dimple amplitude, with its histogram, and (b) fraction of buckled analyses against the load ratio $\lambda$ for the 210 geometries. The dashed line in (a) is the buckling threshold, and the circle in (b) marks the geometry of (a).}
+\label{fig:diag}
+\end{figure}
+
+% ----------------------------------------------------------------------
+\subsection{Results}\label{sec:results}
+
+Table~\ref{tab:main} lists the three scores of the compared models on the geometries of the inference set inside and outside the training range, together with the values that FE results alone reach. Table~\ref{tab:cost} lists the computational cost.
+% TODO(results): no RTX 3090 result of the main runs exists yet (2026-12-03). Fill the tables from the aarl runs
+% (HI-MGN s42-44, LDGN s42, SAR s42, HI-MGN-V hybrid s42-44), then write the discussion in the HI-MGN pattern:
+% "Table X shows that ...", one paragraph on accuracy (a)-(c), one on cost.
+% TODO(results): add the per-geometry histogram figure (generated vs FE peak displacement for each geometry of the inference set)
+% and one figure of generated fields beside FE fields.
+% No B300 number may be used in this paper.
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\caption{Probabilistic accuracy on the inference set (mean over geometries; 1 is ideal for $\mathcal{R}$, lower is better for $W_2$). The best value is shown in bold and underlined, and the second best is underlined.}
+\label{tab:main}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccccc}
+\hline
+ & \multicolumn{3}{c}{Inside the training range} & \multicolumn{3}{c}{Outside the training range} \\
+Model & $\mathcal{R}$ & $W_2^{\mathrm{joint}}$ & $W_2^{\mathrm{QoI}}$ & $\mathcal{R}$ & $W_2^{\mathrm{joint}}$ & $W_2^{\mathrm{QoI}}$ \\
+\hline
+FE results alone & -- & -- & -- & -- & -- & -- \\
+\hline
+HI-MGN \cite{lee2026himgn} & -- & -- & -- & -- & -- & -- \\
+HI-MGN ensemble & -- & -- & -- & -- & -- & -- \\
+LDGN \cite{lino2025distributions} & -- & -- & -- & -- & -- & -- \\
+SAR \cite{lino2026sar} & -- & -- & -- & -- & -- & -- \\
+HI-MGN-V (ours) & -- & -- & -- & -- & -- & -- \\
+\hline
+\end{tabular*}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\caption{Computational cost on a single NVIDIA GeForce RTX 3090 GPU.}
+\label{tab:cost}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccc}
+\hline
+Model & Parameters & GPU memory (GB) & Training time (h) & Time per field (s) \\
+\hline
+HI-MGN \cite{lee2026himgn} & 4,667,523 & -- & -- & -- \\
+LDGN \cite{lino2025distributions} & -- & -- & -- & -- \\
+SAR \cite{lino2026sar} & -- & -- & -- & -- \\
+HI-MGN-V (ours) & 7,652,657 & -- & -- & -- \\
+\hline
+\end{tabular*}
+\end{table}
+
+%======================================================================
+\section{Ablation study}\label{sec:ablation}
+
+The ablation study examines the two components that distinguish HI-MGN-V from a deterministic HI-MGN with a noise input: the placement of the latent variable and the learned prior. The reference model is the hybrid model of Section~\ref{sec:numerical}. In the placement variants, the latent variable is reduced to its global part or to its local part (Table~\ref{tab:placement}), and the model is retrained with the same settings. In the prior variants, the trained reference model is kept, and only the source of the latent variable at prediction is changed. Without the learned prior, the latent variable is drawn from the standard normal distribution, toward which it was regularized during training. The regularizer matches the latent variables to the standard normal distribution only over all designs, so this variant shows how much the latent variable of one design depends on the nominal input, which is what the learned prior supplies. With the posterior encoder, the latent variable is inferred from the FE results. This variant uses information that a prediction does not have, and it separates the error of the graph network from the error of the prior. The results are listed in Table~\ref{tab:ablation}.
+% TODO(results): fill from the aarl runs (hybrid / global / local, seeds 42-44; hybrid checkpoint with z ~ N(0, I);
+% hybrid checkpoint with the posterior latent), then write two discussion paragraphs in the HI-MGN pattern:
+% "The results shown in Table X indicate that ..." (placement), and one on the prior.
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\caption{Ablation results on the inference set.}
+\label{tab:ablation}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccccc}
+\hline
+ & \multicolumn{3}{c}{Inside the training range} & \multicolumn{3}{c}{Outside the training range} \\
+Variant & $\mathcal{R}$ & $W_2^{\mathrm{joint}}$ & $W_2^{\mathrm{QoI}}$ & $\mathcal{R}$ & $W_2^{\mathrm{joint}}$ & $W_2^{\mathrm{QoI}}$ \\
+\hline
+Reference (hybrid, learned prior) & -- & -- & -- & -- & -- & -- \\
+\hline
+Global latent only & -- & -- & -- & -- & -- & -- \\
+Local latent only & -- & -- & -- & -- & -- & -- \\
+\hline
+Without learned prior, $\bz\sim\N(0,I)$ & -- & -- & -- & -- & -- & -- \\
+Latent from the posterior encoder & -- & -- & -- & -- & -- & -- \\
+\hline
+\end{tabular*}
+\end{table}
+
+%======================================================================
+\section{Conclusions}\label{sec:conclusion}
+
+In this paper, we present a new generative graph neural network for the probabilistic prediction of physical fields on unstructured meshes. The proposed model, HI-MGN-V, is designed for problems in which an unmeasured input scatters the response of one nominal design. It keeps the hierarchical multiscale processor of HI-MGN and adds a latent variable that modulates every message passing block. A posterior encoder infers the latent variable from the FE result during training, and a prior learned by conditional flow matching supplies it from the nominal design at prediction. The latent variable combines a global vector with a local field on the coarsest level of the hierarchy, so that both structure-wide and regional effects of the unmeasured input are represented.
+
+The model is evaluated on a shell-buckling benchmark generated for this study, in which every design is analyzed 64 to 256 times with a random imperfection that is hidden from the model, and the generated fields are scored on sample realism, distribution match and out-of-range inference against the FE results of the same design.
+% TODO(results): summary of the numerical results ("The numerical results suggest that ...") and of the ablation study.
+
+In future work, we will consider time-dependent responses, in which the latent variable must remain consistent over an autoregressive rollout, and other sources of unmeasured variability such as material scatter and assembly tolerances.
+
+\section*{Declaration of competing interest}
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Data availability}
+The source code for HI-MGN-V, including the model, training and inference code and the training configurations used in this study, and the shell-buckling dataset will be made publicly available upon publication.
+
+\appendix
+\renewcommand{\theHtable}{app\Alph{section}.\arabic{table}}
+\renewcommand{\theHfigure}{app\Alph{section}.\arabic{figure}}
+\setcounter{table}{0}
+\setcounter{figure}{0}
+
+%======================================================================
+\section{Criteria of the positioning table}\label{app:criteria}
+
+The columns of Table~\ref{tab:properties} are marked by the following criteria. \textit{Cause of scatter} names what produces the spread of the reference data: a random initial condition, load, forcing or imperfection, a bifurcation into several solutions, or the evolution of a turbulent state in time (temporal). \textit{Unmeasured input} is met when the scatter is caused by an explicitly stated random input whose realization the model does not receive; the phase of a time series and a branch label are not such inputs. \textit{Several results per input} is met when the data contain several solver results for the same model input, so that the predicted scatter can be compared with the solver scatter input by input. The states of one long simulation count; mirrored copies of one solution and results at different loads do not. \textit{Unstructured mesh} is met when the model operates directly on simulation meshes whose geometry and number of nodes change from sample to sample. \textit{Global latent} is met when the random variable sampled for one output has a part that is one vector per sample, shared by the whole domain, and \textit{local latent} when it has a part distributed in space, attached to nodes, cells or regions, including the noise field of a diffusion or flow-matching model. Columns (a)--(c) are graded strictly: (a) \textit{sample realism} is met only when every generated sample is scored quantitatively against the reference, by an error to the nearest reference result, a residual or a validity rate; (b) \textit{distribution match} is met only when the distribution of whole fields is compared, by a distance between field distributions (Wasserstein, energy distance, MMD), a covariance or a variogram, not by per-node statistics, mode frequencies or spectra alone; and (c) \textit{out-of-range inference} is met only when checks of the kinds required by (a) and (b) are both repeated on inputs outside the training range. A property that is met in part, or not reported, is marked \no.
+
+%======================================================================
+\section{Training and model details}\label{app:hyper}
+
+Table~\ref{tab:hyper} lists the settings of HI-MGN-V used in the numerical examples, and Table~\ref{tab:params} lists the numbers of parameters of the three latent placements.
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\caption{Training and model settings of HI-MGN-V.}
+\label{tab:hyper}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}ll}
+\hline
+Setting & Value \\
+\hline
+Optimizer & Adam \\
+Learning rate & $10^{-4}$ \\
+Weight decay & $10^{-4}$ \\
+Learning rate schedule & Linear warmup, then cosine annealing, in each phase \\
+Epochs (phase 1 / phase 2) & 80 / 40 \\
+Warmup epochs & 3 \\
+Batch size & 6 \\
+Gradient norm clipping & 3.0 \\
+EMA decay & 0.99 \\
+Precision & bfloat16 mixed precision \\
+Data augmentation & Rotation about the cylinder axis, reflection in $x$ and $y$ \\
+\hline
+State dimension $d_h$ & 128 \\
+Hierarchy & $[N, 4096, 256]$ \\
+Message passing blocks per stage & $[4, 6, 8, 6, 4]$ \\
+Global latent $\zg$ & $d_g=32$ for each of 3 levels \\
+Local latent $\zl$ & $d_\ell=4$ for each of $n_c=256$ clusters \\
+Posterior encoder & 3 blocks on the fine mesh, 2 blocks on the coarsest graph \\
+Minimum posterior standard deviation & 0.05 \\
+Condition network of the prior & 3 blocks on the fine mesh \\
+Velocity network of the prior & 4 blocks on the coarsest graph \\
+Flow-matching sampler & 30 Heun steps, $\sigma_{\min}=10^{-4}$ \\
+\hline
+Loss weights $w_{\mathrm{rec}}$ / $w_{\mathrm{reg}}$ / $w_{\mathrm{pv}}$ / $w_{\mathrm{fm}}$ & 1000 / 1 / 10 / 1 \\
+Model selection & CRPS of 8 prior draws on the validation set \\
+Training seeds & 42, 43, 44 \\
+\hline
+\end{tabular*}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\caption{Numbers of parameters of HI-MGN-V. The deterministic HI-MGN with the same processor has 4,667,523 parameters.}
+\label{tab:params}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccc}
+\hline
+Placement & Graph network & Posterior encoder & Prior & Total \\
+\hline
+Global & 5,022,339 & 640,449 & 577,505 & 6,240,293 \\
+Local & 4,721,283 & 948,488 & 1,213,188 & 6,882,959 \\
+Hybrid & 5,065,347 & 973,385 & 1,613,925 & 7,652,657 \\
+\hline
+\end{tabular*}
+\end{table}
+
+\paragraph{Node features and hierarchy}
+The positional features $p_i\in\R^4$ are the distance of the node to the centroid of the mesh, the mean length of its edges, and the return probabilities of random walks of 2 and 4 steps. Since the first FPS seed is a random node, two hierarchies with different seeds are precomputed for every training sample and one of them is drawn at every visit. Inference builds the hierarchy with a fixed seed.
+
+\paragraph{Regularizer}
+The kernel of Eq.~\eqref{eq:mmd} is a mixture of Gaussian kernels, $\kappa(\mathbf{a},\mathbf{b})=\frac15\sum_{m}\exp\bigl(-\|\mathbf{a}-\mathbf{b}\|^2/(c_m\,b)\bigr)$ with $c_m\in\{0.25,0.5,1,2,4\}$, where the bandwidth $b$ is the median squared distance between the latent variables and the normal samples. For the global part, the MMD is evaluated for the vector of each level and averaged over the levels. For the local part, the vector of every coarsest cluster is one sample. The peak-to-valley term $\mathcal{L}_{\mathrm{PV}}$ of Eq.~\eqref{eq:loss} is evaluated on the normalized axial displacement.
+
+\paragraph{Prior}
+The pseudo-time is embedded by sines and cosines of 16 frequencies, $\tau(t)$. In the hybrid placement, the velocity network keeps a global state $\omega$ beside the node states $x_a$ of the coarsest graph. With $\eta$ the condition averaged over the mesh, $\eta_a$ the condition pooled to cluster $a$, and $\bar x$ the mean of the node states,
+\begin{align}
+  \omega &\leftarrow \mathrm{Lin}\bigl([\,\operatorname{vec}(\zg{}_{,t}),\ \eta\,]\bigr), & x_a &\leftarrow \mathrm{Lin}\bigl([\,\zl{}_{,t}(a),\ \eta_a\,]\bigr), \\
+  \omega &\leftarrow \omega + \mathrm{MLP}_j\bigl([\,\omega,\ \bar x,\ \tau(t)\,]\bigr), & x_a &\leftarrow x_a + \mathrm{Lin}_j(\omega), \\
+  v_g &= \mathrm{Lin}\bigl([\,\omega,\ \bar x\,]\bigr), & v_\ell(a) &= \mathrm{Lin}(x_a),
+\end{align}
+where the first line initializes the two states, the second line is applied before every message passing block $j$, and the third line gives the velocities, so the global and local velocities depend on both parts of the latent variable. In the second phase of training, the target of the prior is standardized coordinate by coordinate with the statistics of the frozen posterior encoder over the training set,
+\begin{equation}
+  \bar\bz=\operatorname{mean}(\mu),\qquad \mathbf{r}^2=\operatorname{Var}(\mu)+\operatorname{mean}(\sigma^2),
+  \label{eq:std}
+\end{equation}
+and the samples of the prior are mapped back by $\bz=\bar\bz+\mathbf{r}\odot\bz_1$.
+
+%======================================================================
+\section{Dataset and test case details}\label{app:dataset}
+\setcounter{table}{0}
+\setcounter{figure}{0}
+
+\paragraph{Finite element model}
+The bottom rim is clamped in all six degrees of freedom, and the top rim is driven axially at 0.25\,mm/ms up to the end shortening $\Delta$. The material is linear elastic steel with $E=210$\,GPa, $\nu=0.3$ and $\rho=7.85\times10^{-6}$\,kg/mm$^3$. The shells are meshed with structured quadrilateral shell elements with five integration points through the thickness and an element size of at most $l_c/10$, where $l_c=\pi\sqrt{Rt}/[12(1-\nu^2)]^{1/4}$ is the half wavelength of the classical axisymmetric buckling mode. The classical critical load and end shortening are $P_{cr}=3.803\,Et^2$ and $d_{cr}=0.60523\,tL/R$. The analyses are run with the explicit solver OpenRadioss, and the ratio of kinetic to internal energy at the end of loading has a median of 0.031.
+
+\paragraph{Imperfection}
+Each analysis has one Gaussian dimple in the radial direction, $w=a\exp(-d^2/l_c^2)$, where $d$ is the distance from the dimple center on the shell surface and a positive amplitude $a$ is outward. Its amplitude follows $\N(0,0.4^2)$\,mm, its angular position is uniform, its axial position is uniform at least two dimple widths away from both rims, and its width is $l_c$. The same 64 imperfection recipes are used for all 210 geometries.
+
+\paragraph{Geometries}
+The 60 geometries near the onset of buckling are drawn with a load ratio $\lambda\in[0.65,1.10]$ and are used for training only. The 150 Latin-hypercube geometries are split by geometry into 120 training, 15 validation and 15 test geometries. Fig.~\ref{fig:eval} shows all geometries in the four design variables, and Table~\ref{tab:ood} lists the 16 geometries of the inference set. The eight geometries outside the training range move one variable from the center of the design box, $(R,t,L,\Delta)=(150,1.5,225,2.0)$\,mm. An analysis is counted as buckled when its peak displacement exceeds 5.17\,mm.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/eval_sets_aug.png}
+\caption{Geometries of the training data and of the inference set in the four design variables.}
+\label{fig:eval}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\caption{Geometries of the inference set with 256 FE analyses each ($\lambda$: load ratio; $P_b$: FE buckling probability).}
+\label{tab:ood}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llccc}
+\hline
+Geometry & Design $(R,\,t,\,L,\,\Delta)$ in mm & $\lambda$ & $P_b$ & Nodes \\
+\hline
+\multicolumn{5}{l}{Outside the training range} \\
+150 & $R=80$ & 0.783 & 0.41 & 46,224 \\
+151 & $R=240$ & 2.350 & 1.00 & 45,982 \\
+152 & $t=0.8$ & 2.754 & 1.00 & 85,968 \\
+153 & $t=2.4$ & 0.918 & 0.75 & 28,718 \\
+154 & $L=120$ & 2.754 & 1.00 & 24,852 \\
+155 & $L=350$ & 0.944 & 0.83 & 71,068 \\
+156 & $\Delta=0.6$ & 0.441 & 0.00 & 45,780 \\
+157 & $\Delta=3.6$ & 2.644 & 1.00 & 45,780 \\
+\hline
+\multicolumn{5}{l}{Inside the training range} \\
+200 & $(162.6,\,1.61,\,265.0,\,1.27)$ & 0.800 & 0.20 & 50,485 \\
+201 & $(177.4,\,1.89,\,220.2,\,1.16)$ & 0.820 & 0.17 & 35,870 \\
+202 & $(108.3,\,1.84,\,173.1,\,1.49)$ & 0.840 & 0.36 & 28,810 \\
+203 & $(150.1,\,1.18,\,276.0,\,1.13)$ & 0.860 & 0.38 & 71,195 \\
+204 & $(118.0,\,1.05,\,228.2,\,1.08)$ & 0.880 & 0.56 & 66,209 \\
+205 & $(187.8,\,1.69,\,242.2,\,1.18)$ & 0.900 & 0.34 & 44,256 \\
+206 & $(138.8,\,1.28,\,207.5,\,1.06)$ & 0.920 & 0.48 & 49,486 \\
+207 & $(137.2,\,1.45,\,180.0,\,1.09)$ & 0.950 & 0.72 & 37,980 \\
+\hline
+\end{tabular*}
+\end{table}
+
+%======================================================================
+\section{Evaluation details}\label{app:metrics}
+
+\paragraph{FE reference}
+For every geometry, the FE analyses are split at random into two halves. The generated fields are compared with one half, and the same scores are computed with the other half in place of the generated fields, which gives the value that FE results alone reach. All scores are the median over 200 random splits. No rotation about the cylinder axis is removed before the fields are compared, so a model that places every buckle at the same angle does not match the FE distribution.
+
+\paragraph{QoI distribution distance}
+The QoI of this study is the peak displacement of a field, $u_{\max}=\max_i\|\by_i\|$. The QoI distribution distance is the 2-Wasserstein distance between the generated distribution $\hat F$ and the FE distribution $F$ of $u_{\max}$, normalized by the FE standard deviation $\sigma$, and it separates into three parts,
+\begin{equation}
+  \bigl(W_2^{\mathrm{QoI}}\bigr)^2=\frac{W_2^2(\hat F,F)}{\sigma^2} = \underbrace{\Bigl(\frac{\hat m-m}{\sigma}\Bigr)^2}_{\text{bias}} + \underbrace{\Bigl(\frac{\hat\sigma}{\sigma}-1\Bigr)^2}_{\text{spread}} + \underbrace{2\,\frac{\hat\sigma}{\sigma}\,(1-\rho)}_{\text{shape}},
+\end{equation}
+where $m$ and $\hat m$ are the means, $\hat\sigma$ is the generated standard deviation, and $\rho$ is the correlation of the two quantile functions.
+
+\paragraph{Relation to the metrics of LDGN and SAR}
+LDGN \cite{lino2025distributions} and SAR \cite{lino2026sar} report the sample accuracy, the coefficient of determination $R^2$ of each generated field against the most similar ground-truth field, together with 2-Wasserstein distances between the generated and ground-truth fields, per node and over the whole graph. The sample accuracy rests on the same nearest distance as sample realism. For one pair of fields,
+\begin{equation}
+  1-R^2(\hat\by,\by_k)=\frac{\sum_i\|\hat\by_i-\by_{k,i}\|^2}{\sum_i\|\by_{k,i}-\bar y_k\|^2}=d(\hat\by,\by_k)^2\,\frac{s^2}{v_k},
+\end{equation}
+where $\bar y_k$ is the mean of all entries of $\by_k$, $v_k=\frac1N\sum_i\|\by_{k,i}-\bar y_k\|^2$, and $s$ is the FE scatter of the design. Two things differ. First, the scale $s^2/v_k$ changes from design to design: on the 16 designs of the inference set, the sample accuracy that held-out FE results reach against the reference half ranges from 0.40 to 0.996, so the same value of $R^2$ is good for one design and poor for another. Second, $R^2$ is read as higher is better, with no FE value beside it. A generator that returns the mean of the FE results for every draw scores a higher sample accuracy than the FE results themselves on 6 of these 16 designs. Sample realism divides by the FE value and is read on both sides of 1, and the same generator reaches values from 0.12 to 2.70. The sample accuracy is therefore not used in this study.
+
+\paragraph{A model that returns the mean field}
+The three scores do not detect such a mean-field model equally well. Because $d$ is measured in units of the FE scatter, the root mean square distance of the FE results from their mean, the mean field has $W_2^{\mathrm{joint}}\approx1$ by construction: on the designs of the inference set it reaches 0.99 to 1.01, inside the range of 0.68 to 1.12 that FE results alone reach. Its sample realism ranges from 0.12 to 2.70 but is close to 1 on two designs (1.02 and 1.11). The QoI distribution distance separates it on every design, because its peak displacement has no spread, so the spread term alone equals 1: it reaches 1.14 to 7.34, against 0.15 to 0.30 for FE results alone. The three scores are therefore read together.
+
+%======================================================================
+\section{Baseline models}\label{app:baselines}
+
+LDGN and SAR are ported from the code of their authors into the data pipeline of this study, with the responses scaled to $[-1,1]$. SAR uses a single-scale VAE of two layers with a width of 128 and a Kullback--Leibler weight of $10^{-6}$, and three scale-autoregressive iterations of eight layers with a width of 128, 64 slices and 8 heads, sampled with 20, 11 and 2 steps. LDGN uses a three-level VAE with depths of 2, 2 and 1, a width of 126 and a one-channel latent variable with a Kullback--Leibler weight of $10^{-6}$, and a denoiser with depths of 1, 2, 2 and 2 and a width of 128, with 1000 diffusion steps of a linear schedule, learned variances, and 50 sampling steps. The ports were checked on the wing dataset of the authors: the ported SAR reaches a median Wasserstein ratio of 1.02, and the ported LDGN reaches a coefficient of determination of 0.9962 against 0.9965 of the released model.
+
+Both models are trained with the schedule of their authors for the wing dataset. In one epoch, every training design is visited once with one of its FE analyses drawn at random. Every stage has an effective batch size of 32 (64 for the VAE of SAR), accumulated over batches of one or two samples to fit the memory of the GPU, and a learning rate of $10^{-4}$ ($10^{-3}$ for the scale-autoregressive stage of SAR), which is multiplied by 0.1 when the training loss has not improved for 250 epochs (100 epochs for that stage). A stage ends when the learning rate falls below the threshold of the authors or at their epoch limit, which is 5000 and 50,000 epochs for the two stages of LDGN and $10^{6}$ epochs for both stages of SAR.
+
+\bibliographystyle{elsarticle-num}
+\bibliography{references}
+
+\end{document}

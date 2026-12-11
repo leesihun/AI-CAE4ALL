@@ -1,0 +1,258 @@
+% Architecture of HI-MGN-V: graph network D, hierarchy, gated FiLM block, latent placement,
+% posterior encoder and flow-matching prior. Rendered pieces are real data of the training
+% geometry m = 137, made by gen_framework_parts.py and gen_network_parts.py.
+% Compile standalone; the paper includes the PDF.
+\documentclass[10pt,border=2pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,positioning,shapes.arrows,decorations.pathreplacing,backgrounds,fit}
+\graphicspath{{parts/}}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\by}{\mathbf{y}}
+\newcommand{\bz}{\mathbf{z}}
+\newcommand{\zg}{\mathbf{z}_{g}}
+\newcommand{\zl}{\mathbf{z}_{\ell}}
+
+\definecolor{offfill}{RGB}{253,240,226}
+\definecolor{offdraw}{RGB}{214,140,69}
+\definecolor{onfill}{RGB}{228,239,250}
+\definecolor{ondraw}{RGB}{74,124,181}
+\definecolor{encc}{RGB}{236,140,52}
+\definecolor{decc}{RGB}{66,120,190}
+\definecolor{prc}{RGB}{60,150,80}
+\definecolor{modc}{RGB}{214,110,20}
+\definecolor{namec}{RGB}{200,30,30}
+\pgfdeclarehorizontalshading{jet}{100bp}{rgb(0bp)=(0,0,0.5); rgb(12.5bp)=(0,0,1);
+  rgb(37.5bp)=(0,1,1); rgb(62.5bp)=(1,1,0); rgb(87.5bp)=(1,0,0); rgb(100bp)=(0.5,0,0)}
+
+% neural network icon: #1 colour, #2 circles per column; origin = centre of the first column
+\tikzset{
+  pics/nnet/.style 2 args={code={
+    \def\dx{0.40}\def\dy{0.33}\def\rr{0.115}
+    \foreach \n [count=\c, remember=\n as \p (initially 0)] in {#2} {
+      \ifnum\p>0
+        \foreach \i in {1,...,\n} \foreach \j in {1,...,\p}
+          \draw[black!28, line width=0.2pt] ({(\c-1)*\dx},{(\i-(\n+1)/2)*\dy})
+            -- ({(\c-2)*\dx},{(\j-(\p+1)/2)*\dy});
+      \fi}
+    \foreach \n [count=\c] in {#2} \foreach \i in {1,...,\n}
+      \draw[#1!75!black, fill=#1!40, line width=0.45pt]
+        ({(\c-1)*\dx},{(\i-(\n+1)/2)*\dy}) circle (\rr);
+  }},
+  pics/bell/.style={code={
+    \draw[black!60, ->, line width=0.4pt] (-0.45,0) -- (0.5,0);
+    \draw[prc!70!black, line width=0.8pt, fill=prc!15] plot[domain=-0.42:0.42, samples=41]
+      (\x,{0.5*exp(-18*\x*\x)}) -- cycle;
+  }},
+  % latent vector as a row of squares, #1 = list of shades
+  pics/zvec/.style 2 args={code={
+    \foreach \s [count=\k] in {#2} \fill[#1!\s, draw=#1!70!black, line width=0.2pt]
+      ({(\k-1)*0.17},-0.085) rectangle ++(0.17,0.17);
+  }},
+  panel/.style={rounded corners=6pt, line width=0.9pt},
+  sub/.style={rounded corners=4pt, draw=#1, line width=0.6pt, fill=white},
+  ptitle/.style={font=\large\bfseries},
+  stitle/.style={font=\normalsize\bfseries},
+  eqbox/.style={draw=black!55, rounded corners=3pt, fill=white, align=left,
+    font=\footnotesize, inner sep=4pt, line width=0.5pt},
+  mname/.style={font=\small\bfseries, text=namec},
+  flow/.style={-{Stealth[length=2.6mm]}, line width=1.0pt, black!75},
+  mod/.style={-{Stealth[length=2mm]}, line width=0.8pt, modc},
+  lab/.style={font=\footnotesize, align=center},
+  tiny/.style={font=\scriptsize, align=center},
+  img/.style={inner sep=0pt},
+}
+\usetikzlibrary{shapes.geometric}
+\begin{document}
+\begin{tikzpicture}[>=Stealth,
+  pnl/.style={rounded corners=5pt, draw=black!40, fill=black!2, line width=0.6pt},
+  ptl/.style={anchor=north west, font=\normalsize\bfseries},
+  badge/.style={circle, fill=black!72, text=white, font=\scriptsize\bfseries, inner sep=0pt,
+    minimum size=0.36cm},
+  poolc/.style={-{Stealth[length=2.2mm]}, line width=0.9pt, namec!85!black, rounded corners=3pt},
+  skipc/.style={-{Stealth[length=2mm]}, line width=0.7pt, black!55, densely dashed},
+  drop/.style={-{Stealth[length=1.8mm]}, line width=0.8pt, modc},
+  bx/.style={draw=black!60, rounded corners=2pt, fill=white, align=center, font=\scriptsize,
+    inner sep=2.5pt, minimum height=0.55cm},
+  mbx/.style={bx, draw=modc, fill=modc!10},
+  op/.style={circle, draw=black!70, fill=white, inner sep=0pt, minimum size=0.36cm,
+    font=\footnotesize},
+  ar/.style={-{Stealth[length=2mm]}, line width=0.7pt, black!75},
+  har/.style={-{Stealth[length=2mm]}, line width=0.7pt, black!75, rounded corners=3pt},
+]
+
+% ================================================================= (a) graph network D
+\path[pnl] (0,12.55) rectangle (17.6,20.85);
+\node[ptl] at (0.15,20.75) {(a) Graph network $D(c,\bz)$};
+
+% input and encoders
+\node[img] (in) at (1.12,18.1) {\includegraphics[height=2.1cm]{nominal_mesh}};
+\node[lab, anchor=south] at (in.north) {$c$};
+\draw[fill=encc!25, draw=encc!80!black, line width=0.6pt]
+  (2.2,17.4) -- (2.2,18.8) -- (2.95,18.45) -- (2.95,17.75) -- cycle;
+\node[font=\scriptsize, align=center] at (2.56,18.1) {$\mathbb{E}_V$\\$\mathbb{E}_M$};
+\draw[ar] (in.east) -- (2.2,18.1);
+
+% V-cycle, three levels of the same mesh
+\node[img] (d0) at (4.4,18.1)  {\includegraphics[height=1.9cm]{nominal_mesh}};
+\node[img] (d1) at (6.7,16.2)  {\includegraphics[height=1.9cm]{level1_clusters}};
+\node[img] (d2) at (9.0,14.3)  {\includegraphics[height=1.9cm]{level2_clusters}};
+\node[img] (u1) at (11.3,16.2) {\includegraphics[height=1.9cm]{level1_clusters}};
+\node[img] (u0) at (13.6,18.1) {\includegraphics[height=1.9cm]{nominal_mesh}};
+\draw[ar] (2.95,18.1) -- (d0.west);
+\node[lab, anchor=north] at (d0.south) {41{,}044};
+\node[lab, anchor=north] at (d1.south) {4096};
+\node[lab, anchor=north] at (d2.south) {256};
+\foreach \n/\k in {d0/4,d1/6,d2/8,u1/6,u0/4}
+  \node[badge] at ($(\n.south east)+(-0.1,0.2)$) {\k};
+
+% pool (down) and interpolate (up)
+\draw[poolc] ($(d0.east)+(0,-0.2)$) -| (d1.north)
+  node[pos=0.25, above, tiny, text=namec!85!black] {pool};
+\draw[poolc] ($(d1.east)+(0,-0.2)$) -| (d2.north)
+  node[pos=0.25, above, tiny, text=namec!85!black] {pool};
+\draw[poolc] (d2.east) -| (u1.south)
+  node[pos=0.25, below, tiny, text=namec!85!black] {interpolate};
+\draw[poolc] ($(u1.east)+(0,-0.2)$) -| (u0.south)
+  node[pos=0.25, below, tiny, text=namec!85!black] {interpolate};
+% skips
+\draw[skipc] ($(d0.east)+(0,0.45)$) -- ($(u0.west)+(0,0.45)$)
+  node[pos=0.12, above, tiny, text=black!60] {$s_i$};
+\draw[skipc] ($(d1.east)+(0,0.45)$) -- ($(u1.west)+(0,0.45)$)
+  node[pos=0.2, above, tiny, text=black!60] {$s_i$};
+
+% decoder and output
+\draw[fill=decc!20, draw=decc!80!black, line width=0.6pt]
+  (14.65,17.75) -- (14.65,18.45) -- (15.3,18.8) -- (15.3,17.4) -- cycle;
+\node[font=\scriptsize] at (14.98,18.1) {$\mathbb{D}$};
+\draw[ar] (u0.east) -- (14.65,18.1);
+\node[img] (out) at (16.5,18.1) {\includegraphics[height=2.1cm]{fe_c}};
+\draw[ar] (15.3,18.1) -- (out.west);
+\node[lab, anchor=south] at (out.north) {$\hat\by$};
+
+% latent variable and its parts per level
+\node[draw=modc, fill=modc!10, rounded corners=3pt, font=\footnotesize, inner sep=3pt]
+  (z) at (9.45,20.1) {$\bz$ (e)};
+\draw[modc, line width=0.8pt] (4.85,19.45) -- (14.05,19.45);
+\draw[modc, line width=0.8pt] (z.south) -- (9.45,19.45);
+\foreach \n/\x/\l in {d0/4.85/0,d1/7.15/1,d2/9.45/2,u1/11.75/1,u0/14.05/0} {
+  \draw[drop] (\x,19.45) -- (\x,0 |- \n.north)
+    node[pos=0.0, below right, tiny, text=modc!80!black, inner sep=1.5pt] {$\zeta_{\l}$};
+}
+
+% legend
+\node[badge] (lb) at (0.4,13.2) {$n$};
+\node[tiny, anchor=west] at (0.65,13.2) {$n$ blocks (c)};
+
+% ================================================================= (b) hierarchy
+\path[pnl] (0,5.6) rectangle (10.0,12.35);
+\node[ptl] at (0.15,12.25) {(b) FPS--Voronoi hierarchy};
+\node[img] (pp) at (1.4,10.4) {\includegraphics[width=2.25cm]{patch_pool}};
+\node[img] (p1) at (4.3,10.4) {\includegraphics[width=2.25cm]{patch_l1}};
+\node[img] (p2) at (7.92,10.4) {\includegraphics[width=3.8cm]{patch_l2}};
+\draw[poolc] (2.6,10.4) -- (3.12,10.4);
+\draw[poolc] (5.5,10.4) -- (5.96,10.4);
+\node[tiny, text=namec!85!black] at (2.86,10.65) {pool};
+\node[tiny, text=namec!85!black] at (5.73,10.65) {pool};
+\node[lab, anchor=north] at (pp.south) {level 0};
+\node[lab, anchor=north] at (p1.south) {level 1};
+\node[lab, anchor=north] at (7.92,9.23) {level 2};
+\node[img] (pi) at (1.4,6.95) {\includegraphics[width=2.05cm]{patch_interp}};
+\node[font=\small\bfseries, text=namec!85!black, anchor=west] at (2.9,8.0) {pool};
+\node[font=\small, anchor=west] at (2.9,7.5) {$h_a=\operatorname{mean}_{i\in\mathcal C_a}h_i$};
+\node[font=\small\bfseries, text=namec!85!black, anchor=west] at (2.9,6.85) {interpolate};
+\node[font=\small, anchor=west] at (2.9,6.35)
+  {$h_i=W\big[s_i,\mathrm{MLP}\big([s_i,\textstyle\sum_{c}\psi(h_c,s_i,p_i-p_c)]\big)\big]+b$};
+
+% ================================================================= (c) gated FiLM
+\path[pnl] (10.2,5.6) rectangle (17.6,12.35);
+\node[ptl] at (10.35,12.25) {(c) Gated FiLM, block $j$};
+% modulation lane
+\node[lab] (zeta) at (10.85,11.05) {$\zeta_\ell(v)$};
+\node[mbx] (silu) at (12.05,11.05) {SiLU};
+\node[mbx] (lin)  at (13.45,11.05) {$W_j(\cdot)+b_j$};
+\draw[ar] (zeta) -- (silu);
+\draw[ar] (silu) -- (lin);
+% main lane
+\node[lab] (h) at (10.6,8.95) {$h$};
+\node[mbx, minimum width=1.55cm] (film) at (12.05,8.95) {$h\odot(1{+}\gamma)+\beta$};
+\node[bx, minimum width=1.4cm, fill=black!5, font=\footnotesize] (blk) at (14.3,8.95) {$B_j$};
+\node[op] (mi) at (15.55,8.95) {$-$};
+\node[op] (ga) at (16.25,8.95) {$\odot$};
+\node[op] (pl) at (16.95,8.95) {$+$};
+\draw[ar] (h) -- (film);
+\draw[ar] (film) -- node[above, tiny] {$\tilde h$} (blk);
+\draw[ar] (blk) -- (mi);
+\draw[ar] (mi) -- (ga);
+\draw[ar] (ga) -- (pl);
+\draw[ar] (pl.north) -- ++(0,0.55) node[above, inner sep=1pt] {$h'$};
+\draw[har] (13.2,8.95) |- (15.55,8.05) -- (mi.south);
+\fill (13.2,8.95) circle (1.2pt);
+\node[tiny, anchor=south] at (14.35,8.05) {$\tilde h$};
+\draw[har] (10.85,8.95) |- (16.95,7.55) -- (pl.south);
+\fill (10.85,8.95) circle (1.2pt);
+\node[tiny, anchor=south] at (14.35,7.55) {$h$};
+% gamma, beta, g
+\draw[drop, rounded corners=3pt] (lin.south) |- ($(film.north)+(0.4,0.6)$) -- ($(film.north)+(0.4,0)$);
+\node[tiny, text=modc!80!black, anchor=east] at (13.4,10.05) {$\gamma,\beta$};
+\draw[drop, rounded corners=3pt] (lin.east) -| (ga.north);
+\node[tiny, text=modc!80!black, anchor=west] at (16.25,10.3) {$g$};
+\node[font=\small] at (13.9,6.45) {$h'=h+g\odot\big(B_j(\tilde h)-\tilde h\big)$};
+
+\begin{scope}[yshift=-0.7cm]
+% ================================================================= (d) placement
+\path[pnl] (0,0) rectangle (7.6,6.1);
+\node[ptl] at (0.15,6.0) {(d) Latent placement};
+\foreach \x/\im/\t in {1.3/place_global/global, 3.8/place_local/local, 6.3/place_local/hybrid} {
+  \node[stitle, font=\small\bfseries] at (\x,5.25) {\t};
+  \node[img] at (\x,3.2) {\includegraphics[height=3.0cm]{\im}};
+}
+\node[draw=modc, fill=white, rounded corners=2pt, inner sep=1.5pt, font=\tiny] at (7.05,4.65) {$+\,\zg$};
+\node[font=\small] at (1.3,1.05) {$\zg\in\R^{3\times32}$};
+\node[font=\small] at (3.8,1.05) {$\zl\in\R^{256\times4}$};
+\node[font=\small] at (6.3,1.05) {$(\zl,\zg)$};
+
+% ================================================================= (e) encoder and prior
+\path[pnl] (7.8,0) rectangle (17.6,6.1);
+\node[ptl] at (7.95,6.0) {(e) Source of $\bz$};
+% posterior encoder
+\node[mname, anchor=west] at (7.95,5.3) {posterior encoder $q_\phi(\bz\mid c,\by)$ \normalfont\small\color{black}(training)};
+\node[img] (ey) at (8.55,4.0) {\includegraphics[height=1.35cm]{fe_c}};
+\node[lab, anchor=north] at (ey.south) {$\by$, $c$};
+\node[bx] (emb) at (9.85,4.05) {embed};
+\node[bx] (tr)  at (11.05,4.05) {3 MP};
+\node[bx] (ga1) at (12.6,4.65) {attention};
+\node[bx] (lo1) at (12.6,3.45) {pool, 2 MP};
+\node[bx, fill=modc!10, draw=modc] (mg) at (14.45,4.65) {$\mu_g,\sigma_g$};
+\node[bx, fill=modc!10, draw=modc] (ml) at (14.45,3.45) {$\mu_\ell,\sigma_\ell$};
+\node[bx, fill=modc!18, draw=modc] (zs) at (16.5,4.05) {$\bz=\mu+\sigma\odot\epsilon$};
+\draw[ar] (ey.east) -- (emb.west|-ey.east);
+\draw[ar] (emb) -- (tr);
+\draw[har] (tr.east) -- ++(0.2,0) |- (ga1.west);
+\draw[har] (tr.east) -- ++(0.2,0) |- (lo1.west);
+\draw[ar] (ga1) -- (mg);
+\draw[ar] (lo1) -- (ml);
+\draw[har] (mg.east) -- ++(0.2,0) |- (zs.west);
+\draw[har] (ml.east) -- ++(0.2,0) |- (zs.west);
+% flow-matching prior
+\draw[black!30, dashed] (7.95,2.45) -- (17.45,2.45);
+\node[mname, anchor=west] at (7.95,2.12) {flow-matching prior $p_\theta(\bz\mid c)$ \normalfont\small\color{black}(joint training; inference)};
+\node[img] (pc) at (8.55,1.0) {\includegraphics[height=1.15cm]{nominal_mesh}};
+\node[lab, anchor=west] at (pc.east) {$c$};
+\node[bx] (ct) at (10.35,1.0) {3 MP};
+\node[bx, fill=prc!12, draw=prc!80!black] (vt) at (13.0,1.0) {$v_\theta(\bz_t,t,\kappa)$};
+\node[bx, fill=modc!18, draw=modc] (zp) at (16.5,1.0) {$\bz$};
+\draw[ar] ($(pc.east)+(0.35,0)$) -- (ct.west);
+\draw[ar] (ct) -- node[above, tiny] {$\kappa$} (vt);
+\draw[ar] (vt) -- (zp);
+\draw[ar] ($(vt.north)+(0.45,0)$) arc[start angle=0, end angle=180, x radius=0.45, y radius=0.3];
+\node[tiny, anchor=west] at (13.5,1.72) {30 Heun steps};
+\node[tiny] (eps) at (14.75,0.3) {$\bz_0\sim\N(0,I)$};
+\draw[ar] (eps.west) -| ($(vt.south)+(0.6,0)$);
+\end{scope}
+
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,151 @@
+surrogate,opt_seed,rule,B,censored,found,saving_pct
+aug0,0,search mesh,1,False,False,
+aug0,0,search mesh,2,False,False,
+aug0,0,search mesh,3,False,False,
+aug0,0,search mesh,5,False,False,
+aug0,0,search mesh,10,False,True,21.2
+aug0,0,mean of 4 meshes,1,False,False,
+aug0,0,mean of 4 meshes,2,False,True,21.2
+aug0,0,mean of 4 meshes,3,False,True,21.2
+aug0,0,mean of 4 meshes,5,False,True,21.2
+aug0,0,mean of 4 meshes,10,False,True,21.2
+aug0,0,defer rho<1.0,1,False,False,
+aug0,0,defer rho<1.0,2,False,False,
+aug0,0,defer rho<1.0,3,False,False,
+aug0,0,defer rho<1.0,5,False,False,
+aug0,0,defer rho<1.0,10,False,True,21.2
+aug0,1,search mesh,1,False,False,
+aug0,1,search mesh,2,False,False,
+aug0,1,search mesh,3,False,False,
+aug0,1,search mesh,5,False,False,
+aug0,1,search mesh,10,False,True,17.7
+aug0,1,mean of 4 meshes,1,False,False,
+aug0,1,mean of 4 meshes,2,False,False,
+aug0,1,mean of 4 meshes,3,False,True,17.7
+aug0,1,mean of 4 meshes,5,False,True,17.7
+aug0,1,mean of 4 meshes,10,False,True,17.7
+aug0,1,defer rho<1.0,1,False,False,
+aug0,1,defer rho<1.0,2,False,False,
+aug0,1,defer rho<1.0,3,False,False,
+aug0,1,defer rho<1.0,5,False,False,
+aug0,1,defer rho<1.0,10,False,True,17.7
+aug0,2,search mesh,1,False,False,
+aug0,2,search mesh,2,False,False,
+aug0,2,search mesh,3,False,False,
+aug0,2,search mesh,5,False,False,
+aug0,2,search mesh,10,False,True,17.7
+aug0,2,mean of 4 meshes,1,False,False,
+aug0,2,mean of 4 meshes,2,False,True,17.7
+aug0,2,mean of 4 meshes,3,False,True,17.7
+aug0,2,mean of 4 meshes,5,False,True,17.7
+aug0,2,mean of 4 meshes,10,False,True,17.7
+aug0,2,defer rho<1.0,1,False,False,
+aug0,2,defer rho<1.0,2,False,False,
+aug0,2,defer rho<1.0,3,False,False,
+aug0,2,defer rho<1.0,5,False,True,17.7
+aug0,2,defer rho<1.0,10,False,True,17.7
+aug0,3,search mesh,1,False,False,
+aug0,3,search mesh,2,False,False,
+aug0,3,search mesh,3,False,False,
+aug0,3,search mesh,5,False,False,
+aug0,3,search mesh,10,False,True,29.4
+aug0,3,mean of 4 meshes,1,False,False,
+aug0,3,mean of 4 meshes,2,False,False,
+aug0,3,mean of 4 meshes,3,False,False,
+aug0,3,mean of 4 meshes,5,False,True,29.4
+aug0,3,mean of 4 meshes,10,False,True,29.4
+aug0,3,defer rho<1.0,1,False,True,29.4
+aug0,3,defer rho<1.0,2,False,True,29.4
+aug0,3,defer rho<1.0,3,False,True,29.4
+aug0,3,defer rho<1.0,5,False,True,29.4
+aug0,3,defer rho<1.0,10,False,True,29.4
+aug0,4,search mesh,1,False,False,
+aug0,4,search mesh,2,False,False,
+aug0,4,search mesh,3,False,False,
+aug0,4,search mesh,5,False,False,
+aug0,4,search mesh,10,False,False,
+aug0,4,mean of 4 meshes,1,False,False,
+aug0,4,mean of 4 meshes,2,False,False,
+aug0,4,mean of 4 meshes,3,False,False,
+aug0,4,mean of 4 meshes,5,False,False,
+aug0,4,mean of 4 meshes,10,False,True,24.4
+aug0,4,defer rho<1.0,1,False,False,
+aug0,4,defer rho<1.0,2,False,False,
+aug0,4,defer rho<1.0,3,False,False,
+aug0,4,defer rho<1.0,5,False,True,24.1
+aug0,4,defer rho<1.0,10,False,True,24.1
+base,0,search mesh,1,False,False,
+base,0,search mesh,2,False,False,
+base,0,search mesh,3,False,True,16.6
+base,0,search mesh,5,False,True,16.6
+base,0,search mesh,10,False,True,16.6
+base,0,mean of 4 meshes,1,False,True,16.6
+base,0,mean of 4 meshes,2,False,True,16.6
+base,0,mean of 4 meshes,3,False,True,16.6
+base,0,mean of 4 meshes,5,False,True,16.6
+base,0,mean of 4 meshes,10,False,True,16.6
+base,0,defer rho<1.0,1,False,False,
+base,0,defer rho<1.0,2,False,False,
+base,0,defer rho<1.0,3,False,True,16.6
+base,0,defer rho<1.0,5,False,True,16.6
+base,0,defer rho<1.0,10,False,True,16.6
+base,1,search mesh,1,False,True,16.2
+base,1,search mesh,2,False,True,16.2
+base,1,search mesh,3,False,True,16.2
+base,1,search mesh,5,False,True,16.2
+base,1,search mesh,10,False,True,16.2
+base,1,mean of 4 meshes,1,False,True,15.2
+base,1,mean of 4 meshes,2,False,True,15.2
+base,1,mean of 4 meshes,3,False,True,15.2
+base,1,mean of 4 meshes,5,False,True,15.2
+base,1,mean of 4 meshes,10,False,True,15.2
+base,1,defer rho<1.0,1,False,True,16.2
+base,1,defer rho<1.0,2,False,True,16.2
+base,1,defer rho<1.0,3,False,True,16.2
+base,1,defer rho<1.0,5,False,True,16.2
+base,1,defer rho<1.0,10,False,True,16.2
+base,2,search mesh,1,False,False,
+base,2,search mesh,2,False,False,
+base,2,search mesh,3,False,False,
+base,2,search mesh,5,False,False,
+base,2,search mesh,10,False,True,24.4
+base,2,mean of 4 meshes,1,False,False,
+base,2,mean of 4 meshes,2,False,False,
+base,2,mean of 4 meshes,3,False,True,24.4
+base,2,mean of 4 meshes,5,False,True,24.4
+base,2,mean of 4 meshes,10,False,True,24.4
+base,2,defer rho<1.0,1,False,True,24.4
+base,2,defer rho<1.0,2,False,True,24.4
+base,2,defer rho<1.0,3,False,True,24.4
+base,2,defer rho<1.0,5,False,True,24.4
+base,2,defer rho<1.0,10,False,True,24.4
+base,3,search mesh,1,False,False,
+base,3,search mesh,2,False,False,
+base,3,search mesh,3,False,False,
+base,3,search mesh,5,False,False,
+base,3,search mesh,10,False,False,
+base,3,mean of 4 meshes,1,False,False,
+base,3,mean of 4 meshes,2,False,False,
+base,3,mean of 4 meshes,3,False,False,
+base,3,mean of 4 meshes,5,False,False,
+base,3,mean of 4 meshes,10,False,True,23.7
+base,3,defer rho<1.0,1,False,True,23.7
+base,3,defer rho<1.0,2,False,True,23.7
+base,3,defer rho<1.0,3,False,True,23.7
+base,3,defer rho<1.0,5,False,True,23.7
+base,3,defer rho<1.0,10,False,True,23.7
+base,4,search mesh,1,False,False,
+base,4,search mesh,2,False,False,
+base,4,search mesh,3,False,False,
+base,4,search mesh,5,False,False,
+base,4,search mesh,10,False,False,
+base,4,mean of 4 meshes,1,False,False,
+base,4,mean of 4 meshes,2,False,False,
+base,4,mean of 4 meshes,3,False,False,
+base,4,mean of 4 meshes,5,False,True,26.9
+base,4,mean of 4 meshes,10,False,True,26.9
+base,4,defer rho<1.0,1,False,False,
+base,4,defer rho<1.0,2,False,False,
+base,4,defer rho<1.0,3,False,False,
+base,4,defer rho<1.0,5,False,True,22.4
+base,4,defer rho<1.0,10,False,True,22.4

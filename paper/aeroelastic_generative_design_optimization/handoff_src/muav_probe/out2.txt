@@ -1,0 +1,7 @@
+MAT RHO values (model units t/mm^3 with WTMASS?): [(('MAT1', 0.0), 47), (('MAT8', 0.0), 32), (('MAT9', nan), 1), (('MAT9', nan), 1), (('MAT9', nan), 1)]
+right wing shell volume 0.0693 m^3, mean thickness 1.94 mm
+right wing shell mass from MAT RHO (model units) 0
+  if CFRP 1600 kg/m^3: 110.9 kg ; if Al 2800: 194.0 kg
+mtow total CONM2 4850.1, right-wing nodes 696.9
+mfdw total CONM2 3345.3, right-wing nodes 296.7
+lldw total CONM2 4200.1, right-wing nodes 371.3

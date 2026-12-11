@@ -1,0 +1,40 @@
+% Figure environments for HI-MGN-V.tex (paths relative to paper/HI-MGN-V/).
+% fig_framework.pdf (15 cm) and fig_architecture.pdf (16 cm): include them at \textwidth.
+%
+% !! Before submission: the four fields y^(1..4) in the inference row of fig_framework.pdf are
+% !! FE draws 4, 0, 8, 1 of out-of-range shape 150, used as placeholders. Export HI-MGN-V samples
+% !! to figures/framework_src/data/online_generated.npz and rerun scripts/render_assets.py
+% !! (see framework_src/README.md), or keep the caption from claiming they are model output.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_framework.pdf}
+\caption{Training and inference of HI-MGN-V. Training: the posterior encoder $q_\phi$ infers
+the latent variable $\mathbf{z}$ from the FE result $\mathbf{y}$ and the nominal design $c$; the
+hierarchical graph network $D$ computes $\hat{\mathbf{y}}$ from $c$, with every message passing
+block modulated by $\mathbf{z}$, and is fitted to $\mathbf{y}$; an MMD keeps the inferred
+$\mathbf{z}$ close to $\mathcal{N}(0,I)$, and the flow-matching prior $p_\theta$ learns the
+distribution of $\mathbf{z}$ given $c$. Inference: for a new design $c^\ast$, the prior
+transports Gaussian noise $\epsilon$ to latent samples $\mathbf{z}^{(k)}$, and each sample gives
+a complete response field $\hat{\mathbf{y}}^{(k)}$ through one pass of the same $D$. The
+V-cycle is drawn on the FPS--Voronoi hierarchy ($N$ nodes, 4096 and 256 clusters) of the mesh of
+each design; fields are coloured by displacement magnitude, deformation $\times4$.}
+\label{fig:framework}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_architecture.pdf}
+\caption{Architecture of HI-MGN-V. (a) Graph network $D$: node and edge encoders, a V-cycle of
+4, 6, 8, 6 and 4 message passing blocks on the fine mesh ($N$ nodes) and on 4096 and 256
+FPS--Voronoi clusters (shown on one shell mesh of the data set), mean pooling, learned
+interpolation with the stored skip states, and an MLP decoder. Before every block, the node
+features are modulated by the part $\zeta_\ell(v)$ of $\mathbf{z}=(\mathbf{z}_g,\mathbf{z}_\ell)$
+that node $v$ reads at level $\ell$. (b) Gated FiLM before block $B_j$. (c) The global, local
+and hybrid latent placements (Table~\ref{tab:placement}). (d) Posterior encoder, used in
+training only. (e) Conditional flow-matching prior of the hybrid placement: a condition trunk
+run once per geometry, and a velocity network whose token stream carries $\mathbf{z}_g$ and whose
+node stream on the 256 coarsest clusters carries $\mathbf{z}_\ell$; the two streams exchange
+information before every block.}
+\label{fig:arch}
+\end{figure}

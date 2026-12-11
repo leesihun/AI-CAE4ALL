@@ -9,7 +9,7 @@ Standard library only, any Python 3.8+, while the jobs run or after.
     ==== TYPE THIS BACK ====
     R18 31h D40/60 F0 r8 q12
     E fl -/81/75|-/84/80 hyb 95/88/70|110/97/90~3/2/4|5/4/3 det 210/230/150|250/260/190 sar ... ldgn ...
-    S fl -/140/30|-/138/28 hyb ... det ... sar ... ldgn ...
+    S fl -/140/30|-/138/28 hyb ... det ... sar ... ldgn ... h120 ...
     ==== END ====
 
 Line 1: run hours; done / jobs; failures (the first one as F:<job#>:<stage>); r = training,
@@ -37,8 +37,9 @@ Lines 2-3, one per table (E = EllipseFlow, S = Shell), x100. Each model entry is
     its reference = that simulation's states in ellipseflow(_extrap)_infer.h5; QoI = C_D,
     the pressure drag coefficient of the ellipse (../qoi_cd.py, which rewrites
     spread_values.npz before plots.py scores it).
-    S: R / W2 joint from the fields_* jobs (r16 / r17 runs), W2 QoI = u_max from the spread
-    jobs (hybrid_e120 of r16, himgn_det / sar / ldgn of r17).
+    S: R / W2 joint from the fields_* jobs, W2 QoI = u_max from the spread jobs. hyb = this
+    round's hybrid_e440 (440 epochs = SAR's training time on the aarl 3090; trained here),
+    h120 = r16's hybrid_e120 (120 epochs), det / sar / ldgn = r17's runs.
 """
 import importlib.util
 import math
@@ -56,7 +57,9 @@ REPO = B.REPO
 ROUND = os.path.basename(HERE)   # r18
 NODE = "135"
 MODELS = [("hyb", "hybrid"), ("det", "himgn_det"), ("sar", "sar"), ("ldgn", "ldgn")]
-SHELL = {"hybrid_e120": "hybrid", "himgn_det": "himgn_det", "sar": "sar", "ldgn": "ldgn"}
+EXTRA = {"S": [("h120", "hybrid_e120")]}   # the 120-epoch Shell hybrid of r16, beside hyb = 440 epochs
+SHELL = {"hybrid_e440": "hybrid", "hybrid_e120": "hybrid_e120", "himgn_det": "himgn_det", "sar": "sar",
+         "ldgn": "ldgn"}
 JID_RE = re.compile(r"^(.+)_s(\d+)$")
 EVERY = range(0, 1 << 30)   # every simulation of an Ellipse file (sim_idx, extrap 100j + i)
 
@@ -225,7 +228,7 @@ def main():
         fl = floor.get(tab)
         parts = [tab, "fl " + ("/".join(B.x100(x) for x in fl[:3]) + "|" + "/".join(B.x100(x) for x in fl[3:])
                                if fl else "-")]
-        parts += [fmt_entry(typed, cells.get((tab, model), {})) for typed, model in MODELS]
+        parts += [fmt_entry(typed, cells.get((tab, model), {})) for typed, model in MODELS + EXTRA.get(tab, [])]
         print(" ".join(parts))
     print("==== END ====")
     return 0

@@ -1,0 +1,188 @@
+% HI-MGN-V framework: training (top) and inference (bottom).
+% Compile: pdflatex fig_framework.tex   (assets/ holds renders of the shell-buckling data)
+\documentclass[tikz,border=1pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{txfonts}
+\usepackage[scaled=0.90]{helvet}
+\usepackage{graphicx}
+\usetikzlibrary{arrows.meta,calc,fit,shapes.geometric}
+
+% ---------------------------------------------------------------- palette
+\definecolor{trT}{HTML}{B4541A}   % training tab
+\definecolor{trB}{HTML}{FBF5EF}   % training background
+\definecolor{inT}{HTML}{2B5390}   % inference tab
+\definecolor{inB}{HTML}{F1F5FA}   % inference background
+\definecolor{encC}{HTML}{F6C29B}  % posterior encoder
+\definecolor{encD}{HTML}{C55A11}
+\definecolor{priC}{HTML}{CFE5BF}  % flow-matching prior
+\definecolor{priD}{HTML}{548235}
+\definecolor{decC}{HTML}{E3EEF8}  % HI-MGN
+\definecolor{decD}{HTML}{2F5597}
+\definecolor{latC}{HTML}{3A3A3A}  % latent
+\definecolor{noiC}{HTML}{CFCFCF}  % noise
+\definecolor{filmC}{HTML}{D46B08} % latent modulation
+\definecolor{lossC}{HTML}{C00000} % losses
+\definecolor{nomC}{HTML}{6E5240}  % nominal design
+\definecolor{feC}{HTML}{1F5FA8}   % FE result
+\definecolor{lnkC}{HTML}{8C8C8C}  % shared weights
+
+\newcommand{\bz}{\mathbf{z}}
+\newcommand{\by}{\mathbf{y}}
+\newcommand{\hby}{\hat{\mathbf{y}}}
+\newcommand{\fs}[1]{\fontsize{#1}{1.2\dimexpr#1pt\relax}\selectfont}
+
+\tikzset{
+  neuron/.style={circle, draw=black!85, line width=0.3pt, minimum size=2.0mm, inner sep=0pt},
+  latbox/.style={draw=black!80, line width=0.45pt, dash pattern=on 1.3pt off 0.9pt, rounded corners=1.1mm, inner sep=0.8mm},
+  fl/.style={-{Stealth[length=1.6mm,width=1.25mm]}, line width=0.55pt, black!78},
+  cl/.style={-{Stealth[length=1.6mm,width=1.25mm]}, line width=0.55pt, nomC},
+  film/.style={-{Stealth[length=1.15mm,width=1.0mm]}, line width=0.5pt, filmC},
+  loss/.style={line width=0.6pt, lossC, dash pattern=on 2pt off 1.2pt},
+  vl/.style={-{Stealth[length=1.0mm,width=0.85mm]}, line width=0.4pt, decD!80!black},
+  skipl/.style={-{Stealth[length=1.0mm,width=0.85mm]}, line width=0.4pt, black!45, dash pattern=on 1.2pt off 0.9pt},
+  lnk/.style={-{Stealth[length=1.5mm,width=1.2mm]}, line width=0.6pt, lnkC, dash pattern=on 2.2pt off 1.4pt},
+  lab/.style={font=\fs{8.0}\sffamily, inner sep=0.6pt, align=center},
+  sml/.style={font=\fs{7.0}\sffamily, text=black!62, inner sep=0.6pt, align=center},
+  tab/.style={font=\fs{9.2}\sffamily\bfseries, text=white, rotate=90, inner sep=0pt},
+}
+
+% latent column: \lcol{name}{x}{y}{n}{fill}
+\newcommand{\lcol}[5]{%
+  \foreach \ii in {1,...,#4}{\node[neuron, fill=#5] (#1-\ii) at ({#2},{#3+((#4+1)/2-\ii)*0.25}) {};}
+  \node[latbox, fit=(#1-1)(#1-#4)] (#1) {};}
+
+% posterior encoder icon (trapezoid) centred at (#1,#2)
+\newcommand{\encoder}[3]{%
+  \filldraw[fill=encC, draw=encD, line width=0.6pt, rounded corners=0.7mm]
+     ({#1-0.62},{#2-0.44}) -- ({#1+0.62},{#2-0.24}) -- ({#1+0.62},{#2+0.24}) -- ({#1-0.62},{#2+0.44}) -- cycle;
+  \node[font=\fs{9.5}] at (#1,#2) {$q_\phi$};
+  \coordinate (#3-w) at ({#1-0.62},#2); \coordinate (#3-e) at ({#1+0.62},#2);
+  \coordinate (#3-s) at (#1,{#2-0.44}); \coordinate (#3-n) at (#1,{#2+0.44});}
+
+% flow-matching prior icon centred at (#1,#2): noise cloud transported to a target set
+\newcommand{\prior}[3]{%
+  \filldraw[fill=priC, draw=priD, line width=0.6pt, rounded corners=1.2mm] ({#1-0.66},{#2-0.40}) rectangle ({#1+0.66},{#2+0.40});
+  \node[font=\fs{8.6}, anchor=north west, inner sep=1.2pt] at ({#1-0.66},{#2+0.40}) {$p_\theta$};
+  \foreach \dx/\dy in {-0.40/0.02,-0.33/-0.14,-0.47/-0.17,-0.36/0.15,-0.25/-0.03}{\fill[black!35] ({#1+\dx},{#2+\dy}) circle (0.034);}
+  \foreach \dx/\dy in {0.33/0.20,0.42/0.07,0.45/-0.08,0.38/-0.21,0.27/-0.26}{\fill[latC] ({#1+\dx},{#2+\dy}) circle (0.034);}
+  \foreach \ya/\yb in {0.10/0.18,-0.04/0.02,-0.16/-0.20}{%
+    \draw[priD, line width=0.38pt, -{Stealth[length=0.75mm,width=0.65mm]}] ({#1-0.20},{#2+\ya}) .. controls ({#1},{#2+\ya+0.10}) and ({#1+0.06},{#2+\yb-0.06}) .. ({#1+0.22},{#2+\yb});}
+  \coordinate (#3-w) at ({#1-0.66},#2); \coordinate (#3-e) at ({#1+0.66},#2);
+  \coordinate (#3-s) at (#1,{#2-0.40}); \coordinate (#3-n) at (#1,{#2+0.40});}
+
+% HI-MGN box with the V-cycle drawn on the FPS-Voronoi hierarchy of a real mesh.
+% \himgn{prefix}{ybottom}{label}{mesh}: the hierarchy is built on the mesh of the design at hand
+\newcommand{\himgn}[4]{%
+  \filldraw[fill=decC, draw=decD, line width=0.7pt, rounded corners=1.6mm] (5.95,#2) rectangle (9.75,{#2+2.30});
+  \node[inner sep=0pt] (#1a) at (6.50,{#2+1.62}) {\includegraphics[height=0.60cm]{assets/hier0_#4.png}};
+  \node[inner sep=0pt] (#1b) at (7.20,{#2+1.02}) {\includegraphics[height=0.56cm]{assets/hier1_#4.png}};
+  \node[inner sep=0pt] (#1c) at (7.85,{#2+0.50}) {\includegraphics[height=0.56cm]{assets/hier2_#4.png}};
+  \node[inner sep=0pt] (#1d) at (8.50,{#2+1.02}) {\includegraphics[height=0.56cm]{assets/hier1_#4.png}};
+  \node[inner sep=0pt] (#1e) at (9.20,{#2+1.62}) {\includegraphics[height=0.60cm]{assets/hier0_#4.png}};
+  \draw[vl] (#1a.south east) -- (#1b.north west);
+  \draw[vl] (#1b.south east) -- (#1c.north west);
+  \draw[vl] (#1c.north east) -- (#1d.south west);
+  \draw[vl] (#1d.north east) -- (#1e.south west);
+  \draw[skipl] (#1a.east) -- (#1e.west);
+  \draw[skipl] (#1b.east) -- (#1d.west);
+  \node[font=\fs{7.6}\sffamily\bfseries, text=decD, anchor=south west, inner sep=0pt] at (6.07,{#2+0.40}) {HI-MGN};
+  \node[font=\fs{7.8}, anchor=south west, inner sep=0pt] at (6.07,{#2+0.07}) {#3};}
+
+% latent modulation: bus at height #2 from x=#3, drops into the five stages of prefix #1
+\newcommand{\modbus}[3]{%
+  \draw[filmC, line width=0.65pt] (#3,#2) -- (9.20,#2);
+  \foreach \s in {a,b,c,d,e}{\draw[film] (#1\s.north |- 0,#2) -- (#1\s.north);}}
+
+\begin{document}
+\begin{tikzpicture}[x=1cm,y=1cm]
+
+% ====================================================================== row frames
+\fill[trB, rounded corners=2.2mm] (0,4.55) rectangle (14.90,8.75);
+\fill[inB, rounded corners=2.2mm] (0,0.15) rectangle (14.90,4.35);
+\fill[trT, rounded corners=2.2mm] (0,4.55) rectangle (0.50,8.75);
+\fill[trT] (0.25,4.55) rectangle (0.50,8.75);
+\fill[inT, rounded corners=2.2mm] (0,0.15) rectangle (0.50,4.35);
+\fill[inT] (0.25,0.15) rectangle (0.50,4.35);
+\node[tab] at (0.25,6.65) {Training};
+\node[tab] at (0.25,2.25) {Inference};
+
+% ====================================================================== TRAINING
+% data
+\node[inner sep=0pt] (yin) at (1.32,7.80) {\includegraphics[height=0.95cm]{assets/stackM_1.png}};
+\node[lab, text=feC, anchor=south] at (1.32,8.30) {FE result $\by$};
+\node[inner sep=0pt] (cin) at (1.32,6.14) {\includegraphics[height=0.88cm]{assets/nominal_g137.png}};
+\node[lab, font=\fs{7.3}\sffamily, text=nomC, anchor=north] at (1.44,5.50) {nominal design $c$};
+
+% posterior encoder -> z
+\encoder{3.38}{7.48}{qe}
+\node[sml, anchor=north] at (3.38,6.98) {posterior encoder};
+\draw[fl] (yin.east |- 0,7.80) -- ($(qe-w)+(0,0.20)$);
+\draw[cl] ($(cin.north east)+(-0.05,-0.18)$) -- ($(qe-w)+(0,-0.22)$);
+\lcol{zz}{4.95}{7.48}{3}{latC}
+\draw[fl] (qe-e) -- (zz.west);
+\node[lab, anchor=south] at (4.95,7.92) {$\bz$};
+\node[font=\fs{6.6}\sffamily, text=lossC, anchor=west, inner sep=0.5pt] at (5.12,8.02) {MMD};
+
+% HI-MGN, modulated by z, reads c
+\himgn{t}{5.40}{$D(c,\bz)$}{g137}
+\draw[filmC, line width=0.65pt] (zz.east) -- (6.10,7.48);
+\modbus{t}{7.48}{6.10}
+\draw[cl] (cin.east |- 0,6.14) -- (6.50,6.14) -- (ta.south);
+
+% output and reconstruction loss
+\node[draw=black!55, line width=0.5pt, fill=white, rounded corners=0.8mm, minimum width=6mm, minimum height=5mm, font=\fs{9.5}] (yh) at (10.70,7.02) {$\hby$};
+\draw[fl] (te.east) -- (yh.west);
+\node[inner sep=0pt] (ytg) at (12.30,7.02) {\includegraphics[height=0.95cm]{assets/stackM_1.png}};
+\draw[loss, {Stealth[length=1.3mm,width=1.1mm]}-{Stealth[length=1.3mm,width=1.1mm]}] (yh.east) -- ($(ytg.west)+(0.02,0)$);
+\node[lab, text=lossC, anchor=south] at (11.36,7.08) {$\mathcal{L}_{\mathrm{rec}}$};
+\node[lab, text=feC, anchor=north] at (12.30,6.50) {$\by$};
+
+% flow-matching prior learns the distribution of z given c
+\prior{3.38}{5.32}{pt}
+\node[sml, anchor=north] at (3.38,4.88) {flow-matching prior};
+\draw[cl] ($(cin.south east)+(-0.04,0.30)$) -- (pt-w);
+\draw[loss, -{Stealth[length=1.3mm,width=1.1mm]}] (zz.south) -- (4.95,5.32) -- (pt-e);
+\node[lab, text=lossC, anchor=west] at (5.02,5.56) {$\mathcal{L}_{\mathrm{FM}}$};
+
+% ====================================================================== INFERENCE
+% data and noise
+\lcol{ep}{1.32}{3.40}{3}{noiC}
+\node[lab, anchor=south] at (1.32,3.84) {$\epsilon\sim\mathcal{N}(0,I)$};
+\node[inner sep=0pt] (cst) at (1.32,1.68) {\includegraphics[height=1.22cm]{assets/nominal_ood150.png}};
+\node[lab, font=\fs{7.3}\sffamily, text=nomC, anchor=north] at (1.40,0.95) {new design $c^\ast$};
+
+% prior samples z^(k)
+\prior{3.38}{3.08}{pi}
+\node[sml, anchor=north] at (3.38,2.64) {flow-matching prior};
+\draw[black!70, line width=0.45pt, -{Stealth[length=1.0mm,width=0.9mm]}]
+   ($(pi-n)+(0.62,0.03)$) arc[start angle=10, end angle=170, x radius=0.24, y radius=0.13];
+\draw[fl] (ep.east) -- ($(pi-w)+(0,0.18)$);
+\draw[cl] ($(cst.north east)+(-0.04,-0.22)$) -- ($(pi-w)+(0,-0.20)$);
+\draw[latbox, black!30] (5.08,2.82) rectangle (5.36,3.62);
+\draw[latbox, black!50] (5.02,2.76) rectangle (5.30,3.56);
+\lcol{zk}{4.95}{3.08}{3}{latC}
+\draw[fl] (pi-e) -- (zk.west);
+\node[lab, anchor=south] at (5.02,3.60) {$\bz^{(k)}$};
+
+% HI-MGN generates one field per sample
+\himgn{i}{1.00}{$D(c^\ast,\bz^{(k)})$}{ood150}
+\draw[filmC, line width=0.65pt] (zk.east) -- (6.10,3.08);
+\modbus{i}{3.08}{6.10}
+\draw[cl] (cst.east |- 0,1.72) -- (6.50,1.72) -- (ia.south);
+
+% generated fields
+\foreach \k/\xx in {1/10.76,2/11.80,3/12.84,4/13.88}{%
+  \node[inner sep=0pt] (o\k) at (\xx,2.12) {\includegraphics[height=1.40cm]{assets/online_\k.png}};
+  \node[lab, anchor=north] at (\xx,1.36) {$\hby^{(\k)}$};}
+\node[font=\fs{11}] at (14.58,2.12) {$\cdots$};
+\draw[fl] (ie.east) -- ($(o1.west)+(0.0,0.50)$);
+
+% ====================================================================== shared networks
+\draw[lnk] (2.95,4.60) -- (2.95,3.52);
+\draw[lnk] (9.55,5.38) -- (9.55,3.32);
+\node[sml, anchor=west] at (3.03,4.10) {shared};
+\node[sml, anchor=west] at (9.62,4.38) {shared};
+
+\end{tikzpicture}
+\end{document}

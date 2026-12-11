@@ -1,0 +1,158 @@
+{
+ "names": [
+  "147_125",
+  "211_114",
+  "384_12",
+  "492_138",
+  "58_123",
+  "8_113"
+ ],
+ "pairs": [
+  [
+   "147_125",
+   "211_114"
+  ],
+  [
+   "384_12",
+   "492_138"
+  ],
+  [
+   "58_123",
+   "8_113"
+  ]
+ ],
+ "pairIdx": [
+  [
+   0,
+   1
+  ],
+  [
+   2,
+   3
+  ],
+  [
+   4,
+   5
+  ]
+ ],
+ "steps": 7,
+ "models": {
+  "sdfflow": {
+   "recon": {
+    "ok": true,
+    "note": "인코더가 shape를 latent 하나로 압축한 뒤 디코더로 복원 (격자 128)"
+   },
+   "interp": {
+    "ok": true,
+    "note": "두 shape의 인코더 latent를 직선으로 섞음"
+   },
+   "rand": {
+    "n": 12,
+    "note": "flow matching prior에서 샘플"
+   }
+  },
+  "deepsdf": {
+   "recon": {
+    "ok": true,
+    "note": "인코더가 없어 test 시점에 latent를 800 step 최적화해서 맞춘 결과 (격자 160)"
+   },
+   "interp": {
+    "ok": true,
+    "note": "그렇게 맞춘 두 latent code를 직선으로 섞음"
+   },
+   "rand": {
+    "n": 12,
+    "note": "학습된 latent code에 맞춘 가우시안에서 샘플"
+   }
+  },
+  "pointflow": {
+   "recon": {
+    "ok": true,
+    "note": "인코더가 원본 표면점 2048개를 latent(평균) 하나로 압축 → 점 16384개로 복원 → Poisson 메시 (점군 모델이라 표면 질감이 거칠게 나옴)"
+   },
+   "interp": {
+    "ok": true,
+    "note": "두 shape의 인코더 latent를 직선으로 섞어 점군으로 복원한 뒤 Poisson 메시화"
+   },
+   "rand": {
+    "n": 12,
+    "note": "점군(2048점)을 그대로 표시, 메시가 아니라서 수밀·FEA 평가 없음"
+   }
+  },
+  "pointflow_mesh": {
+   "rand": {
+    "n": 12,
+    "note": "위 점군(점 16384개)을 screened Poisson depth 8로 메시화한 결과, 같은 생성 1회차 앞 12개 (점군 렌더는 2048점 샘플이라 같은 shape는 아님)"
+   }
+  },
+  "pvd": {
+   "recon": {
+    "ok": false,
+    "why": "인코더가 없는 무조건부 확산 모델이라 특정 shape를 복원하는 경로가 없음"
+   },
+   "interp": {
+    "ok": false,
+    "why": "인코더가 없어 두 shape의 latent를 섞을 수 없음 (초기 노이즈 보간은 shape 보간이 아님)"
+   },
+   "rand": {
+    "n": 12,
+    "note": "확산 샘플 원본(2048점)을 그대로 표시, 메시가 아니라 수밀·FEA 값은 아래 메시 행 참고"
+   }
+  },
+  "pvd_mesh": {
+   "rand": {
+    "n": 12,
+    "note": "점 16384개 확산 샘플을 screened Poisson depth 8로 메시화한 결과, 생성 1회차 앞 12개 (점군 렌더는 2048점 별도 샘플이라 같은 shape는 아님)"
+   }
+  },
+  "lasdiff": {
+   "recon": {
+    "ok": false,
+    "why": "인코더가 없는 무조건부 확산 모델이라 특정 shape를 복원하는 경로가 없음"
+   },
+   "interp": {
+    "ok": false,
+    "why": "인코더가 없어 두 shape의 latent를 섞을 수 없음 (초기 노이즈 보간은 shape 보간이 아님)"
+   },
+   "rand": {
+    "n": 12,
+    "note": "공식 2단계 샘플러(occupancy → SDF 확산) 결과를 marching cubes로 추출한 메시, 가장 큰 연결 성분만 표시"
+   }
+  },
+  "vecset": {
+   "recon": {
+    "ok": true,
+    "note": "표면 점 2048개 → 인코더 사후분포 평균(512×8) → 디코더 점유 함수, 격자 128"
+   },
+   "interp": {
+    "ok": true,
+    "note": "두 shape의 인코더 latent(사후분포 평균)를 직선으로 섞음"
+   },
+   "rand": {
+    "n": 12,
+    "note": "EDM 18걸음 확산 샘플 → 점유 함수 격자 128(경계 밖 2칸 덧대기로 닫힌 메쉬) → marching cubes (후처리 없음)"
+   }
+  },
+  "lion": {
+   "recon": {
+    "ok": true,
+    "note": "표면 8192점을 겹치지 않는 2048점 묶음 8개로 나눠 각각 VAE 인코더 평균(전역 latent + latent 점) → 디코딩, 합친 16384점 → Poisson 메시"
+   },
+   "interp": {
+    "ok": true,
+    "note": "전역 latent는 선형 보간, latent 점은 순서 없는 점 집합이라 두 형상의 latent 점을 최적 대응(헝가리안)으로 짝지은 뒤 직선 이동 → Poisson 메시"
+   },
+   "rand": {
+    "n": 12,
+    "note": "점군(2048점)을 그대로 표시 (전역 prior → latent 점 prior, 각 1000걸음 DDPM, EMA가 아닌 학습 가중치)"
+   }
+  },
+  "lion_mesh": {
+   "rand": {
+    "n": 12,
+    "note": "위 2048점 샘플 그대로(같은 형상)를 screened Poisson depth 8로 메시화한 결과. 점 16384개 생성은 prior가 학습한 점 수를 벗어나 무너지므로 쓰지 않음"
+   }
+  }
+ },
+ "pending": []
+}

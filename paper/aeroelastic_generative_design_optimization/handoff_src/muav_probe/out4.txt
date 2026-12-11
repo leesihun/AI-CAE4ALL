@@ -1,0 +1,63 @@
+== materials with E < 10 (MPa) ==
+[(100004, ('MAT8', 0.1)), (305532, ('MAT8', 1.0)), (305533, ('MAT8', 1.0)), (340050, ('MAT1', 0.1)), (410003, ('MAT8', 1.0)), (500201, ('MAT9', 0.001)), (718201, ('MAT9', 0.001)), (718701, ('MAT9', 0.001))]
+props using them: 16 Counter({'PSOLID': 10, 'PCOMP': 5, 'PSHELL': 1})
+wing elems using them: Counter({('CHEXA', 'PSOLID'): 284, ('CPENTA', 'PSOLID'): 196})
+  bbox x 7844-8539 y 849-11708 z 1691-2324
+  xi mean 0.89
+
+== PSHELL(MAT1) shells: where (xi, normal class) ==
+[(('rib', np.float64(0.0)), 12), (('rib', np.float64(0.1)), 30), (('rib', np.float64(0.2)), 12), (('rib', np.float64(0.3)), 46), (('rib', np.float64(0.4)), 52), (('rib', np.float64(0.5)), 18), (('rib', np.float64(0.6)), 18), (('rib', np.float64(0.7)), 51), (('rib', np.float64(0.8)), 51), (('rib', np.float64(0.9)), 23), (('rib', np.float64(1.0)), 12), (('skin', np.float64(0.0)), 111), (('skin', np.float64(0.1)), 226), (('skin', np.float64(0.9)), 4), (('spar web', np.float64(0.0)), 111), (('spar web', np.float64(0.1)), 4), (('spar web', np.float64(0.3)), 24), (('spar web', np.float64(0.4)), 72), (('spar web', np.float64(0.7)), 73), (('spar web', np.float64(0.9)), 2), (('spar web', np.float64(1.0)), 6)]
+CROD (MAT1) xi histogram: Counter({np.float64(0.7): 391, np.float64(0.1): 366, np.float64(0.3): 262, np.float64(0.4): 200, np.float64(0.8): 199, np.float64(0.6): 178, np.float64(0.5): 156, np.float64(0.2): 155, np.float64(0.0): 58, np.float64(0.9): 15, np.float64(1.0): 12})
+
+== wing element-connected components (rigid elements excluded): 5
+  n  3414  x 6881-8635  y -0-12651  xi 0.00-1.00
+  n   295  x 7737-8505  y 2696-5710  xi 0.53-1.00
+  n   236  x 7393-8170  y 8239-11746  xi 0.29-1.00
+  n   175  x 7683-8618  y 814-2707  xi 0.48-1.00
+  n   166  x 7566-8311  y 5913-8246  xi 0.44-1.00
+
+== wing RBE2: independent comp -> dependent comps, dof ==
+  eid 60001 dof 123 ind comp free deps comps [0]
+  eid 60002 dof 123 ind comp free deps comps [0]
+  eid 690201 dof 123 ind comp 0 deps comps [3]
+  eid 690202 dof 123 ind comp 0 deps comps [3]
+  eid 690203 dof 123 ind comp 0 deps comps [3]
+  eid 690204 dof 123 ind comp 0 deps comps [1]
+  eid 690205 dof 123 ind comp 0 deps comps [1]
+  eid 690206 dof 123 ind comp 0 deps comps [1]
+  eid 690207 dof 123 ind comp 0 deps comps [4]
+  eid 690208 dof 123 ind comp 0 deps comps [4]
+  eid 690209 dof 123 ind comp 0 deps comps [4]
+  eid 690210 dof 123 ind comp 0 deps comps [2]
+  eid 690211 dof 123 ind comp 0 deps comps [2]
+  eid 690212 dof 123 ind comp 0 deps comps [2]
+  eid 690401 dof 123 ind comp 3 deps comps [0]
+  eid 690402 dof 123 ind comp 1 deps comps [0]
+  eid 690403 dof 123 ind comp 4 deps comps [0]
+  eid 690404 dof 123 ind comp 2 deps comps [0]
+  eid 690405 dof 123456 ind comp 3 deps comps [0]
+  eid 690406 dof 123456 ind comp 3 deps comps [0]
+  eid 690407 dof 123456 ind comp 3 deps comps [0]
+  eid 690408 dof 123456 ind comp 3 deps comps [0]
+  eid 690409 dof 123456 ind comp 3 deps comps [0]
+  eid 690410 dof 123456 ind comp 3 deps comps [0]
+  eid 690411 dof 123456 ind comp 1 deps comps [0]
+  eid 690412 dof 123456 ind comp 1 deps comps [0]
+  eid 690413 dof 123456 ind comp 1 deps comps [0]
+  eid 690414 dof 123456 ind comp 1 deps comps [0]
+  eid 690415 dof 123456 ind comp 1 deps comps [0]
+  eid 690416 dof 123456 ind comp 1 deps comps [0]
+  eid 690417 dof 123456 ind comp 4 deps comps [0]
+  eid 690418 dof 123456 ind comp 4 deps comps [0]
+  eid 690419 dof 123456 ind comp 4 deps comps [0]
+  eid 690420 dof 123456 ind comp 4 deps comps [0]
+  eid 690421 dof 123456 ind comp 4 deps comps [0]
+  eid 690422 dof 123456 ind comp 4 deps comps [0]
+  eid 690423 dof 123456 ind comp 2 deps comps [0]
+  eid 690424 dof 123456 ind comp 2 deps comps [0]
+  eid 690425 dof 123456 ind comp 2 deps comps [0]
+  eid 690426 dof 123456 ind comp 2 deps comps [0]
+  eid 690427 dof 123456 ind comp 2 deps comps [0]
+  eid 690428 dof 123456 ind comp 2 deps comps [0]
+
+CONM2 mass per component: [(0, 671.2), (1, 8.2), (2, 7.7), (3, 4.6), (4, 5.1)]

@@ -11,7 +11,18 @@ fifth state) is also not the upstream LDGN/SAR one (all 250 states per simulatio
 | example | jobs | trains here |
 | --- | --- | --- |
 | EllipseFlow | `eflow_{m}_s*` train + interpolation (50 sims); `eflowx_{m}_s*` extrapolation (LowRe/HighRe/Thin/Thick, 200 sims) from the same checkpoint | yes |
+| Shell | `hybrid_e440_s*` + `fields_hybrid_e440_s*` (HI-MGN-V at SAR's training time, below) | yes |
 | Shell | r16 `hybrid_e120_s*`, r17 `himgn_det/sar/ldgn_s*` and their `fields_*` rows | no: the r16/r17 checkpoints and scores are re-used; only what is missing runs |
+
+**Shell HI-MGN-V at SAR's training time (2026-12-11).** On the aarl RTX 3090, with the same
+recipes (both with gradient checkpointing), SAR's Shell training took 145.3 h (VAE 95,303 s +
+SAR 427,768 s) and HI-MGN-V's 120 epochs 39.9 h (143,786 s). `hybrid_e440_s*` is r16's
+`hybrid_e120` recipe at 120 x 145.3 / 39.9 = 437 -> 440 epochs (epoch keys scaled as r16 does:
+warmup 9, val 18, test 92, prior freeze 293; `use_checkpointing False`), so the Shell table's
+hybrid row has had as long as SAR. `brief.py` shows it as `hyb` and r16's 120-epoch row as
+`h120`. EllipseFlow is unchanged: HI-MGN-V's 90 epochs already took 17.6 h there against
+about 2 h for SAR. These three trainings are the long pole of the round (several days; on
+cards 2/4/5 beside short EllipseFlow jobs).
 
 Scores: both examples the same way, the HI-MGN-V scripts one level up. R and W2 joint:
 `field_scores.py` (`field_scores.json`, with its `w2_floor`); W2 QoI: `plots.py`
@@ -56,39 +67,45 @@ resumes from `<checkpoint>.resume`). It refuses to start while an r16/r17 runner
 | 9 | eflow_himgn_det_s44 | mgnv | 7 | yes |  |
 | 10 | eflow_sar_s44 | sar | 0 | yes |  |
 | 11 | eflow_ldgn_s44 | ldgn | 1 | yes |  |
-| 12 | hybrid_e120_s42 | mgnv | 2 | yes | Shell, r16's config |
-| 13 | hybrid_e120_s43 | mgnv | 4 | yes | Shell, r16's config |
-| 14 | hybrid_e120_s44 | mgnv | 5 | yes | Shell, r16's config |
-| 15 | himgn_det_s42 | mgnv | 7 | yes | Shell, r17's config |
-| 16 | himgn_det_s43 | mgnv | 0 | yes | Shell, r17's config |
-| 17 | himgn_det_s44 | mgnv | 1 | yes | Shell, r17's config |
-| 18 | sar_s42 | sar | 2 | yes | Shell, r17's config |
-| 19 | sar_s43 | sar | 3 | yes | Shell, r17's config |
-| 20 | sar_s44 | sar | 4 | yes | Shell, r17's config |
-| 21 | ldgn_s42 | ldgn | 5 | yes | Shell, r17's config |
-| 22 | ldgn_s43 | ldgn | 6 | yes | Shell, r17's config |
-| 23 | ldgn_s44 | ldgn | 7 | yes | Shell, r17's config |
-| 24 | fields_hybrid_e120_s42 | mgnv | 0 | - | Shell, r17's config |
-| 25 | fields_hybrid_e120_s43 | mgnv | 1 | - | Shell, r17's config |
-| 26 | fields_hybrid_e120_s44 | mgnv | 2 | - | Shell, r17's config |
-| 27 | fields_himgn_det_s42 | mgnv | 3 | - | Shell, r17's config |
-| 28 | fields_himgn_det_s43 | mgnv | 4 | - | Shell, r17's config |
-| 29 | fields_himgn_det_s44 | mgnv | 5 | - | Shell, r17's config |
-| 30 | fields_sar_s42 | sar | 6 | - | Shell, r17's config |
-| 31 | fields_sar_s43 | sar | 7 | - | Shell, r17's config |
-| 32 | fields_sar_s44 | sar | - | - | Shell, r17's config |
-| 33 | fields_ldgn_s42 | ldgn | - | - | Shell, r17's config |
-| 34 | fields_ldgn_s43 | ldgn | - | - | Shell, r17's config |
-| 35 | fields_ldgn_s44 | ldgn | - | - | Shell, r17's config |
-| 36 | eflowx_hybrid_s42 | mgnv | - | - | waits for eflow_hybrid_s42 |
-| 37 | eflowx_hybrid_s43 | mgnv | - | - | waits for eflow_hybrid_s43 |
-| 38 | eflowx_hybrid_s44 | mgnv | - | - | waits for eflow_hybrid_s44 |
-| 39 | eflowx_himgn_det_s42 | mgnv | - | - | waits for eflow_himgn_det_s42 |
-| 40 | eflowx_himgn_det_s43 | mgnv | - | - | waits for eflow_himgn_det_s43 |
-| 41 | eflowx_himgn_det_s44 | mgnv | - | - | waits for eflow_himgn_det_s44 |
-| 42 | eflowx_sar_s42 | sar | - | - | waits for eflow_sar_s42 |
-| 43 | eflowx_sar_s43 | sar | - | - | waits for eflow_sar_s43 |
-| 44 | eflowx_sar_s44 | sar | - | - | waits for eflow_sar_s44 |
-| 45 | eflowx_ldgn_s42 | ldgn | - | - | waits for eflow_ldgn_s42 |
-| 46 | eflowx_ldgn_s43 | ldgn | - | - | waits for eflow_ldgn_s43 |
-| 47 | eflowx_ldgn_s44 | ldgn | - | - | waits for eflow_ldgn_s44 |
+| 12 | hybrid_e440_s42 | mgnv | 2 | yes | Shell, 440 epochs = SAR's training time |
+| 13 | hybrid_e440_s43 | mgnv | 4 | yes | Shell, 440 epochs = SAR's training time |
+| 14 | hybrid_e440_s44 | mgnv | 5 | yes | Shell, 440 epochs = SAR's training time |
+| 15 | hybrid_e120_s42 | mgnv | 7 | yes | Shell, r16's config |
+| 16 | hybrid_e120_s43 | mgnv | 0 | yes | Shell, r16's config |
+| 17 | hybrid_e120_s44 | mgnv | 1 | yes | Shell, r16's config |
+| 18 | himgn_det_s42 | mgnv | 2 | yes | Shell, r17's config |
+| 19 | himgn_det_s43 | mgnv | 3 | yes | Shell, r17's config |
+| 20 | himgn_det_s44 | mgnv | 4 | yes | Shell, r17's config |
+| 21 | sar_s42 | sar | 5 | yes | Shell, r17's config |
+| 22 | sar_s43 | sar | 6 | yes | Shell, r17's config |
+| 23 | sar_s44 | sar | 7 | yes | Shell, r17's config |
+| 24 | ldgn_s42 | ldgn | 0 | yes | Shell, r17's config |
+| 25 | ldgn_s43 | ldgn | 1 | yes | Shell, r17's config |
+| 26 | ldgn_s44 | ldgn | 2 | yes | Shell, r17's config |
+| 27 | fields_hybrid_e120_s42 | mgnv | 3 | - | Shell, r17's config |
+| 28 | fields_hybrid_e120_s43 | mgnv | 4 | - | Shell, r17's config |
+| 29 | fields_hybrid_e120_s44 | mgnv | 5 | - | Shell, r17's config |
+| 30 | fields_himgn_det_s42 | mgnv | 6 | - | Shell, r17's config |
+| 31 | fields_himgn_det_s43 | mgnv | 7 | - | Shell, r17's config |
+| 32 | fields_himgn_det_s44 | mgnv | - | - | Shell, r17's config |
+| 33 | fields_sar_s42 | sar | - | - | Shell, r17's config |
+| 34 | fields_sar_s43 | sar | - | - | Shell, r17's config |
+| 35 | fields_sar_s44 | sar | - | - | Shell, r17's config |
+| 36 | fields_ldgn_s42 | ldgn | - | - | Shell, r17's config |
+| 37 | fields_ldgn_s43 | ldgn | - | - | Shell, r17's config |
+| 38 | fields_ldgn_s44 | ldgn | - | - | Shell, r17's config |
+| 39 | eflowx_hybrid_s42 | mgnv | - | - | waits for eflow_hybrid_s42 |
+| 40 | eflowx_hybrid_s43 | mgnv | - | - | waits for eflow_hybrid_s43 |
+| 41 | eflowx_hybrid_s44 | mgnv | - | - | waits for eflow_hybrid_s44 |
+| 42 | eflowx_himgn_det_s42 | mgnv | - | - | waits for eflow_himgn_det_s42 |
+| 43 | eflowx_himgn_det_s43 | mgnv | - | - | waits for eflow_himgn_det_s43 |
+| 44 | eflowx_himgn_det_s44 | mgnv | - | - | waits for eflow_himgn_det_s44 |
+| 45 | eflowx_sar_s42 | sar | - | - | waits for eflow_sar_s42 |
+| 46 | eflowx_sar_s43 | sar | - | - | waits for eflow_sar_s43 |
+| 47 | eflowx_sar_s44 | sar | - | - | waits for eflow_sar_s44 |
+| 48 | eflowx_ldgn_s42 | ldgn | - | - | waits for eflow_ldgn_s42 |
+| 49 | eflowx_ldgn_s43 | ldgn | - | - | waits for eflow_ldgn_s43 |
+| 50 | eflowx_ldgn_s44 | ldgn | - | - | waits for eflow_ldgn_s44 |
+| 51 | fields_hybrid_e440_s42 | mgnv | - | - | Shell fields, waits for hybrid_e440_s42 |
+| 52 | fields_hybrid_e440_s43 | mgnv | - | - | Shell fields, waits for hybrid_e440_s43 |
+| 53 | fields_hybrid_e440_s44 | mgnv | - | - | Shell fields, waits for hybrid_e440_s44 |
