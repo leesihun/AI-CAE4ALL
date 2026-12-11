@@ -67,7 +67,7 @@ junk/
 
 # Papers, research notes, scratch and generated figures -- local only, never pushed.
 # (Already-tracked files need `git rm -r --cached <dir>` once; the files stay on disk.)
-# paper/
+paper/
 research_outputs/
 tmp/
 Claude outputs/
