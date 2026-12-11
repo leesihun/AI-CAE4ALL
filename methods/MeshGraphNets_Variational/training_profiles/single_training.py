@@ -117,17 +117,23 @@ def single_worker(config, config_filename='config.txt'):
         prefetch_factor=int(config.get('prefetch_factor', 4)) if num_workers > 0 else None,
         multiprocessing_context=mp_context, generator=train_generator,
     )
+    # train_ratio 1.0 (the default) leaves val and test empty; a shuffling
+    # DataLoader refuses an empty dataset, so those loaders are None.
+    has_val = len(val_dataset) > 0
     val_loader = DataLoader(
         val_dataset, batch_size=config['batch_size'], shuffle=True,
         num_workers=num_workers, pin_memory=pin_memory,
         persistent_workers=num_workers > 0,
         prefetch_factor=2 if num_workers > 0 else None,
         multiprocessing_context=mp_context, generator=val_generator,
-    )
+    ) if has_val else None
     test_loader = DataLoader(
         test_dataset, batch_size=1, shuffle=True, pin_memory=pin_memory,
         generator=test_generator,
-    )
+    ) if len(test_dataset) > 0 else None
+    if not has_val:
+        print("No validation split (train_ratio 1.0): validation skipped; the kept "
+              "checkpoint is the latest epoch (saved every val_interval epochs and at the end).")
 
     if torch.cuda.is_available():
         print(f'After dataloader creation: {torch.cuda.memory_allocated()/1e9:.2f}GB')
@@ -213,7 +219,7 @@ def single_worker(config, config_filename='config.txt'):
         # only when its iterator is first built; build it now, before the
         # generators are restored, so that draw matches the uninterrupted run.
         for loader in (train_loader, val_loader):
-            if loader.persistent_workers:
+            if loader is not None and loader.persistent_workers:
                 iter(loader)
         # The loaders shuffle from their own generators, outside the global RNG.
         for generator, generator_state in zip(
@@ -306,7 +312,7 @@ def single_worker(config, config_filename='config.txt'):
             vram_str = (f" | VRAM peak={train_metrics.get('peak_gb', 0.0):.2f}GB "
                         f"reserved={train_metrics.get('reserved_gb', 0.0):.2f}GB")
 
-            do_val = (epoch % val_interval == 0) or (epoch == total_epochs - 1)
+            do_val = has_val and ((epoch % val_interval == 0) or (epoch == total_epochs - 1))
 
             eval_model = ema_model.module if ema_model is not None else model
             if do_val:
@@ -407,11 +413,13 @@ def single_worker(config, config_filename='config.txt'):
 
             last_epoch = (epoch == total_epochs - 1)
             is_best = do_val and select_loss < best_valid_loss
+            # No validation split: keep the latest model, on the validation cadence.
+            save_latest = not has_val and (epoch % val_interval == 0 or last_epoch)
             # `modelname` holds ONE checkpoint, so saving unconditionally on the
             # final epoch overwrote the best one — which left `best_by` mattering
             # only for runs that were killed early. Keep the best; fall back to
             # the last epoch only when validation never saved anything at all.
-            if is_best or (last_epoch and last_saved_epoch < 0):
+            if is_best or save_latest or (last_epoch and last_saved_epoch < 0):
                 if is_best:
                     best_valid_loss = select_loss
                 if do_val:
@@ -424,7 +432,9 @@ def single_worker(config, config_filename='config.txt'):
                 reason = []
                 if is_best:
                     reason.append(f"new best ({valid_loss:.2e})")
-                if last_epoch and not is_best:
+                if save_latest:
+                    reason.append("latest epoch (no validation split)")
+                elif last_epoch and not is_best:
                     reason.append("last epoch; no validated checkpoint existed")
                 print(f"  -> Model saved at epoch {epoch}: {', '.join(reason)}")
 
@@ -488,7 +498,8 @@ def single_worker(config, config_filename='config.txt'):
         # The kept checkpoint is the BEST one, not the final epoch, so
         # name the criterion: an epoch well below total_epochs here is
         # the expected outcome, not a sign the run stopped early.
-        criterion = str(config.get("best_by", "recon")).lower().strip()
+        criterion = (str(config.get("best_by", "recon")).lower().strip() if has_val
+                     else "latest epoch, no validation split")
         print(f"\nTraining finished. Kept checkpoint: epoch {last_saved_epoch} "
               f"(best by {criterion}), validation loss {last_valid_loss:.2e}")
     except KeyboardInterrupt:

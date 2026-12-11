@@ -9,6 +9,7 @@ from .base import (
     as_list,
     integer,
     numeric,
+    SPLIT_KEYS,
     validate_common_values,
 )
 
@@ -98,7 +99,7 @@ def build_mlp_spec() -> MethodSpec:
         repository="methods/MLP",
         entrypoint="MLP_main.py",
         valid_modes=("train", "inference"),
-        known_keys=MLP_KEYS,
+        known_keys=MLP_KEYS | SPLIT_KEYS,
         required_by_mode={
             "train": frozenset(
                 {"dataset_dir", "modelpath", "input_var", "output_var", "training_epochs", "batch_size", "learningr"}

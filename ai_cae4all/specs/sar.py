@@ -10,6 +10,9 @@ from .base import (
     as_list,
     integer,
     numeric,
+    SPLIT_KEYS,
+    GRAPH_OPTION_KEYS,
+    validate_graph_options,
     validate_common_values,
     validate_nonnegative_int_fields,
     validate_positive_fields,
@@ -53,6 +56,7 @@ SAR_KEYS = frozenset(
         # sampling (inference + the periodic SAR picture)
         "num_samples", "sample_seed", "sample_scope", "sample_steps", "sample_batch_size",
         "save_rollouts", "make_histogram", "show_histogram", "histogram_bins",
+        "infer_one_scene_per_group",
         "histogram_clip_quantile", "spread_channel", "spread_label", "spread_stat",
     }
 )
@@ -69,6 +73,7 @@ _SAR_STAGE = ("sar_training_epochs", "sar_batch_size", "sar_learningr", "sar_lr_
 
 def validate_sar(ctx: SpecValidationContext) -> None:
     validate_common_values(ctx)
+    validate_graph_options(ctx, "SAR-GRAPH")
     values = ctx.values
 
     gpu_ids = as_list(values.get("gpu_ids", []))
@@ -186,7 +191,7 @@ def build_sar_spec() -> MethodSpec:
         repository="methods/SAR",
         entrypoint="SAR_main.py",
         valid_modes=("train", "train_vae", "train_sar", "inference"),
-        known_keys=SAR_KEYS | RESUME_KEYS,
+        known_keys=SAR_KEYS | RESUME_KEYS | SPLIT_KEYS | GRAPH_OPTION_KEYS,
         required_by_mode={
             "train": frozenset({*stage_common, "modelpath", *_VAE_STAGE, *_SAR_STAGE}),
             "train_vae": frozenset({*stage_common, *_VAE_STAGE}),

@@ -102,6 +102,14 @@ def checkpoint_status(path, stage, expected_config):
     ]
     if mismatched:
         return False, f'incompatible config fields: {mismatched}'
+    # Compared by effective value: the default (1.0) is usually absent from the
+    # run config, and a saved config without the key predates it (0.8).
+    from general_modules.sdf_dataset import LEGACY_TRAIN_RATIO, resolve_train_ratio
+    saved_ratio = float(saved_config.get('train_ratio', LEGACY_TRAIN_RATIO))
+    expected_ratio = resolve_train_ratio(expected_config)
+    if abs(saved_ratio - expected_ratio) > 1e-12:
+        return False, (f'checkpoint was trained with train_ratio {saved_ratio}, '
+                       f'config asks for {expected_ratio}')
     return True, f'complete at epoch {epoch}'
 
 

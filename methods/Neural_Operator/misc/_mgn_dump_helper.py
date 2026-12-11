@@ -10,6 +10,7 @@ Usage (run from inside ..\\MeshGraphNets, after copying this file there):
     python _mgn_dump_helper.py --dataset dataset/deterministic/ex1_static_thermoelastic.h5 --split-seed 42 \
         --input-var 4 --output-var 4 --positional-features 4 \
         --use-node-types --out mgn_dump_ex1.npz
+    (add --train-ratio R when the config sets train_ratio; default 1.0)
 
 Produces an .npz with, for the first few train-split samples: sample_id,
 time_idx, raw reference positions, raw physical input, raw target delta, and
@@ -27,6 +28,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dataset', required=True)
     parser.add_argument('--split-seed', type=int, default=42)
+    # The config's train_ratio (default 1.0 = every sample in train).
+    parser.add_argument('--train-ratio', type=float, default=1.0)
     parser.add_argument('--input-var', type=int, required=True)
     parser.add_argument('--output-var', type=int, required=True)
     parser.add_argument('--positional-features', type=int, default=0)
@@ -37,6 +40,7 @@ def main():
 
     # Imports deliberately local and MGN-specific: this script only works
     # when copied into the MeshGraphNets checkout.
+    from general_modules.grouped_split import split_ratios
     from general_modules.mesh_dataset import MeshGraphDataset
 
     config = {
@@ -47,9 +51,10 @@ def main():
         'edge_var': 8,
         'use_world_edges': False,
         'use_multiscale': False,
+        'train_ratio': args.train_ratio,
     }
     dataset = MeshGraphDataset(args.dataset, config)
-    train, val, test = dataset.split(0.8, 0.1, 0.1, seed=args.split_seed)
+    train, val, test = dataset.split(*split_ratios(config), seed=args.split_seed)
 
     records = []
     for i in range(min(args.num_samples, len(train))):

@@ -96,6 +96,9 @@ def train_worker(rank, world_size, config, gpu_ids, config_filename='config.txt'
     pin_memory = torch.cuda.is_available()
     config['_pin_memory'] = pin_memory
 
+    # train_ratio 1.0 leaves val and test empty: every rank builds the same
+    # split, so every rank skips the (collective) validation pass together.
+    has_val = len(val_dataset) > 0
     train_sampler = DistributedSampler(train_dataset, num_replicas=world_size, rank=rank, shuffle=True)
     val_sampler = DistributedSampler(val_dataset, num_replicas=world_size, rank=rank, shuffle=False)
 
@@ -108,7 +111,7 @@ def train_worker(rank, world_size, config, gpu_ids, config_filename='config.txt'
         num_workers=num_workers, pin_memory=pin_memory, persistent_workers=num_workers > 0,
     )
     test_loader = None
-    if is_main:
+    if is_main and len(test_dataset) > 0:
         test_loader = DataLoader(test_dataset, batch_size=1, shuffle=True, pin_memory=pin_memory)
 
     # ---- Model ----
@@ -143,6 +146,8 @@ def train_worker(rank, world_size, config, gpu_ids, config_filename='config.txt'
     train_loss = float('nan')
     valid_loss = float('nan')
     start_time = time.time()
+    if is_main and not has_val:
+        print("no validation split (train_ratio 1.0): checkpoint = latest epoch")
 
     try:
         for epoch in range(total_epochs):
@@ -159,7 +164,7 @@ def train_worker(rank, world_size, config, gpu_ids, config_filename='config.txt'
             current_lr = optimizer.param_groups[0]['lr']
             scheduler.step()
 
-            do_val = (epoch % val_interval == 0) or (epoch == total_epochs - 1)
+            do_val = has_val and ((epoch % val_interval == 0) or (epoch == total_epochs - 1))
             eval_model = ema_model.module if ema_model is not None else ddp_model
             if do_val:
                 valid_metrics = validate_epoch(eval_model, val_loader, device, config, epoch)
@@ -174,13 +179,23 @@ def train_worker(rank, world_size, config, gpu_ids, config_filename='config.txt'
                 if log_file:
                     with open(log_file, 'a') as f:
                         elapsed = time.time() - start_time
+                        val_str = f"Valid {valid_loss:.4e}" if has_val else "Valid skipped"
                         f.write(f"Elapsed: {elapsed:.2f}s Epoch {epoch} TrainOpt {train_loss:.4e} "
-                                f"Valid {valid_loss:.4e} LR: {current_lr:.4e}\n")
+                                f"{val_str} LR: {current_lr:.4e}\n")
 
                 test_interval = int(config.get('test_interval', 10))
                 last_epoch = epoch == total_epochs - 1
-                if test_loader is not None and (epoch % test_interval == 0 or last_epoch):
+                if epoch % test_interval == 0 or last_epoch:
+                    # test_loader None (no test split): pictures from train samples.
                     run_periodic_test(eval_model, test_loader, device, config, epoch, train_dataset)
+
+                # No validation split: keep the latest model at every
+                # val_interval epoch (the last epoch is saved after the loop).
+                if not has_val and epoch % val_interval == 0 and not last_epoch:
+                    save_checkpoint(
+                        epoch, bare_model, ema_model, optimizer, scheduler,
+                        train_loss, valid_loss, config, train_dataset, modelname,
+                    )
 
             dist.barrier()
 

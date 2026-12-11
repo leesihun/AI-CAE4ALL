@@ -114,6 +114,12 @@ def _systems(config, infer_path, sample_ids, scope):
             else:
                 for j, members in enumerate(by_cond.values()):
                     systems.append((f'{key}/c{j}', members))
+    if config.get('infer_one_scene_per_group', False):
+        # A file holding every reference state of each geometry (EllipseFlow,
+        # Wing): one ensemble per system, written under its first scene only
+        # (MeshGraphNets_Variational's key of the same name); the whole file
+        # stays the eval_dataset the draws are scored against.
+        systems = [(key, sids[:1]) for key, sids in systems]
     return systems
 
 

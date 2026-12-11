@@ -153,14 +153,47 @@ class FomFieldDataset(Dataset):
         return torch.from_numpy(self.data[idx]), torch.tensor(idx, dtype=torch.long)
 
 
-def _split_indices(num_samples, split_seed):
-    """Seeded 80/10/10 split over sample order (suite convention)."""
+# The split every manifest written before `train_ratio` existed used (80/10/10).
+LEGACY_TRAIN_RATIO = 0.8
+
+
+def resolve_train_ratio(config):
+    """`train_ratio` from the config (default 1.0: every sample trains)."""
+    ratio = float(config.get('train_ratio', 1.0))
+    if not 0.0 < ratio <= 1.0:
+        raise ValueError(f'train_ratio must be in (0, 1], got {ratio}')
+    return ratio
+
+
+def manifest_train_ratio(split_manifest):
+    """The train_ratio a stored split was drawn with (legacy manifests: 0.8)."""
+    return float(split_manifest.get('train_ratio', LEGACY_TRAIN_RATIO))
+
+
+def _split_indices(num_samples, split_seed, train_ratio):
+    """Seeded (r, (1-r)/2, (1-r)/2) split over sample order, r = ``train_ratio``.
+
+    ``train_ratio 1.0`` puts every sample in train and leaves val/test empty.
+    Below 1.0 each split keeps at least one sample, and ``train_ratio 0.8``
+    reproduces the former hard-coded 80/10/10 split id for id.
+    """
+    train_ratio = float(train_ratio)
+    if not 0.0 < train_ratio <= 1.0:
+        raise ValueError(f'train_ratio must be in (0, 1], got {train_ratio}')
     rng = np.random.default_rng(split_seed)
     perm = rng.permutation(num_samples)
+    if train_ratio >= 1.0:
+        if num_samples < 1:
+            raise ValueError('At least one sample is required for training.')
+        return perm, perm[:0], perm[:0]
     if num_samples < 3:
-        raise ValueError('At least three samples are required for disjoint train/val/test splits.')
-    n_train = min(max(int(0.8 * num_samples), 1), num_samples - 2)
-    n_val = min(max(int(0.1 * num_samples), 1), num_samples - n_train - 1)
+        raise ValueError('At least three samples are required for disjoint train/val/test splits '
+                         f'(train_ratio {train_ratio}); use train_ratio 1.0 to train on all.')
+    # Rounded so (1 - 0.8) / 2 is 0.1 exactly, not 0.09999999999999998, which
+    # would floor one sample short of the legacy split whenever 0.1 * n is whole.
+    held_frac = round((1.0 - train_ratio) / 2.0, 12)
+    n_train = min(max(int(train_ratio * num_samples), 1), num_samples - 2)
+    n_val = min(max(int(held_frac * num_samples), 1), num_samples - n_train - 1)
     train_idx = perm[:n_train]
     val_idx = perm[n_train:n_train + n_val]
     test_idx = perm[n_train + n_val:]
@@ -177,10 +210,11 @@ def build_dataset_splits(config, split_seed, normalization=None, split_manifest=
     """
     data_ntc, ids = load_fom_from_hdf5(config)          # [N, T, C]
     num_samples = data_ntc.shape[0]
+    train_ratio = resolve_train_ratio(config)
     if split_manifest is None:
-        train_idx, val_idx, test_idx = _split_indices(num_samples, split_seed)
+        train_idx, val_idx, test_idx = _split_indices(num_samples, split_seed, train_ratio)
         split_manifest = {
-            'sample_ids': ids, 'seed': int(split_seed),
+            'sample_ids': ids, 'seed': int(split_seed), 'train_ratio': train_ratio,
             'train': train_idx.tolist(), 'val': val_idx.tolist(), 'test': test_idx.tolist(),
         }
     else:
@@ -188,10 +222,17 @@ def build_dataset_splits(config, split_seed, normalization=None, split_manifest=
             raise ValueError('VAE split sample IDs do not match the LC training dataset.')
         if int(split_manifest['seed']) != int(split_seed):
             raise ValueError('LC split_seed must match the frozen VAE split_seed.')
+        # A manifest from before train_ratio existed records no ratio; its
+        # explicit ids are used as they are.
+        if 'train_ratio' in split_manifest and abs(manifest_train_ratio(split_manifest) - train_ratio) > 1e-12:
+            raise ValueError(
+                f'LC train_ratio ({train_ratio}) must match the frozen VAE train_ratio '
+                f'({manifest_train_ratio(split_manifest)}).')
         train_idx, val_idx, test_idx = (
             np.asarray(split_manifest[key], dtype=np.int64) for key in ('train', 'val', 'test'))
         combined = np.concatenate([train_idx, val_idx, test_idx])
-        if (any(len(x) == 0 for x in (train_idx, val_idx, test_idx))
+        # val and test are empty together (train_ratio 1.0) or both populated.
+        if (len(train_idx) == 0 or (len(val_idx) == 0) != (len(test_idx) == 0)
                 or not np.array_equal(np.sort(combined), np.arange(num_samples))):
             raise ValueError('VAE split must be a disjoint, complete train/val/test partition.')
     # Fit on training samples ONLY; held-out extremes may map outside [-0.7, 0.7].
@@ -212,7 +253,8 @@ def build_dataset_splits(config, split_seed, normalization=None, split_manifest=
     config['num_samples'] = num_samples
     print(f'Dataset: {num_samples} samples '
           f'(channels={train_ds.num_channels}, time={train_ds.num_time}) '
-          f'-> train {len(train_ds)} / val {len(val_ds)} / test {len(test_ds)}')
+          f'-> train {len(train_ds)} / val {len(val_ds)} / test {len(test_ds)} '
+          f'(train_ratio {manifest_train_ratio(split_manifest)})')
     return train_ds, val_ds, test_ds
 
 

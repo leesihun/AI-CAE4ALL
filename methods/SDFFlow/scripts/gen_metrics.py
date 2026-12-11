@@ -5,7 +5,7 @@ Score an unconditional `mode sample` run as a generative model of the training d
     python scripts/gen_metrics.py --samples ../../output/<run>/samples \
         --dataset ../../dataset/geometry_generation/ex1_deepjeb_fullres.h5 \
         --reference ../../dataset/geometry_generation/ex1_deepjeb_fullres_infer.h5 \
-        --split_seed 42 --split_by_parent
+        --split_seed 42 --split_by_parent --train_ratio 0.8
 
 Run from methods/SDFFlow in the SDFFlow environment (torch, h5py, trimesh); a GPU is used when
 present. Writes <samples>/gen_metrics.json and prints one JSON line.
@@ -19,7 +19,9 @@ line up with the geometry-generation baselines:
 * Chamfer = the sum of the two mean squared nearest-neighbour distances.
 * Two references:
     ref      every shape of --reference (the held-out-parent file, 424 DeepJEB shapes)
-    valtest  the val + test shapes of --dataset under the training split (unseen parents)
+    valtest  the val + test shapes of --dataset under the training split (unseen parents);
+             skipped when --train_ratio is 1.0 (no val/test). Pass the run's train_ratio
+             (0.8 for a checkpoint trained before the key existed).
   each scored against the first n_ref valid samples (equal set sizes) by 1-NNA (leave-one-out
   1-NN accuracy over ref + generated; 0.5 is ideal),
   COV (share of reference shapes some sample is nearest to) and MMD (mean over reference
@@ -46,7 +48,8 @@ import torch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from general_modules.sdf_dataset import _read_parent_keys, _split_indices_by_parent  # noqa: E402
+from general_modules.sdf_dataset import (  # noqa: E402
+    _read_parent_keys, _split_indices_by_parent, _split_indices_plain)
 
 NP = 2048
 DEV = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -112,6 +115,9 @@ def main():
     ap.add_argument('--reference', required=True, help='the held-out HDF5 (every shape is the other)')
     ap.add_argument('--split_seed', type=int, default=42)
     ap.add_argument('--split_by_parent', action='store_true')
+    ap.add_argument('--train_ratio', type=float, default=1.0,
+                    help="the run's train_ratio (default 1.0 = no val/test, so no valtest "
+                         'reference; 0.8 = the split of runs trained before the key existed)')
     ap.add_argument('--num_samples', type=int, default=0,
                     help='samples asked for (default: sample_<seed>_meta.json, else the STL count)')
     args = ap.parse_args()
@@ -141,16 +147,19 @@ def main():
         n_data = int(h5.attrs['num_shapes'])
     if args.split_by_parent:
         tr_idx, va_idx, te_idx, _, _ = _split_indices_by_parent(
-            _read_parent_keys(args.dataset, n_data), args.split_seed)
-    else:   # build_dataset_splits' plain 80/10/10
-        perm = np.random.default_rng(args.split_seed).permutation(n_data)
-        n_tr, n_va = max(int(round(0.8 * n_data)), 1), max(int(round(0.1 * n_data)), 1)
-        tr_idx, va_idx, te_idx = perm[:n_tr], perm[n_tr:n_tr + n_va], perm[n_tr + n_va:]
+            _read_parent_keys(args.dataset, n_data), args.split_seed, args.train_ratio)
+    else:   # build_dataset_splits' plain per-shape split
+        tr_idx, va_idx, te_idx = _split_indices_plain(n_data, args.split_seed, args.train_ratio)
     with h5py.File(args.reference, 'r') as h5:
         n_ref = int(h5.attrs.get('num_shapes', len(h5['shapes'])))
     train = load_clouds(args.dataset, tr_idx)
-    refs = {'ref': load_clouds(args.reference, range(n_ref)),
-            'valtest': load_clouds(args.dataset, np.r_[va_idx, te_idx])}
+    refs = {'ref': load_clouds(args.reference, range(n_ref))}
+    valtest_idx = np.r_[va_idx, te_idx]
+    if len(valtest_idx):
+        refs['valtest'] = load_clouds(args.dataset, valtest_idx)
+    else:
+        print(f'NOTE: train_ratio {args.train_ratio} leaves no val/test shapes; '
+              'the valtest reference is skipped', flush=True)
 
     Mgg, Mgt = cd_matrix(gen, gen), cd_matrix(gen, train)
     nn_train = Mgt.min(1)

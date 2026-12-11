@@ -117,12 +117,16 @@ Darcy-GRF) does not qualify, however large. These datasets are what
 | ex1 | turbulent radiative layer 2D | [The Well](https://polymathic-ai.org/the_well/) | CC-BY-4.0 | 9 `t_cool` values × 10 seeds | 72 / 18 |
 | ex2 | Mechanical MNIST Crack Path (extended) | [Zenodo 5149019](https://zenodo.org/records/5149019) | CC0 | random rigid-inclusion placement under one loading protocol | 1750 / 250 |
 | ex3 | shell buckling | own OpenRadioss campaign | — | imperfection draws per geometry | see below |
+| ex4 | EllipseFlow (vortex shedding past an ellipse) | Lino et al., dgn4cfd / SAR `uvpAroundEllipse*.h5` | Apache-2.0 (code); data downloaded via the repos | shedding phase: every state of one simulation | 5701 sims × 10 states / 250 sims (5 test sets) |
+| ex5 | Wing (pressure on a deforming wing) | Lino et al., dgn4cfd / SAR `pOnWing*.h5` | Apache-2.0 (code); data downloaded via the repos | wing deformation state over time | 1000 sims × 250 states / 16 sims × 2500 states |
 
 Rows:
 
 ```text
 ex1  x,y,z | density, pressure, vx, vy | tcool     input_var 4, cond_var 1, T=101
 ex2  x,y,z | damage, x_disp, y_disp                input_var 3, cond_var 0, T=20
+ex4  x,y,0 | u, v, p | Re | node type            input_var 3, cond_var 1, one state per sample
+ex5  x,y,z | p | nx, ny, nz                      input_var 1, cond_var 3, no node-type row
 ```
 
 - **Grids become graphs.**
@@ -148,6 +152,24 @@ ex2  x,y,z | damage, x_disp, y_disp                input_var 3, cond_var 0, T=20
     so it is an extrapolation test.
   - The design is in
     [research/shell_buckling/OPENRADIOSS_BUILD_PLAN.md](../research/shell_buckling/OPENRADIOSS_BUILD_PLAN.md).
+- **ex4/ex5, the Lino et al. benchmarks** (the SAR/LDGN papers' own data).
+  - Built by `D:/CAE_datasets_raw/lino_dgn/convert_ellipseflow.py` and
+    `convert_wing.py` from the upstream files in the same directory; every
+    sample was checked against the raw arrays (zero difference) on 2026-12-11.
+  - One sample per (simulation, state), grouped by `sim_idx`; sample id
+    `sim_idx * 1000 + t` (`* 10000` in `ex5_wing_infer.h5`, whose T is 2500).
+  - The training files hold exactly what upstream trains on: EllipseFlow the
+    first 10 states of each of the 5701 simulations in
+    `uvpAroundEllipseTrain.h5` (the LDGN paper says 5000; the code and file have
+    5701), Wing all 250 states of the 1000 wings in `pOnWingTrain.h5`.
+  - `ex4_ellipseflow_infer.h5` pools the five upstream test sets, each with the
+    first `TimeEllipse<set>[i]` states of simulation `i` (the notebooks'
+    `n_in`): `InDist` (`sim_idx` 0-49), `LowRe` (100-149), `HighRe` (200-249),
+    `Thin` (300-349), `Thick` (400-449); sample attr `ood_set` names the set.
+  - `ex5_wing_infer.h5` is `pOnWingInDist.h5`: 16 wings × all 2500 states.
+  - Edges: Wing uses upstream `cells_to_edge_index` exactly. EllipseFlow stores
+    the kNN(6) graph as unique undirected pairs; upstream `knn_graph` is
+    directed with in-degree 6, so ours has about 6.8 in-edges per node.
 - An earlier ex3, GrainPaint (SPPARKS Potts), was dropped. Its raw data stays at
   `D:/CAE_datasets_raw/probabilistic/grainpaint_spparks/`.
 

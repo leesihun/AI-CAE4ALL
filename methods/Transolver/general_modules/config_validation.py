@@ -104,6 +104,15 @@ def validate_config(config, source='configuration'):
     if 'model' in config and model_name != 'transolver':
         raise ValueError(f"{source}: model must be 'transolver', got '{model_name}'")
 
+    if 'train_ratio' in config:
+        from general_modules.grouped_split import split_ratios
+        try:
+            split_ratios(config)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"{source}: train_ratio must be a number in (0, 1], got {config['train_ratio']!r}"
+            ) from exc
+
     mgn_keys = MGN_ARCHITECTURE_KEYS.intersection(config.keys())
     if mgn_keys:
         raise ValueError(

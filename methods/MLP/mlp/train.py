@@ -86,7 +86,7 @@ def train(params: Params, config_path: str) -> int:
     if y.shape[1] != params.output_var:
         raise SystemExit(f"Y has {y.shape[1]} columns but output_var={params.output_var}.")
 
-    train_idx, val_idx, _test_idx = split_indices(x.shape[0], params.split_seed)
+    train_idx, val_idx, _test_idx = split_indices(x.shape[0], params.split_seed, params.train_ratio)
     x_norm = Normalizer.fit(x[train_idx], params.input_normalization)
     y_norm = Normalizer.fit(y[train_idx], params.output_normalization)
     xt, yt = x_norm.transform(x[train_idx]), y_norm.transform(y[train_idx])
@@ -94,7 +94,14 @@ def train(params: Params, config_path: str) -> int:
     val_loader = None
     if len(val_idx) > 0:
         val_loader = _make_loader(x_norm.transform(x[val_idx]), y_norm.transform(y[val_idx]), params, shuffle=False)
-    print(f"Samples: train={len(train_idx)} val={len(val_idx)} | N={params.input_var} -> M={params.output_var}")
+    print(f"Samples: train={len(train_idx)} val={len(val_idx)} test={len(_test_idx)} "
+          f"(train_ratio {params.train_ratio}) | N={params.input_var} -> M={params.output_var}")
+    if val_loader is None:
+        reason = ("train_ratio 1.0" if params.train_ratio >= 1.0
+                  else f"fewer than 10 samples, so all-train despite train_ratio {params.train_ratio}")
+        print(f"No validation split ({reason}): validation skipped; the checkpoint is saved every "
+              f"val_interval epochs and at the last epoch (the latest model is kept); parity plots "
+              f"use training samples.")
     output_names = load_output_names(params.dataset_dir)
 
     model = MLP(
@@ -171,28 +178,33 @@ def train(params: Params, config_path: str) -> int:
                 save("best")
         elif (epoch + 1) % max(1, params.val_interval) == 0:
             print(f"epoch {epoch + 1:4d} | train {train_loss:.4e} | lr {epoch_lr:.2e}")
+            if val_loader is None:
+                save("latest")   # no val split: the latest model is the kept one
 
         if params.checkpoint_interval > 0 and (epoch + 1) % params.checkpoint_interval == 0:
             save("periodic")
 
-        # Periodic visualization: the held-out parity plot, in physical units.
-        # Uses the live weights, so it shows exactly the model the val loss
-        # above was measured on (not the EMA shadow).
+        # Periodic visualization: the held-out parity plot, in physical units
+        # (training samples when there is no val split). Uses the live weights,
+        # so it shows exactly the model the val loss above was measured on (not
+        # the EMA shadow).
         last_epoch = epoch == params.training_epochs - 1
-        if (params.display_testset and len(val_idx) > 0
+        if (params.display_testset
                 and ((epoch + 1) % max(1, params.test_interval) == 0 or last_epoch)):
+            viz_split, viz_idx = ("val", val_idx) if len(val_idx) > 0 else ("train", train_idx)
             predicted = y_norm.inverse(
-                _predict(model, x_norm.transform(x[val_idx]), device, params.batch_size))
+                _predict(model, x_norm.transform(x[viz_idx]), device, params.batch_size))
             written = parity_plot(
-                y[val_idx], predicted,
-                _viz_dir(params) / f"parity_val_epoch{epoch + 1:05d}.png",
-                epoch=epoch + 1, split="val", labels=output_names,
+                y[viz_idx], predicted,
+                _viz_dir(params) / f"parity_{viz_split}_epoch{epoch + 1:05d}.png",
+                epoch=epoch + 1, split=viz_split, labels=output_names,
                 dpi=params.plot_dpi, max_points=params.plot_max_points,
             )
             if written:
                 print(f"  [viz] {written}")
 
-    # Always leave a usable checkpoint (covers no-val and val-never-improved runs).
+    # Always leave a usable checkpoint: with no val split (best_val never set)
+    # this is the last epoch's model; it also covers val-never-improved runs.
     if best_val == float("inf"):
         save("final")
     print(f"Done. Checkpoint: {params.modelpath}")

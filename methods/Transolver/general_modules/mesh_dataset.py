@@ -224,6 +224,7 @@ class MeshGraphDataset(Dataset):
             norm_group.attrs['coordinate_normalization'] = 'centered_isotropic'
             norm_group.attrs['normalization_source'] = 'train_split'
             norm_group.attrs['split_seed'] = int(split_seed)
+            norm_group.attrs['train_ratio'] = float(self.config.get('train_ratio', 1.0))
 
     def _create_subset(self, sample_ids: List[int], is_training: bool = False):
         subset = MeshGraphDataset.__new__(MeshGraphDataset)
@@ -579,8 +580,8 @@ class MeshGraphDataset(Dataset):
         if len(train_ids) == 0:
             raise ValueError(
                 f"Train split is empty ({len(self.sample_ids)} total samples, "
-                f"train_ratio={train_ratio}). Datasets with too few samples for an "
-                f"80/10/10 split (e.g. one-sample files) must be used for inference only."
+                f"train_ratio={train_ratio}). Raise train_ratio (1.0 trains on every "
+                f"sample), or use a file this small for inference only."
             )
 
         train_dataset = self._create_subset(train_ids, is_training=True)

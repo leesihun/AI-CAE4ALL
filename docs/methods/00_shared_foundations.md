@@ -31,8 +31,10 @@ The full specification is in
 - **Temporal (`T > 1`):** the input is the state at step `t`, and the target
   is the delta `state[t+1] − state[t]`. The AR loop needs
   `input_var == output_var`.
-- **Splits:** training makes its own 80/10/10 split from the sorted sample
-  IDs, seeded by `split_seed` (default 42). It ignores any splits stored in
+- **Splits:** training makes its own split from the sorted sample IDs,
+  seeded by `split_seed` (default 42): `train_ratio` (default 1.0, all to
+  train; no validation, the latest checkpoint is kept) and (1-r)/2 each to
+  validation and test. `train_ratio 0.8` is the former 80/10/10 split. It ignores any splits stored in
   the file. With `split_group_attr`, every sample that shares
   `data/{sid}/metadata.attrs[<attr>]` lands in the same split
   ([grouped_split.py](../../methods/MeshGraphNets/general_modules/grouped_split.py)).

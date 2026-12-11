@@ -10,6 +10,9 @@ from .base import (
     as_list,
     integer,
     numeric,
+    SPLIT_KEYS,
+    GRAPH_OPTION_KEYS,
+    validate_graph_options,
     validate_common_values,
     validate_nonnegative_int_fields,
     validate_positive_fields,
@@ -31,6 +34,9 @@ LDGN_KEYS = frozenset(
         "dataset_dir", "infer_dataset", "eval_dataset", "split_seed", "split_group_attr",
         "system_attr",
         "output_var", "cond_var", "use_node_types", "edge_attr_r", "rel_pos_ratios",
+        # upstream AddDirichletMask / EdgeCondFreeStream (mesh_dataset.graph_options)
+        "dirichlet_node_types", "dirichlet_channels", "edge_cond_free_stream",
+        "infer_one_scene_per_group",
         "target_scaling",
         "draws_per_epoch", "val_draws_per_geometry",
         # checkpoints / artifacts
@@ -91,6 +97,18 @@ def _choice(ctx: SpecValidationContext, name: str, choices: tuple[str, ...], cod
 
 def validate_ldgn(ctx: SpecValidationContext) -> None:
     validate_common_values(ctx)
+    validate_graph_options(ctx, "LDGN-GRAPH")
+    for name in ("dirichlet_node_types", "dirichlet_channels"):
+        if name in ctx.values and any(integer(v) is None for v in as_list(ctx.values[name])):
+            ctx.add("LDGN-DIRICHLET-001", Severity.ERROR,
+                    f"{name} must be integers; got {ctx.values[name]!r}.", field_name=name)
+    if "dirichlet_channels" in ctx.values and "dirichlet_node_types" not in ctx.values:
+        ctx.add("LDGN-DIRICHLET-002", Severity.ERROR,
+                "dirichlet_channels needs dirichlet_node_types (the node-type values of the boundary).",
+                field_name="dirichlet_channels")
+    if "edge_cond_free_stream" in ctx.values and not isinstance(ctx.values["edge_cond_free_stream"], bool):
+        ctx.add("LDGN-FREESTREAM-001", Severity.ERROR,
+                "edge_cond_free_stream must be true or false.", field_name="edge_cond_free_stream")
     values = ctx.values
 
     gpu_ids = as_list(values.get("gpu_ids", []))
@@ -224,7 +242,7 @@ def build_ldgn_spec() -> MethodSpec:
         repository="methods/LDGN",
         entrypoint="LDGN_main.py",
         valid_modes=("train", "train_vae", "train_ldgn", "inference"),
-        known_keys=LDGN_KEYS | RESUME_KEYS,
+        known_keys=LDGN_KEYS | RESUME_KEYS | SPLIT_KEYS | GRAPH_OPTION_KEYS,
         required_by_mode={
             "train": frozenset({*stage_common, "modelpath", *_VAE_STAGE, *_LDGN_STAGE}),
             "train_vae": frozenset({*stage_common, *_VAE_STAGE}),

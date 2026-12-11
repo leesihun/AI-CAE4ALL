@@ -66,7 +66,8 @@ tests/
   conftest.py                 # synthetic mesh-HDF5 fixtures
   test_fom_dataset.py          # loader shape/error tests + checkpoint round-trip
   test_hdf5_conditions.py      # lc_data_type hdf5: sorted-ID order, row offsets, constancy check
-  test_split_provenance.py     # scaler fit on train only; small splits disjoint and complete
+  test_split_provenance.py     # scaler fit on train only; train_ratio splits (0.8 = legacy ids, 1.0 = all train)
+  test_train_ratio_smoke.py    # tiny VAE -> LC pipeline at train_ratio 1.0 (no val split) and 0.8
   test_reconstruct_normalization.py  # reconstruct uses the checkpoint's normalization
   test_config_contract.py      # retired no-op keys (load_all, plot_mode, recon_iter) are rejected
 ```
@@ -143,9 +144,21 @@ scaler is returned as a plain dict (`fit_minmax`/`apply_minmax`/`invert_minmax`)
 so it folds into the checkpoint `normalization` payload rather than a loose
 `.pkl` file.
 
-`build_dataset_splits(config, split_seed)` does the seeded 80/10/10 split (suite
-convention, `general_modules/fom_dataset.py`, same shape as SDFFlow's
-`sdf_dataset.build_dataset_splits`).
+`build_dataset_splits(config, split_seed)` does the seeded
+`(train_ratio, (1-train_ratio)/2, (1-train_ratio)/2)` split (suite convention,
+`general_modules/fom_dataset.py`, same shape as SDFFlow's
+`sdf_dataset.build_dataset_splits`). `train_ratio` defaults to **1.0**: every
+sample trains and val/test are empty. `train_ratio 0.8` reproduces the former
+hard-coded 80/10/10 split id for id (`tests/test_split_provenance.py`); below
+1.0 each split keeps at least one sample. The split manifest stored in the VAE
+checkpoint records `train_ratio` (a manifest without it is a 0.8 one); the LC
+stage reuses that manifest and rejects a different `train_ratio`, and the `train`
+pipeline retrains a VAE whose manifest ratio differs from the config's.
+
+With no validation split both stages skip validation, save the checkpoint at
+every `val_interval` epoch and at the last epoch (the latest model is the kept
+one, announced by one printed line), and draw the periodic pictures from
+training samples. The LR schedule never reads validation loss.
 
 LC conditioning inputs come from `read_conditions`, which has three sources:
 

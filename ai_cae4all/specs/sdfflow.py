@@ -11,6 +11,7 @@ from .base import (
     as_list,
     integer,
     numeric,
+    SPLIT_KEYS,
     validate_common_values,
     validate_nonnegative_int_fields,
     validate_positive_fields,
@@ -1112,7 +1113,7 @@ def build_sdfflow_spec() -> MethodSpec:
         repository="methods/SDFFlow",
         entrypoint="SDFFlow_main.py",
         valid_modes=("train", "train_vae", "train_fm", "sample", "reconstruct", "interpolate", "optimize", "evaluate"),
-        known_keys=SDFFLOW_KEYS | RESUME_KEYS,
+        known_keys=SDFFLOW_KEYS | RESUME_KEYS | SPLIT_KEYS,
         required_by_mode={
             "train": frozenset({
                 "dataset_dir", "output_dir", "vae_modelpath", "fm_modelpath",

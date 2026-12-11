@@ -35,7 +35,6 @@ from .common import (append_log, as_float, as_list, check_normalization_matches,
 
 
 VAL_SEED = 12345
-EDGE_FEATURES = 3     # edge_attr = scaled pos[dst] - pos[src]
 
 
 # ---------------------------------------------------------------------------
@@ -50,7 +49,7 @@ def vae_arch(config, stats):
     return {
         'in_node_features': int(stats['output_var']),
         'cond_node_features': md.cond_features(stats),
-        'cond_edge_features': EDGE_FEATURES,
+        'cond_edge_features': md.edge_features(stats),   # pos[dst] - pos[src] (+ free stream)
         'latent_node_features': int(config.get('vae_latent_features', 1)),
         'depths': depths,
         'fnns_depth': int(config.get('vae_fnns_depth', 2)),
@@ -59,7 +58,7 @@ def vae_arch(config, stats):
         'aggr': str(config.get('vae_aggr', 'sum')),
         'dropout': float(config.get('vae_dropout', 0.1)),
         'norm_latents': bool(config.get('vae_norm_latents', True)),
-        'dim': 3,
+        'dim': int(stats.get('pos_dim', 3)),
         'scalar_rel_pos': True,
     }
 
@@ -76,7 +75,7 @@ def ldgn_arch(config, vae_arch_):
         'fnns_width': int(config.get('ldgn_fnns_width', 128)),
         'aggr': str(config.get('ldgn_aggr', 'sum')),
         'dropout': float(config.get('ldgn_dropout', 0.1)),
-        'dim': 3,
+        'dim': int(vae_arch_.get('dim', 3)),
         'scalar_rel_pos': True,
     }
 
@@ -270,9 +269,13 @@ def _ldgn_sample_picture(config, systems, stats, device):
         idx, stat = _spread_index(config)
         label = str(config.get('spread_label', 'u'))
         n = int(config.get('viz_num_samples', 16))
+        # sample_system seeds the global RNG; fork it, or every periodic picture
+        # would reset the training stream (dropout, noise, flow times) to sample_seed.
+        devices = [device.index] if device.type == 'cuda' and device.index is not None else []
         for prefix, (h5_path, key, sids, static) in systems:
-            gen = sample_system(model, static, h5_path, sids[0], stats, config, n, device,
-                                seed=int(config.get('sample_seed', 0)))
+            with torch.random.fork_rng(devices=devices):
+                gen = sample_system(model, static, h5_path, sids[0], stats, config, n, device,
+                                    seed=int(config.get('sample_seed', 0)))
             gen_vals = [spread_of(g, idx, stat) for g in gen]
             truth = []
             with h5py.File(h5_path, 'r') as f:

@@ -94,7 +94,7 @@ This section applies to `deeponet`, `point_deeponet` and `fno` alike.
 | [model/base.py](../../methods/Neural_Operator/model/base.py) | `OperatorCore` protocol: `forward`, `encode_operator`, `decode_queries`, `export_model_config` |
 | [model/operator_wrapper.py](../../methods/Neural_Operator/model/operator_wrapper.py) | `OperatorWrapper`: noise injection and batch/ptr synthesis |
 | [general_modules/data_spec.py](../../methods/Neural_Operator/general_modules/data_spec.py) | `DataSpec`: column slices of `graph.x` |
-| [general_modules/mesh_dataset.py](../../methods/Neural_Operator/general_modules/mesh_dataset.py) | HDF5 loading, seeded 80/10/10 split, normalization |
+| [general_modules/mesh_dataset.py](../../methods/Neural_Operator/general_modules/mesh_dataset.py) | HDF5 loading, seeded `train_ratio` split (default 1.0), normalization |
 | [training_profiles/](../../methods/Neural_Operator/training_profiles/) | single-GPU, DDP and AR-RT training loops |
 | [parallelism/](../../methods/Neural_Operator/parallelism/) | `parallel_mode model_split` (FNO only) |
 | [inference_profiles/rollout.py](../../methods/Neural_Operator/inference_profiles/rollout.py) | `run_rollout`: checkpoint-led inference |

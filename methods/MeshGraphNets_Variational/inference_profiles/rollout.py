@@ -618,6 +618,24 @@ def run_rollout(config, config_filename='config.txt'):
     with h5py.File(dataset_dir, 'r') as f:
         sample_ids = sorted([int(k) for k in f['data'].keys()])
     print(f"  Found {len(sample_ids)} samples: {sample_ids[:10]}{'...' if len(sample_ids) > 10 else ''}")
+    if config.get('infer_one_scene_per_group', False):
+        # A file holding every reference state of each geometry (EllipseFlow,
+        # Wing): the inputs of a geometry's scenes are identical (conditions
+        # only), so its draws come from its first scene alone, and the whole
+        # file stays the eval_dataset the draws are scored against.
+        group_attr = config.get('eval_group_attr') or config.get('split_group_attr')
+        if not group_attr:
+            raise ValueError('infer_one_scene_per_group needs eval_group_attr (or split_group_attr)')
+        groups = _eval_dataset_groups(dataset_dir, str(group_attr))
+        if not groups:
+            raise ValueError(f'infer_one_scene_per_group: a scene of {dataset_dir} lacks '
+                             f'metadata attribute {group_attr!r}')
+        first = {}
+        for sid in sample_ids:
+            first.setdefault(groups[str(sid)], sid)
+        sample_ids = sorted(first.values())
+        print(f"  infer_one_scene_per_group ({group_attr}): {len(sample_ids)} scene(s), "
+              f"the first of each group")
 
     os.makedirs(output_dir, exist_ok=True)
 

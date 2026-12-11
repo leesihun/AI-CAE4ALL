@@ -240,9 +240,14 @@ def vae_worker(config, config_filename='config.txt'):
             persistent_workers=num_workers > 0,
             generator=seeded_generator(run_seed))
     # Validation runs on rank 0 only (no distributed forward), on the raw model.
+    # train_ratio 1.0 leaves no val split: validation is skipped, the checkpoint
+    # is written at every validation epoch, best selection reads the training
+    # SDF loss, and the reconstruction test draws training shapes.
+    has_val = len(val_dataset) > 0
     val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False,
                             num_workers=num_workers, pin_memory=pin_memory,
-                            persistent_workers=num_workers > 0) if rank0 else None
+                            persistent_workers=num_workers > 0) if rank0 and has_val else None
+    recon_dataset = test_dataset if len(test_dataset) > 0 else train_dataset
 
     if rank0:
         print('\nInitializing model...')
@@ -391,6 +396,11 @@ def vae_worker(config, config_filename='config.txt'):
 
     log_file = init_log_file(config, config_filename, resumed_at=start_epoch or None) if rank0 else None
     if rank0:
+        if not has_val:
+            print('No validation split (train_ratio 1.0): validation skipped; the VAE is saved '
+                  'every val_interval epochs and at the last epoch (the latest model is kept), '
+                  'vae_best_modelpath selects on the training SDF loss, and the reconstruction '
+                  'test uses training shapes.')
         print('\n' + '=' * 60)
         print('Starting SDF-VAE training loop...')
         print('=' * 60 + '\n')
@@ -497,7 +507,9 @@ def vae_worker(config, config_filename='config.txt'):
 
             do_val = (epoch % val_interval == 0) or (epoch == total_epochs - 1)
             eval_model = D.unwrap_model(ema_model) if ema_model is not None else model
-            if do_val and rank0:
+            if do_val and not has_val:
+                valid_loss = train_loss   # what best selection reads without a val split
+            if do_val and rank0 and has_val:
                 val_stats = _validate(eval_model, val_loader, device, clamp_dist)
                 valid_loss = val_stats['sdf']
                 valid_sign = val_stats['sign']
@@ -522,7 +534,8 @@ def vae_worker(config, config_filename='config.txt'):
                            f'ValidSignBal: {valid_sign_balanced:.4f} '
                            f'ActiveUnits: {active_units}/{latent_dim_total} '
                            f'ActiveSNR: {active_units_snr}/{latent_dim_total}'
-                           if do_val else 'Valid skipped')
+                           if do_val and has_val
+                           else 'Valid none (train_ratio 1.0)' if do_val else 'Valid skipped')
                 append_log(log_file, f'Elapsed: {elapsed:.2f}s Epoch {epoch} '
                                      f'TrainSDF {train_loss:.4e} KL {train_kl:.4e} {hybrid_log}{val_str} '
                                      f'LR: {current_lr:.4e} KLWeight: {effective_kl_weight:.4e} '
@@ -550,14 +563,17 @@ def vae_worker(config, config_filename='config.txt'):
                     if rank0:
                         best_valid_loss = valid_loss
                         save_checkpoint(best_modelpath, best_payload)
-                        print(f'  [best] ValidSDF {valid_loss:.4e} at epoch {epoch} -> {best_modelpath}')
+                        print(f'  [best] {"ValidSDF" if has_val else "TrainSDF"} {valid_loss:.4e} '
+                              f'at epoch {epoch} -> {best_modelpath}')
                     del best_payload
 
             if epoch % test_interval == 0 or epoch == total_epochs - 1:
                 if rank0:
-                    run_reconstruction_test(eval_model, test_dataset, device, config, epoch)
+                    run_reconstruction_test(eval_model, recon_dataset, device, config, epoch)
                 maybe_save(epoch)
                 D.barrier()
+            elif do_val and not has_val:
+                maybe_save(epoch)   # no val split: keep the latest model (collective under FSDP)
 
             if resume.due(epoch, total_epochs):
                 resume.save({
@@ -576,9 +592,11 @@ def vae_worker(config, config_filename='config.txt'):
         maybe_save(total_epochs - 1)
         resume.finish()
         if rank0:
-            print(f'\nTraining finished. VAE saved to {modelpath} (val SDF loss {valid_loss:.2e})')
+            which = 'val' if has_val else 'train'
+            print(f'\nTraining finished. VAE saved to {modelpath} ({which} SDF loss {valid_loss:.2e})')
             if best_modelpath:
-                print(f'Best-validation VAE (val SDF loss {best_valid_loss:.2e}) at {best_modelpath}')
+                print(f'Best-{"validation" if has_val else "training-loss"} VAE ({which} SDF loss '
+                      f'{best_valid_loss:.2e}) at {best_modelpath}')
     except KeyboardInterrupt:
         if rank0:
             print('\nTraining interrupted by user. Saving checkpoint...'
@@ -654,7 +672,10 @@ def _validate(model, val_loader, device, clamp_dist, sign_eps=SIGN_ACCURACY_EPS)
 
 @torch.no_grad()
 def run_reconstruction_test(model, test_dataset, device, config, epoch):
-    """Reconstruct a few test shapes through mu -> Marching Cubes -> STL."""
+    """Reconstruct a few test shapes through mu -> Marching Cubes -> STL.
+
+    With no test split (train_ratio 1.0) the caller passes the training split.
+    """
     model.eval()
     out_dir = os.path.join(config.get('output_dir', './outputs'), 'vae_recon')
     os.makedirs(out_dir, exist_ok=True)

@@ -89,13 +89,28 @@ class Normalizer:
         return cls(mode=data["mode"], a=np.asarray(data["a"], dtype=np.float64), b=np.asarray(data["b"], dtype=np.float64))
 
 
-def split_indices(num_samples: int, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Deterministic 80/10/10 train/val/test split. Tiny sets fall back to all-train."""
+def split_indices(num_samples: int, seed: int,
+                  train_ratio: float = 1.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Deterministic (r, (1-r)/2, (1-r)/2) train/val/test split, r = ``train_ratio``.
+
+    ``train_ratio`` 1.0 (the default) puts every sample in train; val and test
+    are empty. Below 1.0, val and test get ``round((1-r)/2 * S)`` samples each
+    (at least one, never leaving train empty), and fewer than 10 samples still
+    fall back to all-train. ``train_ratio`` 0.8 reproduces the former
+    hard-coded 80/10/10 split index for index.
+    """
+    train_ratio = float(train_ratio)
+    if not 0.0 < train_ratio <= 1.0:
+        raise ValueError(f"train_ratio must be in (0, 1]; got {train_ratio}.")
     rng = np.random.default_rng(seed)
     order = rng.permutation(num_samples)
-    if num_samples < 10:
+    if train_ratio >= 1.0 or num_samples < 10:
         return order, order[:0], order[:0]
-    n_val = max(1, int(round(0.1 * num_samples)))
-    n_test = max(1, int(round(0.1 * num_samples)))
+    # Rounded so (1 - 0.8) / 2 is 0.1 exactly, as the legacy split used it.
+    held_frac = round((1.0 - train_ratio) / 2.0, 12)
+    n_val = max(1, int(round(held_frac * num_samples)))
+    n_test = max(1, int(round(held_frac * num_samples)))
+    n_val = min(n_val, (num_samples - 1) // 2)
+    n_test = min(n_test, num_samples - 1 - n_val)
     n_train = num_samples - n_val - n_test
     return order[:n_train], order[n_train:n_train + n_val], order[n_train + n_val:]

@@ -23,6 +23,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from general_modules.grouped_split import split_ratios
 from general_modules.load_config import load_config
 from general_modules.mesh_dataset import MeshGraphDataset
 from model.adapters.radius_neighbors import min_reachable_radius
@@ -146,7 +147,7 @@ def main():
 
     print("\n-- Fitting dataset (active axes / grid bounds) --")
     dataset = MeshGraphDataset(h5_file, dict(config))
-    train, val, test = dataset.split(0.8, 0.1, 0.1, seed=int(config.get('split_seed', 42)))
+    train, val, test = dataset.split(*split_ratios(config), seed=int(config.get('split_seed', 42)))
     print(f"  active_axes={train.active_axes}  operator_dim={train.operator_dim}")
     print(f"  grid_bound_min={train.grid_bound_min}  grid_bound_max={train.grid_bound_max}")
     print(f"  rot_invariant_radius={train.rot_invariant_radius:.4f}")

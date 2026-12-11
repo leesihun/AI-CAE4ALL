@@ -550,6 +550,7 @@ class MeshGraphDataset(Dataset):
             norm_group.attrs['edge_var'] = self.edge_dim
             norm_group.attrs['normalization_source'] = 'train_split'
             norm_group.attrs['split_seed'] = int(split_seed)
+            norm_group.attrs['train_ratio'] = float(self.config.get('train_ratio', 1.0))
 
     def _create_subset(self, sample_ids: List[int], is_training: bool = False):
         subset = MeshGraphDataset.__new__(MeshGraphDataset)
@@ -1258,9 +1259,9 @@ class MeshGraphDataset(Dataset):
         Split dataset into train, validation, and test sets.
 
         Args:
-            train_ratio: Fraction of data for training (e.g., 0.8)
-            val_ratio: Fraction of data for validation (e.g., 0.1)
-            test_ratio: Fraction of data for testing (e.g., 0.1)
+            train_ratio: Fraction of data for training (config `train_ratio`, default 1.0)
+            val_ratio: Fraction of data for validation ((1 - train_ratio) / 2)
+            test_ratio: Fraction of data for testing ((1 - train_ratio) / 2)
             seed: Random seed for reproducibility
 
         Returns:
@@ -1286,13 +1287,13 @@ class MeshGraphDataset(Dataset):
         try:
             import h5py as _h5
             with _h5.File(self.h5_file, 'r') as _f:
-                _train_nc = [_f[f'data/{s}/nodal_data'].shape[2] for s in train_ids[:100]]
-                _val_nc = [_f[f'data/{s}/nodal_data'].shape[2] for s in val_ids[:100]]
-                _test_nc = [_f[f'data/{s}/nodal_data'].shape[2] for s in test_ids[:100]]
                 print(f"  Node counts (up to 100 samples):")
-                print(f"    Train: min={min(_train_nc)}, max={max(_train_nc)}, mean={sum(_train_nc)/len(_train_nc):.0f}")
-                print(f"    Val:   min={min(_val_nc)}, max={max(_val_nc)}, mean={sum(_val_nc)/len(_val_nc):.0f}")
-                print(f"    Test:  min={min(_test_nc)}, max={max(_test_nc)}, mean={sum(_test_nc)/len(_test_nc):.0f}")
+                for _name, _ids in (('Train', train_ids), ('Val', val_ids), ('Test', test_ids)):
+                    _nc = [_f[f'data/{s}/nodal_data'].shape[2] for s in _ids[:100]]
+                    if not _nc:
+                        print(f"    {_name + ':':6} (empty)")
+                        continue
+                    print(f"    {_name + ':':6} min={min(_nc)}, max={max(_nc)}, mean={sum(_nc)/len(_nc):.0f}")
         except Exception:
             pass
 

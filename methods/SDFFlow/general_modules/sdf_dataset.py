@@ -258,13 +258,54 @@ def _read_parent_keys(h5_path, num_shapes):
     return keys
 
 
-def _split_indices_by_parent(parent_keys, split_seed):
-    """Group-aware 80/10/10 split: whole parents go to one split.
+# The split of every checkpoint written before `train_ratio` existed (80/10/10);
+# a saved config without the key is read as this value.
+LEGACY_TRAIN_RATIO = 0.8
 
-    Parents are permuted with ``np.random.default_rng(split_seed)`` and
-    assigned greedily -- to train while train holds fewer than ~80% of the
-    shapes, then to val while val holds fewer than ~10%, the rest to test --
-    while always leaving at least one parent each for val and test.
+
+def resolve_train_ratio(config):
+    """``train_ratio`` from a config (default 1.0: every shape trains)."""
+    ratio = float(config.get('train_ratio', 1.0))
+    if not 0.0 < ratio <= 1.0:
+        raise ValueError(f'train_ratio must be in (0, 1], got {ratio}')
+    return ratio
+
+
+def _held_fraction(train_ratio):
+    """(1 - r) / 2, rounded so r = 0.8 gives exactly 0.1 (the legacy constant)
+    rather than 0.09999999999999998, which rounds differently at x.5."""
+    return round((1.0 - float(train_ratio)) / 2.0, 12)
+
+
+def _split_indices_plain(num_shapes, split_seed, train_ratio):
+    """Seeded per-shape (r, (1-r)/2, (1-r)/2) split, r = ``train_ratio``.
+
+    r = 1.0 puts every shape in train and leaves val/test empty. Below 1.0 val
+    gets at least one shape and an empty test reuses val; r = 0.8 reproduces
+    the former hard-coded 80/10/10 split id for id.
+    """
+    perm = np.random.default_rng(split_seed).permutation(num_shapes)
+    if train_ratio >= 1.0:
+        return perm, perm[:0], perm[:0]
+    n_train = max(int(round(train_ratio * num_shapes)), 1)
+    n_val = max(int(round(_held_fraction(train_ratio) * num_shapes)), 1)
+    train_idx = perm[:n_train]
+    val_idx = perm[n_train:n_train + n_val]
+    test_idx = perm[n_train + n_val:]
+    if len(test_idx) == 0:
+        test_idx = val_idx
+    return train_idx, val_idx, test_idx
+
+
+def _split_indices_by_parent(parent_keys, split_seed, train_ratio):
+    """Group-aware (r, (1-r)/2, (1-r)/2) split: whole parents go to one split.
+
+    r = ``train_ratio`` 1.0 puts every shape in train and leaves val/test empty.
+    Below 1.0, parents are permuted with ``np.random.default_rng(split_seed)``
+    and assigned greedily -- to train while train holds fewer than ~r of the
+    shapes, then to val while val holds fewer than ~(1-r)/2, the rest to test --
+    while always leaving at least one parent each for val and test. r = 0.8
+    reproduces the former hard-coded 80/10/10 split id for id.
 
     Returns (train_idx, val_idx, test_idx, parents_per_split, num_parents) with
     the index arrays as int64 numpy arrays, parents_per_split a (train, val,
@@ -275,6 +316,9 @@ def _split_indices_by_parent(parent_keys, split_seed):
     groups = {}
     for idx, key in enumerate(parent_keys):
         groups.setdefault(key, []).append(idx)
+    if train_ratio >= 1.0:
+        empty = np.zeros(0, dtype=np.int64)
+        return np.arange(num_shapes, dtype=np.int64), empty, empty, (len(groups), 0, 0), len(groups)
     if len(groups) < 3:
         print(f'WARNING: split_by_parent found only {len(groups)} parent id(s) for '
               f'{num_shapes} shapes; falling back to one parent per shape')
@@ -284,8 +328,8 @@ def _split_indices_by_parent(parent_keys, split_seed):
     rng = np.random.default_rng(split_seed)
     order = rng.permutation(len(parents))
 
-    n_train = max(int(round(0.8 * num_shapes)), 1)
-    n_val = max(int(round(0.1 * num_shapes)), 1)
+    n_train = max(int(round(train_ratio * num_shapes)), 1)
+    n_val = max(int(round(_held_fraction(train_ratio) * num_shapes)), 1)
     buckets = {'train': [], 'val': [], 'test': []}
     counts = {'train': 0, 'val': 0, 'test': 0}
     n_parents = {'train': 0, 'val': 0, 'test': 0}
@@ -319,18 +363,28 @@ def _split_indices_by_parent(parent_keys, split_seed):
 
 
 def build_dataset_splits(config, split_seed):
-    """Seeded 80/10/10 split over shapes (MeshGraphNets convention).
+    """Seeded (r, (1-r)/2, (1-r)/2) split over shapes, r = ``train_ratio``.
+
+    ``train_ratio`` defaults to 1.0: every shape trains and val/test are empty
+    (callers fall back to training shapes or skip). ``train_ratio 0.8`` is the
+    former hard-coded 80/10/10 split, id for id. The effective value is written
+    back to ``config['train_ratio']``, so every checkpoint records it (a saved
+    config without the key predates it and used 0.8). ``overfit_all_shapes``
+    ignores it (train/val/test are the same shapes there).
 
     With ``split_by_parent`` true, whole parent families (see
     ``parent_key_from_source``) are assigned to one split so DeepJEB variants
     of the same base bracket never straddle train and val/test. The val and
     test datasets are constructed with ``deterministic=True``; train is not.
     train_vae, train_fm, and evaluate all go through this function, so they
-    see identical splits for the same (dataset, split_seed, split_by_parent).
+    see identical splits for the same (dataset, split_seed, split_by_parent,
+    train_ratio).
     """
     h5_path = config['dataset_dir']
     with h5py.File(h5_path, 'r') as h5:
         num_shapes = int(h5.attrs['num_shapes'])
+    train_ratio = resolve_train_ratio(config)
+    config['train_ratio'] = train_ratio
 
     rng = np.random.default_rng(split_seed)
     perm = rng.permutation(num_shapes)
@@ -357,26 +411,20 @@ def build_dataset_splits(config, split_seed):
     if split_by_parent:
         parent_keys = _read_parent_keys(h5_path, num_shapes)
         train_idx, val_idx, test_idx, parents_per_split, num_parents = _split_indices_by_parent(
-            parent_keys, split_seed)
+            parent_keys, split_seed, train_ratio)
         parent_note = (f' (split_by_parent: {num_parents} parents -> '
                        f'{parents_per_split[0]}/{parents_per_split[1]}/{parents_per_split[2]})')
         # With few parents the "leave one parent each for val and test" guard
-        # caps train well below its 80% target; say so instead of leaving the
+        # caps train well below its target; say so instead of leaving the
         # reader to infer a degenerate split from the printed counts.
-        target_train = max(int(round(0.8 * num_shapes)), 1)
+        target_train = max(int(round(train_ratio * num_shapes)), 1)
         if len(train_idx) < 0.6 * target_train:
             print(f'WARNING: split_by_parent over only {num_parents} parent(s) put '
                   f'{len(train_idx)}/{num_shapes} shapes ({len(train_idx) / num_shapes:.0%}) in '
-                  f'train, far below the 80% target; whole parents cannot be divided more '
-                  f'finely. Use split_by_parent False, or a dataset with more parents.')
+                  f'train, far below the {train_ratio:.0%} target; whole parents cannot be divided '
+                  f'more finely. Use split_by_parent False, or a dataset with more parents.')
     else:
-        n_train = max(int(round(0.8 * num_shapes)), 1)
-        n_val = max(int(round(0.1 * num_shapes)), 1)
-        train_idx = perm[:n_train]
-        val_idx = perm[n_train:n_train + n_val]
-        test_idx = perm[n_train + n_val:]
-        if len(test_idx) == 0:
-            test_idx = val_idx
+        train_idx, val_idx, test_idx = _split_indices_plain(num_shapes, split_seed, train_ratio)
 
     num_enc = int(config.get('num_encoder_points', 4096))
     num_qry = int(config.get('num_query_points', 8192))
@@ -387,7 +435,7 @@ def build_dataset_splits(config, split_seed):
     val_ds = make(val_idx, True)
     test_ds = make(test_idx, True)
     print(f'Dataset: {num_shapes} shapes -> train {len(train_ds)} / val {len(val_ds)} '
-          f'/ test {len(test_ds)}{parent_note}')
+          f'/ test {len(test_ds)} (train_ratio {train_ratio}){parent_note}')
     _report_cond_extra(train_ds)
     config['cond_dim'] = train_ds.cond_dim
     return train_ds, val_ds, test_ds

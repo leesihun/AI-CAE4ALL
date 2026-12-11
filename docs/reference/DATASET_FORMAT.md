@@ -81,8 +81,9 @@ dataset.h5
 The standard builders initialize `metadata/splits/*`, and the elasticity
 converter also writes intended benchmark partitions at top-level
 `splits/{train,val,test}`. The current training loaders do not consume either
-form. Training calls `dataset.split(0.8, 0.1, 0.1, seed=split_seed)` and creates
-a deterministic seeded split from sorted sample IDs. The benchmark configs'
+form. Training calls `dataset.split(*split_ratios(config), seed=split_seed)` and
+creates a deterministic seeded split from sorted sample IDs: `train_ratio`
+(default 1.0) to train and the rest halved between validation and test. The benchmark configs'
 `split_strategy hdf5` field is not implemented in the stable runtime snapshot.
 
 ## `nodal_data`

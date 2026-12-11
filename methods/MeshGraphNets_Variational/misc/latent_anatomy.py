@@ -88,7 +88,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 sys.path.insert(0, os.path.join(REPO_ROOT, 'misc'))
 
-from general_modules.grouped_split import grouped_split_ids       # noqa: E402
+from general_modules.grouped_split import grouped_split_ids, split_ratios       # noqa: E402
 from general_modules.load_config import load_config               # noqa: E402
 from general_modules.renamed_keys import migrate_checkpoint_config  # noqa: E402
 from inference_profiles.rollout import (                          # noqa: E402
@@ -988,7 +988,7 @@ def main():
         raise SystemExit(f'{h5_path}: not every scene carries metadata attr {attr!r}')
     order = _group_order(groups_attr.values())
     if a.split != 'heldout':
-        part = grouped_split_ids(h5_path, sorted(groups_attr, key=int), split_attr, 0.8, 0.1,
+        part = grouped_split_ids(h5_path, sorted(groups_attr, key=int), split_attr, *split_ratios(cfg)[:2],
                                  int(cfg.get('split_seed', 42)))[('train', 'val', 'test').index(a.split)]
         keep = {str(groups_attr[s]) for s in part}
         order = [v for v in order if v in keep]

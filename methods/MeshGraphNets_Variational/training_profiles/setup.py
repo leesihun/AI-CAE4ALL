@@ -23,13 +23,16 @@ from training_profiles.training_loop import build_ema_model
 
 def build_dataset_splits(config, split_seed: int):
     """
-    Load dataset, split 80/10/10, inject metadata into config, and return the
-    three split datasets.  Writing normalization stats to HDF5 and barrier
-    synchronization (for DDP) are left to the caller.
+    Load dataset, split it by `train_ratio` (grouped_split.split_ratios: default
+    1.0 = every sample trains, val/test empty; 0.8 = the old 80/10/10), inject
+    metadata into config, and return the three split datasets.  Writing
+    normalization stats to HDF5 and barrier synchronization (for DDP) are left
+    to the caller.
     """
+    from general_modules.grouped_split import split_ratios
     dataset = load_data(config)
 
-    train_dataset, val_dataset, test_dataset = dataset.split(0.8, 0.1, 0.1, seed=split_seed)
+    train_dataset, val_dataset, test_dataset = dataset.split(*split_ratios(config), seed=split_seed)
 
     # Inject dataset-derived metadata so the model can be constructed correctly
     config['num_timesteps'] = train_dataset.num_timesteps

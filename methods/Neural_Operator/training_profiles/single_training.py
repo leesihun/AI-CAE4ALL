@@ -66,14 +66,18 @@ def single_worker(config, config_filename='config.txt'):
         prefetch_factor=prefetch_factor,
         multiprocessing_context=mp_context,
     )
+    # train_ratio 1.0 leaves val and test empty (a shuffled loader over zero
+    # samples raises), so those loaders are None and their passes are skipped.
+    has_val = len(val_dataset) > 0
     val_loader = DataLoader(
         val_dataset, batch_size=config['batch_size'], shuffle=True,
         num_workers=num_workers, pin_memory=pin_memory,
         persistent_workers=num_workers > 0,
         prefetch_factor=prefetch_factor,
         multiprocessing_context=mp_context,
-    )
-    test_loader = DataLoader(test_dataset, batch_size=1, shuffle=True, pin_memory=pin_memory)
+    ) if has_val else None
+    test_loader = (DataLoader(test_dataset, batch_size=1, shuffle=True, pin_memory=pin_memory)
+                   if len(test_dataset) > 0 else None)
 
     if torch.cuda.is_available():
         print(f'After dataloader creation: {torch.cuda.memory_allocated()/1e9:.2f}GB')
@@ -128,7 +132,7 @@ def single_worker(config, config_filename='config.txt'):
         # iterator is first built; build it now so that draw does not come
         # out of the restored RNG stream.
         for loader in (train_loader, val_loader):
-            if loader.persistent_workers:
+            if loader is not None and loader.persistent_workers:
                 iter(loader)
 
     print("\n" + "=" * 60)
@@ -141,6 +145,8 @@ def single_worker(config, config_filename='config.txt'):
 
     val_interval = int(config.get('val_interval', 1))
     checkpoint_interval = int(config.get('checkpoint_interval', 0))
+    if not has_val:
+        print("no validation split (train_ratio 1.0): checkpoint = latest epoch")
 
     try:
         resume.restore_rng()
@@ -155,7 +161,7 @@ def single_worker(config, config_filename='config.txt'):
             current_lr = optimizer.param_groups[0]['lr']
             scheduler.step()
 
-            do_val = (epoch % val_interval == 0) or (epoch == total_epochs - 1)
+            do_val = has_val and ((epoch % val_interval == 0) or (epoch == total_epochs - 1))
 
             eval_model = ema_model.module if ema_model is not None else model
             if do_val:
@@ -189,7 +195,18 @@ def single_worker(config, config_filename='config.txt'):
             if epoch % test_interval == 0 or last_epoch:
                 run_periodic_test(eval_model, test_loader, device, config, epoch, train_dataset)
 
-            if checkpoint_interval > 0 and (epoch % checkpoint_interval == 0) and epoch > 0:
+            periodic_save = checkpoint_interval > 0 and (epoch % checkpoint_interval == 0) and epoch > 0
+            # No validation split: also keep the latest model at every
+            # val_interval epoch (the last epoch is saved below, after the loop).
+            latest_save = (not has_val and epoch % val_interval == 0 and not last_epoch
+                           and not periodic_save)
+            if latest_save:
+                save_checkpoint(
+                    epoch, model, ema_model, optimizer, scheduler,
+                    train_loss, valid_loss, config, train_dataset, coordinate_domain,
+                    data_spec, modelname, config_filename,
+                )
+            if periodic_save:
                 save_checkpoint(
                     epoch, model, ema_model, optimizer, scheduler,
                     train_loss, valid_loss, config, train_dataset, coordinate_domain,
@@ -212,7 +229,10 @@ def single_worker(config, config_filename='config.txt'):
             data_spec, modelname, config_filename,
         )
         resume.finish()
-        print(f"\nTraining finished. Final model saved at epoch {epoch} with validation loss {valid_loss:.2e}")
+        if has_val:
+            print(f"\nTraining finished. Final model saved at epoch {epoch} with validation loss {valid_loss:.2e}")
+        else:
+            print(f"\nTraining finished. Final model saved at epoch {epoch} with training loss {train_loss:.2e}")
     except KeyboardInterrupt:
         print("\nTraining interrupted by user. No checkpoint saved."
               + (f" Resume state: {resume.path}" if resume.enabled and os.path.exists(resume.path) else ""))

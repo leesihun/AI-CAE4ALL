@@ -100,6 +100,9 @@ def fm_worker(config, config_filename='config.txt'):
     z_train, c_train = _encode_split(vae, train_dataset, device, config,
                                      draws=latent_draws, draw_seed=draw_seed)
     z_val, c_val = _encode_split(vae, val_dataset, device, config)
+    # train_ratio 1.0 leaves no val split: ValidFM is skipped, the checkpoint is
+    # written at every validation epoch, and best selection reads TrainFM.
+    has_val = len(val_dataset) > 0
     if rank0 and latent_draws > 1:
         print(f'FM latent cache: {latent_draws} posterior draws per train shape -> '
               f'{z_train.shape[0]} train latents ({len(train_dataset)} shapes); val keeps the mean')
@@ -303,6 +306,10 @@ def fm_worker(config, config_filename='config.txt'):
 
     log_file = init_log_file(config, config_filename, resumed_at=start_epoch or None) if rank0 else None
     if rank0:
+        if not has_val:
+            print('No validation split (train_ratio 1.0): validation skipped; the FM is saved '
+                  'every val_interval epochs and at the last epoch (the latest model is kept), '
+                  'and fm_best_modelpath selects on the training FM loss.')
         print('\n' + '=' * 60)
         print('Starting flow-matching training loop...')
         print('=' * 60 + '\n')
@@ -383,7 +390,9 @@ def fm_worker(config, config_filename='config.txt'):
 
             do_val = (epoch % val_interval == 0) or (epoch == total_epochs - 1)
             eval_model = D.unwrap_model(ema_model) if ema_model is not None else model
-            if do_val and rank0:
+            if do_val and not has_val:
+                valid_loss = train_loss   # what best selection reads without a val split
+            if do_val and rank0 and has_val:
                 valid_loss = _validate(eval_model, z_val_n, c_val_n, device, cond_dim)
                 print(f'Epoch {epoch}/{total_epochs} TrainFM: {train_loss:.2e} '
                       f'ValidFM: {valid_loss:.2e} LR: {current_lr:.2e}')
@@ -392,7 +401,8 @@ def fm_worker(config, config_filename='config.txt'):
 
             if rank0:
                 elapsed = time.time() - start_time
-                val_str = f'Valid {valid_loss:.4e}' if do_val else 'Valid skipped'
+                val_str = (f'Valid {valid_loss:.4e}' if do_val and has_val
+                           else 'Valid none (train_ratio 1.0)' if do_val else 'Valid skipped')
                 append_log(log_file, f'Elapsed: {elapsed:.2f}s Epoch {epoch} '
                                      f'TrainFM {train_loss:.4e} {val_str} LR: {current_lr:.4e}')
 
@@ -412,7 +422,8 @@ def fm_worker(config, config_filename='config.txt'):
                     if rank0:
                         best_valid_loss = valid_loss
                         save_checkpoint(best_modelpath, best_payload)
-                        print(f'  [best] ValidFM {valid_loss:.4e} at epoch {epoch} -> {best_modelpath}')
+                        print(f'  [best] {"ValidFM" if has_val else "TrainFM"} {valid_loss:.4e} '
+                              f'at epoch {epoch} -> {best_modelpath}')
                     del best_payload
 
             if epoch % test_interval == 0 or epoch == total_epochs - 1:
@@ -422,6 +433,8 @@ def fm_worker(config, config_filename='config.txt'):
                                         cond_dim=cond_dim, reference=generation_reference)
                 maybe_save(epoch)
                 D.barrier()
+            elif do_val and not has_val:
+                maybe_save(epoch)   # no val split: keep the latest model (collective under FSDP)
 
             if resume.due(epoch, total_epochs):
                 resume.save({
@@ -438,9 +451,11 @@ def fm_worker(config, config_filename='config.txt'):
         maybe_save(total_epochs - 1)
         resume.finish()
         if rank0:
-            print(f'\nTraining finished. FM saved to {modelpath} (val FM loss {valid_loss:.2e})')
+            which = 'val' if has_val else 'train'
+            print(f'\nTraining finished. FM saved to {modelpath} ({which} FM loss {valid_loss:.2e})')
             if best_modelpath:
-                print(f'Best-validation FM (val FM loss {best_valid_loss:.2e}) at {best_modelpath}')
+                print(f'Best-{"validation" if has_val else "training-loss"} FM ({which} FM loss '
+                      f'{best_valid_loss:.2e}) at {best_modelpath}')
     except KeyboardInterrupt:
         if rank0:
             print('\nTraining interrupted by user. Saving checkpoint...'
@@ -509,6 +524,9 @@ def _encode_split(vae, dataset, device, config, draws=1, draw_seed=0):
     finally:
         dataset.deterministic = previous_deterministic
         dataset.draw = previous_draw
+    if not latents:   # an empty split (val/test at train_ratio 1.0)
+        return (torch.zeros(0, int(vae.latent_flat_dim)),
+                torch.zeros(0, int(getattr(dataset, 'cond_dim', 0))))
     return torch.cat(latents, dim=0), torch.stack(conds, dim=0)
 
 

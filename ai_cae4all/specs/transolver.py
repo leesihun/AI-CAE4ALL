@@ -12,6 +12,7 @@ from .base import (
     as_list,
     integer,
     numeric,
+    SPLIT_KEYS,
     validate_common_values,
     validate_nonnegative_int_fields,
     validate_positive_fields,
@@ -208,7 +209,7 @@ def build_transolver_spec() -> MethodSpec:
         repository="methods/Transolver",
         entrypoint="Transolver_main.py",
         valid_modes=("train", "inference"),
-        known_keys=TRANSOLVER_KEYS | TRANSOLVER_MGN_KEYS | RESUME_KEYS,
+        known_keys=TRANSOLVER_KEYS | TRANSOLVER_MGN_KEYS | RESUME_KEYS | SPLIT_KEYS,
         required_by_mode={
             "train": frozenset({"dataset_dir", "modelpath", "input_var", "output_var", "training_epochs", "batch_size", "learningr", "coordinate_normalization"}),
             "inference": frozenset({"modelpath", "infer_dataset", "input_var", "output_var"}),

@@ -1423,10 +1423,16 @@ def run_periodic_test(model, test_loader, device, config, epoch, train_dataset):
     Returns the test loss.
     """
     start = time.time()
-    test_loss = test_model(model, test_loader, device, config, epoch, train_dataset)
-    # The epoch makes this a chartable series in the Studio's Train Metrics;
-    # an unanchored line is only readable in the raw log.
-    print(f"  Epoch {epoch} Test loss: {test_loss:.2e} ({time.time() - start:.1f}s)")
+    if test_loader is None:
+        # train_ratio 1.0: no test split. The training-sample pictures below
+        # (display_trainset, default on) are what the periodic pass draws.
+        test_loss = float('nan')
+        print(f"  Epoch {epoch} Test pass skipped (no test split, train_ratio 1.0)")
+    else:
+        test_loss = test_model(model, test_loader, device, config, epoch, train_dataset)
+        # The epoch makes this a chartable series in the Studio's Train Metrics;
+        # an unanchored line is only readable in the raw log.
+        print(f"  Epoch {epoch} Test loss: {test_loss:.2e} ({time.time() - start:.1f}s)")
 
     if config.get('display_trainset', True):
         viz_indices = config.get('test_batch_idx', [0, 1, 2, 3, 4, 5, 6, 7])

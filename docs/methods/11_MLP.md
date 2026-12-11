@@ -33,8 +33,9 @@ There is no paper. It is a plain fully connected regressor.
   - EMA: optional (`use_ema`), with decay warmed up as `min(decay, (1+s)/(10+s))`
     so short runs do not keep the random initialization.
 - [`mlp/data.py`](../../methods/MLP/mlp/data.py)
-  - Split: seeded 80/10/10 train/val/test. Fewer than 10 samples fall back to
-    all-train. The test split is not used.
+  - Split: seeded, `train_ratio` (default 1.0: all-train) and (1-r)/2 each to
+    val/test; `train_ratio 0.8` is the former 80/10/10. Below 1.0, fewer than
+    10 samples still fall back to all-train. The test split is not used.
   - Normalization: `Normalizer` is fit on the train split only and stored in the
     checkpoint, as plain lists that `checkpoint_probe` reads with
     `weights_only=True`.

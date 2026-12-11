@@ -21,7 +21,8 @@ def _epochs(path):
 
 
 def test_train_then_inference(case, run_main):
-    assert run_main(case.write_config('train')) == 0
+    # train_ratio 0.8: a validation split, so the test-set pictures are drawn.
+    assert run_main(case.write_config('train', train_ratio='0.8')) == 0
     out = case.out
     vae = torch.load(out / 'vae.pth', weights_only=True)
     sar = torch.load(out / 'model.pth', weights_only=True)

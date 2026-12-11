@@ -9,6 +9,7 @@ from .base import (
     SpecValidationContext,
     as_list,
     integer,
+    SPLIT_KEYS,
     validate_common_values,
     validate_positive_fields,
     validate_resume,
@@ -245,7 +246,7 @@ def build_meshgraphnets_spec() -> MethodSpec:
         repository="methods/MeshGraphNets",
         entrypoint="MeshGraphNets_main.py",
         valid_modes=("train", "inference"),
-        known_keys=MGN_KEYS | MGN_NATIVE_REMOVED_KEYS | MGN_VARIATIONAL_IGNORED_KEYS | RESUME_KEYS,
+        known_keys=MGN_KEYS | MGN_NATIVE_REMOVED_KEYS | MGN_VARIATIONAL_IGNORED_KEYS | RESUME_KEYS | SPLIT_KEYS,
         required_by_mode={
             "train": frozenset({"dataset_dir", "modelpath", "input_var", "output_var", "edge_var", "latent_dim", "training_epochs", "batch_size", "learningr"}),
             "inference": frozenset({"modelpath", "infer_dataset", "input_var", "output_var", "edge_var"}),

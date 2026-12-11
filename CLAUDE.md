@@ -250,6 +250,21 @@ unchanged through AR rollout. `cond_var 0` is the unconditioned behavior.
 `input_var == output_var` is still required for T>1 (the AR loop).
 SimulGenVAE reads the same rows via `lc_data_type hdf5` + `cond_var`.
 
+### Train/val/test split (`train_ratio`)
+
+Every method splits by `train_ratio` r (default **1.0** since 2026-12-11) and
+gives (1-r)/2 each to validation and test, seeded by `split_seed` (grouped by
+`split_group_attr` where the method has it). At 1.0 nothing is held out:
+training skips validation, keeps the **latest** checkpoint (every
+`val_interval` epochs and at the end; MGN-V's `best_by` is unused), and draws
+periodic pictures from training samples. `train_ratio 0.8` is the former fixed
+80/10/10 split, id for id; set it to reproduce a run from before 2026-12-11
+(checked-in configs of earlier rounds were not edited). SDFFlow `evaluate` with
+`eval_split val|test` raises on a checkpoint trained at 1.0. Held-out data
+lives in its own file (`infer_dataset`); MGN-V/SAR/LDGN's
+`infer_one_scene_per_group` lets that file hold every reference state and be
+its own `eval_dataset`.
+
 ### Mid-training resume (`resume_training`)
 
 `general_modules/resume_state.py` is **copied byte-for-byte** into every

@@ -10,7 +10,7 @@ MODEL_NAMES = {"point_deeponet", "deeponet", "fno"}
 
 # Keys recognized regardless of which model is selected (section 11.2).
 COMMON_KEYS = {
-    "split_group_attr",
+    "split_group_attr", "train_ratio",
     "model", "mode", "gpu_ids", "parallel_mode",
     "log_file_dir", "modelpath", "dataset_dir", "infer_dataset",
     "inference_output_dir", "infer_timesteps", "split_seed",
@@ -244,6 +244,14 @@ def validate_common_config(config, source="configuration"):
             f"got {config['resume_training']!r}."
         )
     _require_positive_number(config, "resume_interval_minutes", source, allow_zero=True)
+    if "train_ratio" in config:
+        from general_modules.grouped_split import split_ratios
+        try:
+            split_ratios(config)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"{source}: train_ratio must be a number in (0, 1], got {config['train_ratio']!r}."
+            ) from exc
     if "train_eval_subset_size" in config:
         subset_size = config["train_eval_subset_size"]
         if not isinstance(subset_size, int) or isinstance(subset_size, bool) or subset_size <= 0:

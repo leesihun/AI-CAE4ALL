@@ -108,8 +108,9 @@ read densely by
   time.
 - **Scaling** is min-max to `(−0.7, 0.7)`, fit on the train split and stored in
   the checkpoint.
-- **Splits** are a seeded 80/10/10 over sorted sample ids, and need at least 3
-  samples. The LC stage must see the same split manifest and seed as the VAE.
+- **Splits** are seeded over sorted sample ids: `train_ratio` (default 1.0:
+  no validation or test set) and (1-r)/2 each; `train_ratio 0.8` is the former
+  80/10/10, which needs at least 3 samples. The LC stage must see the same split manifest and seed as the VAE.
 
 LC inputs (`lc_data_type`):
 

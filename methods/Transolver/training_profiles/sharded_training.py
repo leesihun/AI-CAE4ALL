@@ -288,6 +288,11 @@ def shard_worker(rank, world_size, config, gpu_ids, config_filename='config.txt'
     val_interval = int(config.get('val_interval', 1))
     train_loss = valid_loss = float('nan')
     start_time = time.time()
+    # train_ratio 1.0 leaves val empty; every rank builds the same split, so
+    # every rank skips the (collective) validation pass together.
+    has_val = len(val_dataset) > 0
+    if is_main and not has_val:
+        print("no validation split (train_ratio 1.0): checkpoint = latest epoch")
 
     try:
         for epoch in range(total_epochs):
@@ -302,7 +307,7 @@ def shard_worker(rank, world_size, config, gpu_ids, config_filename='config.txt'
             current_lr = optimizer.param_groups[0]['lr']
             scheduler.step()
 
-            do_val = (epoch % val_interval == 0) or (epoch == total_epochs - 1)
+            do_val = has_val and ((epoch % val_interval == 0) or (epoch == total_epochs - 1))
             eval_model = ema_model.module if ema_model is not None else model
             if do_val:
                 valid_metrics = _shard_validate(
@@ -318,10 +323,18 @@ def shard_worker(rank, world_size, config, gpu_ids, config_filename='config.txt'
                     msg += f" Valid: {valid_loss:.2e}"
                 print(msg)
                 if log_file:
+                    val_str = f"Valid {valid_loss:.4e}" if has_val else "Valid skipped"
                     with open(log_file, 'a') as f:
                         f.write(f"Elapsed: {time.time() - start_time:.2f}s Epoch {epoch} "
-                                f"TrainOpt {train_loss:.4e} Valid {valid_loss:.4e} "
+                                f"TrainOpt {train_loss:.4e} {val_str} "
                                 f"LR: {current_lr:.4e}\n")
+                # No validation split: keep the latest model at every
+                # val_interval epoch (the last epoch is saved after the loop).
+                if not has_val and epoch % val_interval == 0 and epoch != total_epochs - 1:
+                    save_checkpoint(
+                        epoch, model, ema_model, optimizer, scheduler,
+                        train_loss, valid_loss, config, train_dataset, modelname,
+                    )
             dist.barrier()
 
         if is_main:

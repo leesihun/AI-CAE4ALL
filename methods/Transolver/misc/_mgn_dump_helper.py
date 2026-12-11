@@ -30,11 +30,12 @@ def main():
     parser.add_argument('--out', required=True)
     args = parser.parse_args()
 
+    from general_modules.grouped_split import split_ratios  # MGN's own
     from general_modules.mesh_dataset import MeshGraphDataset  # MGN's own
 
     config = json.loads(args.config_json)
     dataset = MeshGraphDataset(args.dataset, config)
-    train, val, test = dataset.split(0.8, 0.1, 0.1, seed=args.split_seed)
+    train, val, test = dataset.split(*split_ratios(config), seed=args.split_seed)
 
     items = []
     for i in range(min(args.n_items, len(train))):

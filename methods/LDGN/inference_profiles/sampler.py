@@ -62,11 +62,21 @@ def sampling_steps(config, num_diffusion_steps):
 
 
 @torch.no_grad()
-def sample_graph(model, graph, n, config):
-    """[n, N, out] normalized samples of one system graph."""
+def sample_graph(model, graph, n, config, dirichlet_values=None):
+    """[n, N, out] normalized samples of one system graph.
+
+    `dirichlet_values` [N, out] (normalized): the known boundary values the
+    decoder copies where the graph's `dirichlet_mask` is set (upstream
+    AddDirichletMask; the notebooks pass the test graph's target).
+    """
     steps = sampling_steps(config, model.diffusion_process.num_steps)
     batch = max(1, int(config.get('sample_batch_size', 8)))
-    out = model.sample_n(n, graph, batch_size=min(batch, n), steps=steps)   # [N, n, F]
+    if getattr(graph, 'dirichlet_mask', None) is None:
+        dirichlet_values = None
+    elif dirichlet_values is None:
+        raise ValueError('the model was trained with a Dirichlet mask; pass dirichlet_values')
+    out = model.sample_n(n, graph, dirichlet_values=dirichlet_values, batch_size=min(batch, n),
+                         steps=steps)   # [N, n, F]
     return out.permute(1, 0, 2).float().cpu().numpy()
 
 
@@ -74,10 +84,10 @@ def sample_system(model, static, h5_path, sid, stats, config, n, device, seed=0)
     """[n, N, out] physical samples for the system whose static graph is
     `static`, conditioned on scene `sid`'s condition rows."""
     with h5py.File(h5_path, 'r') as f:
-        _, glob = md.read_fields(f, sid, stats, config)
+        target, glob = md.read_fields(f, sid, stats, config)
     graph = md.make_graph(static, glob=glob)
     torch.manual_seed(int(seed))
-    samples = sample_graph(model, graph, n, config)
+    samples = sample_graph(model, graph, n, config, dirichlet_values=target)
     return md.denormalize_target(samples, stats).astype(np.float32)
 
 
@@ -116,6 +126,12 @@ def _systems(config, infer_path, sample_ids, scope):
             else:
                 for j, members in enumerate(by_cond.values()):
                     systems.append((f'{key}/c{j}', members))
+    if config.get('infer_one_scene_per_group', False):
+        # A file holding every reference state of each geometry (EllipseFlow,
+        # Wing): one ensemble per system, written under its first scene only
+        # (MeshGraphNets_Variational's key of the same name); the whole file
+        # stays the eval_dataset the draws are scored against.
+        systems = [(key, sids[:1]) for key, sids in systems]
     return systems
 
 
@@ -213,10 +229,11 @@ def run_inference(config, config_filename='config.txt'):
         for i, (key, sids) in enumerate(systems):
             t0 = time.time()
             static = md.build_static(f, sids[0], stats, num_scales, config)
-            _, glob = md.read_fields(f, sids[0], stats, config)
+            target, glob = md.read_fields(f, sids[0], stats, config)
             graph = md.make_graph(static, glob=glob)
             torch.manual_seed(seed + i)
-            fields = md.denormalize_target(sample_graph(model, graph, num_samples, config), stats)
+            fields = md.denormalize_target(
+                sample_graph(model, graph, num_samples, config, dirichlet_values=target), stats)
             elapsed = time.time() - t0
             spreads = [spread_of(fields[k], z_gen_idx, spread_stat) for k in range(num_samples)] \
                 if output_dim > np.max(z_gen_idx) else []

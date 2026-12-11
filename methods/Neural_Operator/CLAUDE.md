@@ -102,6 +102,12 @@ selects which file to read.
 - `ex1_static_thermoelastic.h5` is planar (z ≡ 0, `operator_dim` resolves to 2); `ex2_dynamic_contact.h5` is
   genuinely 3D. Neither fact is hardcoded — both come from
   `dataset_stats.resolve_active_axes` on the actual training geometry.
+- Split: `train_ratio` r (default 1.0) gives train/val/test fractions
+  `(r, (1-r)/2, (1-r)/2)` (`general_modules/grouped_split.py::split_ratios`,
+  seeded by `split_seed`). At 1.0 every sample trains, val/test are empty,
+  validation is skipped, the checkpoint is the latest epoch (also saved every
+  `val_interval` epochs) and the periodic picture uses training samples;
+  `train_ratio 0.8` is the former fixed 80/10/10 split, id for id.
 - The stored `metadata/normalization_params`/`metadata/splits` groups are
   ignored; this repo always recomputes its own split/stats and never writes
   back into a source HDF5 (`write_preprocessing` is accepted only as `False`

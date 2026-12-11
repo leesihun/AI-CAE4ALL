@@ -71,7 +71,7 @@ WHICH GEOMETRIES  (--split)
     val       ... the validation geometries (checkpoint selection saw them)
     test      ... the test geometries (never seen)
 
-train/val/test are setup.py's split, dataset.split(0.8, 0.1, 0.1, split_seed)
+train/val/test are setup.py's split, dataset.split(*split_ratios(cfg), split_seed) (train_ratio, default 1.0)
 grouped by split_group_attr; --n-groups N takes N of them evenly spaced. The
 same geometries scored on train and test separate a prior that has not
 learned what it was shown (train bad) from one that does not carry over to
@@ -107,7 +107,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 sys.path.insert(0, os.path.join(REPO_ROOT, 'misc'))
 
-from general_modules.grouped_split import grouped_split_ids       # noqa: E402
+from general_modules.grouped_split import grouped_split_ids, split_ratios       # noqa: E402
 from general_modules.load_config import load_config               # noqa: E402
 from general_modules.renamed_keys import migrate_checkpoint_config  # noqa: E402
 from inference_profiles.rollout import (                          # noqa: E402
@@ -442,7 +442,7 @@ def main():
     ap.add_argument('--tag', default=None)
     ap.add_argument('--split', default='heldout', choices=('heldout', 'train', 'val', 'test'),
                     help="heldout = the config's infer_dataset; train/val/test = that part of "
-                         "the training file (setup.py's grouped 0.8/0.1/0.1 split)")
+                         "the training file (setup.py's grouped split by train_ratio)")
     ap.add_argument('--dataset', default=None, help='another HDF5 than the split reads')
     ap.add_argument('--n-groups', type=int, default=None, help='N geometries, evenly spaced')
     ap.add_argument('--max-groups', type=int, default=None, help='smoke tests only')
@@ -493,8 +493,8 @@ def main():
         raise SystemExit(f'{h5_path}: not every scene carries metadata attr {attr!r}')
     order = _group_order(groups.values())
     if a.split != 'heldout':
-        # training_profiles/setup.py: dataset.split(0.8, 0.1, 0.1, seed=split_seed)
-        part = grouped_split_ids(h5_path, sorted(groups, key=int), split_attr, 0.8, 0.1,
+        # training_profiles/setup.py: dataset.split(*split_ratios(cfg), seed=split_seed)
+        part = grouped_split_ids(h5_path, sorted(groups, key=int), split_attr, *split_ratios(cfg)[:2],
                                  int(cfg.get('split_seed', 42)))[('train', 'val', 'test').index(a.split)]
         keep = {str(groups[s]) for s in part}
         order = [v for v in order if v in keep]

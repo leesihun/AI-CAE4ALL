@@ -182,7 +182,13 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
     # hold the global batch would also shrink this loader and multiply the
     # number of validation batches. val_batch_size keeps the two independent.
     val_batch_size = int(config.get('val_batch_size', config['batch_size']))
-    if rank == 0:
+    # train_ratio 1.0 (the default) leaves val and test empty: no loaders, the
+    # latest epoch is the kept checkpoint (see the single-GPU trainer).
+    has_val = len(val_dataset) > 0
+    if rank == 0 and not has_val:
+        print("No validation split (train_ratio 1.0): validation skipped; the kept "
+              "checkpoint is the latest epoch (saved every val_interval epochs and at the end).")
+    if rank == 0 and has_val:
         val_loader = DataLoader(
             val_dataset,
             batch_size=val_batch_size,
@@ -202,7 +208,7 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
         batch_size=1,
         shuffle=True,
         pin_memory=pin_memory
-    )
+    ) if len(test_dataset) > 0 else None
     if torch.cuda.is_available() and rank == 0:
         print(f'After dataloader creation: {torch.cuda.memory_allocated()/1e9:.2f}GB')
 
@@ -378,7 +384,7 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
             train_metrics['total_mean'] = (total_tensor[0] / train_totals[1]).item()
 
         last_epoch = epoch == total_epochs - 1
-        do_val = (epoch % val_interval == 0) or last_epoch
+        do_val = has_val and ((epoch % val_interval == 0) or last_epoch)
         eval_model = ema_model.module if ema_model is not None else model
         valid_metrics, valid_learned_prior_metrics = {}, None
         if rank == 0 and do_val:
@@ -472,11 +478,13 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
                     and 'crps' in valid_learned_prior_metrics):
                 select_loss = float(valid_learned_prior_metrics['crps'])
             is_best = do_val and select_loss < best_valid_loss
+            # No validation split: keep the latest model, on the validation cadence.
+            save_latest = not has_val and (epoch % val_interval == 0 or last_epoch)
             # `modelname` holds ONE checkpoint, so saving unconditionally on the
             # final epoch overwrote the best one — which left `best_by` mattering
             # only for runs that were killed early. Keep the best; fall back to
             # the last epoch only when validation never saved anything at all.
-            if is_best or (last_epoch and last_saved_epoch < 0):
+            if is_best or save_latest or (last_epoch and last_saved_epoch < 0):
                 if is_best:
                     best_valid_loss = select_loss
                 if do_val:
@@ -489,7 +497,9 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
                 reason = []
                 if is_best:
                     reason.append(f"new best ({valid_loss:.2e})")
-                if last_epoch and not is_best:
+                if save_latest:
+                    reason.append("latest epoch (no validation split)")
+                elif last_epoch and not is_best:
                     reason.append("last epoch; no validated checkpoint existed")
                 print(f"  -> Model saved at epoch {epoch}: {', '.join(reason)}")
 
@@ -545,7 +555,8 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
                   f"loss {last_valid_loss:.2e}")
         else:
             # Kept checkpoint is the BEST one, not the final epoch.
-            criterion = str(config.get("best_by", "recon")).lower().strip()
+            criterion = (str(config.get("best_by", "recon")).lower().strip() if has_val
+                         else "latest epoch, no validation split")
             print(f"\nTraining finished. Kept checkpoint: epoch "
                   f"{last_saved_epoch} (best by {criterion}), validation "
                   f"loss {last_valid_loss:.2e}")

@@ -32,6 +32,25 @@ fields of its scenes on the same mesh and node order:
              (Hungarian), k generated fields against k held-out FE results.
              `floor` pairs k other FE results with the same held-out ones.
 
+  precision  (c) Precision (Kynkaanniemi et al. 2019) and coverage (Naeem et al. 2020) with
+  coverage   k-NN balls (k = K_NN) in the whole field space, each output channel c divided by
+             its FE scatter s_c (RMS over the geometry's FE results and nodes of the distance to
+             the FE mean field), so every channel counts with the same weight:
+             d(a, b)^2 = mean over nodes of sum_c ((a_ic - b_ic) / s_c)^2 (the paper's Eq. dist).
+             Every FE result of A gets a ball of radius = the distance to its K_NN-th nearest
+             other result of A. (Until 2026-12-11 these were scored with k = 5 in A's leading
+             principal components without s_c. The controls of junk/metric_check/check_pr.py and
+             mode_drop.py showed that the whole space with s_c and k = 3 already scores a mean-field
+             collapse low -- EllipseFlow: P 0.07, C 0.003 -- and that coverage catches a dropped
+             mode that W2 QoI misses, so the PCA step was dropped.)
+             precision = share of the generated fields that lie in at least one ball (are they
+             realistic); coverage = share of A's results whose ball holds at least one generated
+             field (is every mode reached). The generated set is a random subset of |B| fields
+             (all of them when fewer), its own random stream so W2's subsets stay as before.
+             `precision_floor` / `coverage_floor` score the held-out half B the same way: what
+             a sampler of the FE distribution itself gets at this sample size. A mean-field
+             collapse keeps precision but loses coverage; scattered nonsense loses precision.
+
   --paired   The generated fields are one per FE result, made from it (scene id = the FE
              result's): the posterior encoder's fields, misc/posterior_vs_prior_groups.py
              --save-fields. Scoring every one of them against A would let a field find
@@ -66,6 +85,7 @@ import plots   # noqa: E402  (the sweep's config, job and path helpers)
 
 MIN_FE = 4      # fewer FE results than this in a geometry: not scored
 MIN_GEN = 8     # fewer generated fields than this: not scored
+K_NN = 3        # precision / coverage ball: the K_NN-th nearest other reference result (checked 2026-12-11)
 CHUNK = 1 << 15
 
 
@@ -137,8 +157,30 @@ def _stats(values):
     return {"p50": float(np.median(v)), "p5": float(np.percentile(v, 5)), "p95": float(np.percentile(v, 95))}
 
 
+def prec_cov(radius, d_fake_real):
+    """precision, coverage of a fake set: d_fake_real [m, r] (squared) distances to the r reference
+    results, radius [r] their (squared) k-NN radii."""
+    inside = d_fake_real <= radius[None, :]
+    return float(inside.any(axis=1).mean()), float(inside.any(axis=0).mean())
+
+
+def channel_scale(fe, n_nodes):
+    """[F] divisor that puts every output channel in units of its own FE scatter s_c.
+
+    fe [n, F] centred on the FE mean, F = nodes * channels with the channel index fastest
+    (load_fe / load_gen: nodal[rows, -1, :].T.reshape(-1)). A channel with no scatter keeps 1.
+    """
+    c = fe.shape[1] // n_nodes
+    ss = np.zeros(c)
+    for i in range(fe.shape[0]):
+        ss += (fe[i].astype(np.float64).reshape(n_nodes, c) ** 2).sum(axis=0)
+    s_c = np.sqrt(ss / (fe.shape[0] * n_nodes))
+    s_c[~(s_c > 0.0)] = 1.0
+    return np.tile(s_c.astype(np.float32), n_nodes)
+
+
 def score_geometry(fe, gen, n_nodes, perms, seed, paired=False):
-    """Realism ratios and field W2 of one geometry, over the given FE permutations.
+    """Realism ratios, field W2, precision and coverage of one geometry, over the given FE permutations.
 
     fe [n, F], gen [m, F] (F = nodes * channels), perms: one permutation of range(n) per split.
     paired: gen[i] was made from fe[i] (m == n); see --paired in the module docstring.
@@ -158,7 +200,14 @@ def score_geometry(fe, gen, n_nodes, perms, seed, paired=False):
     ka = n // 2
     k = min(ka, m, n - ka)
     rng = np.random.default_rng(seed + 1)
-    out = {key: [] for key in ("ratio", "ratio_p90", "w2_floor", "w2_model")}
+    rng_pc = np.random.default_rng(seed + 2)   # precision / coverage subsets; W2's stream untouched
+    k_nn = min(K_NN, ka - 1)
+    out = {key: [] for key in ("ratio", "ratio_p90", "w2_floor", "w2_model")
+           + (("precision", "coverage", "precision_floor", "coverage_floor") if k_nn >= 1 else ())}
+    if k_nn >= 1:   # precision / coverage: per-channel units (Eq. dist), the realism ratio and W2 keep the joint scale
+        s_c = channel_scale(fe, n_nodes)
+        dff_c = sq_dists(fe / s_c, fe / s_c, n_nodes)
+        dgf_c = sq_dists(gen / s_c, fe / s_c, n_nodes)
     dists = []
     for perm in perms:
         a, b = perm[:ka], perm[ka:]
@@ -174,17 +223,29 @@ def score_geometry(fe, gen, n_nodes, perms, seed, paired=False):
         cost = dgf[np.ix_(sub, bk)]
         r, c = linear_sum_assignment(cost)
         out["w2_model"].append(math.sqrt(float(cost[r, c].mean())))
+        if k_nn >= 1:
+            radius = np.sort(dff_c[np.ix_(a, a)], axis=1)[:, k_nn]   # column 0 is the result itself
+            p, c_ = prec_cov(radius, dff_c[np.ix_(b, a)])
+            out["precision_floor"].append(p)
+            out["coverage_floor"].append(c_)
+            nb = len(b)
+            fake = b if paired else (rng_pc.choice(m, nb, replace=False) if m > nb else np.arange(m))
+            p, c_ = prec_cov(radius, dgf_c[np.ix_(fake, a)])
+            out["precision"].append(p)
+            out["coverage"].append(c_)
         dists.append((d_fe, d_gen))
     out = {key: np.asarray(v) for key, v in out.items()}
     pick = int(np.argsort(out["ratio"])[len(perms) // 2])
-    return out, dists[pick], {"n_fe": n, "n_gen": m, "k": k, "n_ref": ka, "fe_scatter": scale}
+    return out, dists[pick], {"n_fe": n, "n_gen": m, "k": k, "n_ref": ka, "k_nn": k_nn, "fe_scatter": scale}
 
 
 def summarize(per_geometry):
-    """Mean ratio and rms W2 over geometries, once per split; then the spread over splits."""
-    keys = ("ratio", "ratio_p90")
+    """Mean ratio / precision / coverage and rms W2 over geometries, once per split; then the spread over splits."""
+    keys = ("ratio", "ratio_p90", "precision", "coverage", "precision_floor", "coverage_floor")
     out = {}
     for key in keys:
+        if not all(key in g for g in per_geometry.values()):
+            continue
         out[key] = _stats(np.mean([g[key] for g in per_geometry.values()], axis=0))
     for key in ("w2_floor", "w2_model"):
         out[key] = _stats(np.sqrt(np.mean([g[key] ** 2 for g in per_geometry.values()], axis=0)))
@@ -327,7 +388,10 @@ def main():
         s = res["summary"]
         print(f"  {job['job']:<18} ratio {s['ratio']['p50']:.2f} ({s['ratio']['p5']:.2f}-{s['ratio']['p95']:.2f})  "
               f"worst tenth {s['ratio_p90']['p50']:.2f}  field W2 {s['w2_model']['p50']:.2f} "
-              f"vs FE alone {s['w2_floor']['p50']:.2f}   {plots.shown(png)}")
+              f"vs FE alone {s['w2_floor']['p50']:.2f}"
+              + (f"  precision {s['precision']['p50']:.2f} (FE {s['precision_floor']['p50']:.2f})"
+                 f"  coverage {s['coverage']['p50']:.2f} (FE {s['coverage_floor']['p50']:.2f})" if "precision" in s else "")
+              + f"   {plots.shown(png)}")
         for value, r in res["groups"].items():
             print(f"  {'':<18} {res['attr']} {value:>6}: ratio {r['ratio']['p50']:.2f}  "
                   f"W2 {r['w2_model']['p50']:.2f} vs {r['w2_floor']['p50']:.2f}  ({r['n_gen']} draws, {r['n_fe']} FE)")

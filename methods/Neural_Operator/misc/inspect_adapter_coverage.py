@@ -18,6 +18,7 @@ from torch_geometric.loader import DataLoader
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from general_modules.grouped_split import split_ratios
 from general_modules.load_config import load_config
 from general_modules.mesh_dataset import MeshGraphDataset
 from model.adapters.coordinate_domain import CoordinateDomain
@@ -51,7 +52,7 @@ def main():
 
     config = load_config(args.config)
     dataset = MeshGraphDataset(config['dataset_dir'], dict(config))
-    train, val, test = dataset.split(0.8, 0.1, 0.1, seed=int(config.get('split_seed', 42)))
+    train, val, test = dataset.split(*split_ratios(config), seed=int(config.get('split_seed', 42)))
     d = train.operator_dim
 
     model_name = config.get('model')

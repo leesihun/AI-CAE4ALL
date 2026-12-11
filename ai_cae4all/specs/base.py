@@ -206,6 +206,8 @@ def validate_common_values(ctx: SpecValidationContext) -> None:
                 field_name=name,
             )
 
+    validate_train_ratio(ctx)
+
     output_var = integer(values.get("output_var"))
     weights = values.get("feature_loss_weights")
     if output_var is not None and weights is not None:
@@ -224,6 +226,72 @@ def validate_common_values(ctx: SpecValidationContext) -> None:
                 "feature_loss_weights must contain nonnegative numbers.",
                 field_name="feature_loss_weights",
             )
+
+
+# Data split of every training repo (2026-12-11): `train_ratio` r trains on r of
+# the training file and gives val and test (1 - r) / 2 each. Default 1.0, the
+# whole file (the held-out data is the separate inference file); 0.8 is the
+# 80/10/10 split every run used before.
+SPLIT_KEYS = frozenset({"train_ratio"})
+
+
+def validate_train_ratio(ctx: SpecValidationContext) -> None:
+    if "train_ratio" not in ctx.values:
+        return
+    r = numeric(ctx.values["train_ratio"])
+    if r is None or not 0 < r <= 1:
+        ctx.add("CFG-SPLIT-001", Severity.ERROR,
+                f"train_ratio must be in (0, 1] (1.0 = the whole training file, 0.8 = the "
+                f"old 80/10/10 split); got {ctx.values['train_ratio']!r}.",
+                field_name="train_ratio")
+
+
+# Upstream-recipe graph options of the SAR / LDGN ports (general_modules/
+# mesh_dataset.py::graph_options and compute_normalization).
+GRAPH_OPTION_KEYS = frozenset({
+    "pos_center", "pos_scale", "pos_dim", "knn_edges",
+    "target_range_min", "target_range_max", "cond_range_min", "cond_range_max",
+})
+
+
+def validate_graph_options(ctx: SpecValidationContext, code: str) -> None:
+    values = ctx.values
+    if "pos_dim" in values and integer(values["pos_dim"]) not in (2, 3):
+        ctx.add(f"{code}-POSDIM", Severity.ERROR,
+                f"pos_dim must be 2 or 3; got {values['pos_dim']!r}.", field_name="pos_dim")
+    if "knn_edges" in values:
+        k = integer(values["knn_edges"])
+        if k is None or k < 0:
+            ctx.add(f"{code}-KNN", Severity.ERROR,
+                    f"knn_edges must be an integer >= 0 (0 = the file's mesh_edge); got "
+                    f"{values['knn_edges']!r}.", field_name="knn_edges")
+    if "pos_scale" in values:
+        s = numeric(values["pos_scale"])
+        if s is None or s <= 0:
+            ctx.add(f"{code}-POSSCALE", Severity.ERROR,
+                    f"pos_scale must be > 0; got {values['pos_scale']!r}.", field_name="pos_scale")
+    if "pos_center" in values:
+        c = as_list(values["pos_center"])
+        if len(c) != 3 or any(numeric(v) is None for v in c):
+            ctx.add(f"{code}-POSCENTER", Severity.ERROR,
+                    f"pos_center needs 3 numbers (x, y, z); got {values['pos_center']!r}.",
+                    field_name="pos_center")
+    for prefix in ("target", "cond"):
+        lo, hi = values.get(f"{prefix}_range_min"), values.get(f"{prefix}_range_max")
+        if (lo is None) != (hi is None):
+            ctx.add(f"{code}-RANGE", Severity.ERROR,
+                    f"{prefix}_range_min and {prefix}_range_max go together.",
+                    field_name=f"{prefix}_range_min" if lo is not None else f"{prefix}_range_max")
+            continue
+        if lo is None:
+            continue
+        lo, hi = as_list(lo), as_list(hi)
+        if (len(lo) != len(hi) or any(numeric(v) is None for v in lo + hi)
+                or any(numeric(b) <= numeric(a) for a, b in zip(lo, hi))):
+            ctx.add(f"{code}-RANGE", Severity.ERROR,
+                    f"{prefix}_range_min / _max need the same number of values, each max above "
+                    f"its min; got {values[f'{prefix}_range_min']!r} / {values[f'{prefix}_range_max']!r}.",
+                    field_name=f"{prefix}_range_min")
 
 
 # Mid-training resume (`general_modules/resume_state.py` in every training

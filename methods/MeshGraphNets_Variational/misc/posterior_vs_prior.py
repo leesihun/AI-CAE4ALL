@@ -64,6 +64,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 os.chdir(REPO_ROOT)
 
+from general_modules.grouped_split import split_ratios  # noqa: E402
 from general_modules.load_config import load_config            # noqa: E402
 from general_modules.renamed_keys import migrate_checkpoint_config  # noqa: E402
 from general_modules.data_loader import load_data              # noqa: E402
@@ -373,7 +374,7 @@ def main():
     ds = load_data(cfg)
     if 'split_seed' not in cfg:
         print("  [note] no split_seed in the config; using 42 (the trainer's default)")
-    tr, va, te = ds.split(0.8, 0.1, 0.1, seed=int(cfg.get('split_seed', 42)))
+    tr, va, te = ds.split(*split_ratios(cfg), seed=int(cfg.get('split_seed', 42)))
     for s in (tr, va, te):
         s.augment_geometry = False
     dm = torch.tensor(tr.delta_mean, device=dev)

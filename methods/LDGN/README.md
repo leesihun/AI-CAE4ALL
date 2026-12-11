@@ -39,8 +39,31 @@ attribute except `split_group_attr` are never read; ex3 stores the hidden
 imperfection parameters there. So the spread has to come from the diffusion
 sampler, as it would for an unknown input.
 
-The split is the same as MGN-V's and SAR's: `split_seed 42` with ratios
-0.8/0.1/0.1, grouped by `shape_idx`, so no geometry has draws on both sides.
+`train_ratio` (default 1.0, as every method since 2026-12-11) puts every
+geometry in train: there is no validation or test split, so no validation
+loss is printed, the checkpoint is the latest (saved every `val_interval`
+epochs and at the end, as upstream keeps its last weights) and the periodic
+pictures use training systems. `train_ratio 0.8` gives the former
+0.8/0.1/0.1 split (MGN-V's ids, grouped by `split_group_attr`, so no
+geometry has draws on both sides).
+
+### Upstream-fidelity options (2026-12-11)
+
+Keys that restore an upstream example's transforms exactly (round 19 sets
+them for EllipseFlow and Wing). They are stored in the VAE checkpoint's
+`normalization`, so the second stage and inference rebuild the same graphs;
+a checkpoint without them reads as the defaults.
+
+| key | upstream | default |
+| --- | --- | --- |
+| `pos_center` (x, y, z), `pos_scale` | `ScaleAttr('pos', vmin, vmax)`: pos = (x - center) / scale; `0, 0, 0` and `1` = raw positions | the train split's bounding box |
+| `pos_dim` 2 / 3 | `dim` of the model (EllipseFlow 2: x, y only) | 3 |
+| `knn_edges` k | `ConnectKNN(k)`: directed, every node receives exactly k edges | 0 = the file's `mesh_edge` |
+| `target_range_min` / `_max` | `ScaleNs` / `ScaleAttr('target', vmin, vmax)`: fixed min/max per channel | the train split's min/max |
+| `cond_range_min` / `_max` | the same for the `cond_var` rows (EllipseFlow Re 500..1000) | the train split's min/max |
+| `infer_one_scene_per_group` | (inference) one ensemble per system, written under its first scene: a held-out file with every reference state is also the `eval_dataset` | False |
+| `dirichlet_node_types`, `dirichlet_channels` | `AddDirichletMask(n, channels, dirichlet_boundary_id)`: the VGAE's input field and the sampler hold these channels at the scene's values on nodes of these types (EllipseFlow: u, v at inlet 1 and wall 2) | none |
+| `edge_cond_free_stream` | `EdgeCondFreeStream(normals='loc')`: per edge the x-components of the edge tangent, the sender's normal (the `cond_var` rows) and their cross product; `cond_edge_features` = `pos_dim` + 3 | False |
 
 ### Scale hierarchy
 
@@ -170,7 +193,8 @@ Everything below is a change in plumbing, scale or I/O.
    (`ScaleEdgeAttr`, `EdgeCondFreeStream`, `ScaleAttr`, `Copy`) are replaced by
    the mesh-HDF5 adapter in `general_modules/mesh_dataset.py`:
    - the mapping and normalization described above;
-   - train-split min/max instead of Wing's hard-coded `vmin/vmax`;
+   - train-split min/max instead of Wing's hard-coded `vmin/vmax` (`target_range_*` /
+     `cond_range_*` restore the fixed ones);
    - `target_scaling`, which picks how the generated field is scaled. The
      default, `minmax`, is upstream's `ScaleAttr`. `standard` (per-channel
      train-split mean and standard deviation, pooled over every draw and node;
@@ -185,7 +209,8 @@ Everything below is a change in plumbing, scale or I/O.
      radii scaled by the same ratios (`rel_pos_ratios`, default Wing's
      1, 2, 4, 8, 13.33, 26.67; Ellipse's are 1, 3, 7.5, 15);
    - the conditions are the node-type one-hot plus `cond_var` rows instead of
-     Wing's free-stream edge conditions. When a file has neither, `loc` is a
+     Wing's free-stream edge conditions (`edge_cond_free_stream True` adds them
+     back, from normals in the `cond_var` rows). When a file has neither, `loc` is a
      constant 1, since upstream's encoders need at least one condition feature.
 7. **What the model sees.** `glob` is read at t=0 and the target at the final
    timestep. ex3 is quasi-static, and the generated quantity is the final

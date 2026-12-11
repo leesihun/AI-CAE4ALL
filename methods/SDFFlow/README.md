@@ -145,8 +145,8 @@ DeepJEB's 2138 brackets are variants of 263 parent geometries (the `source`
 attr is `<parent>_<variant>.stl`). The per-shape random split placed a sibling
 of every val/test shape into train, so validation measured memorization.
 `split_by_parent True` (used by every v3-era config) permutes the parents with
-`split_seed` and assigns whole parents to train/val/test at ~80/10/10 of the
-shape count. `train_vae`, `train_fm`, and `evaluate` share the same split
+`split_seed` and assigns whole parents to train/val/test at ~`train_ratio`
+(default 1.0: all train) / (1-r)/2 / (1-r)/2 of the shape count. `train_vae`, `train_fm`, and `evaluate` share the same split
 function, and the val/test datasets (and the FM latent-cache encode pass)
 subsample points deterministically, so every run and rank sees identical
 inputs. The key defaults to `False` (legacy per-shape split).

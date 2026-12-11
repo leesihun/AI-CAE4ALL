@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ..diagnostics import Severity
-from .base import MethodSpec, PathKind, PathRule, RESUME_KEYS, SpecValidationContext, integer, numeric, validate_positive_fields, validate_resume
+from .base import MethodSpec, PathKind, PathRule, RESUME_KEYS, SPLIT_KEYS, SpecValidationContext, integer, numeric, validate_positive_fields, validate_resume
 from .meshgraphnets import check_renamed_keys, validate_meshgraphnets
 
 
@@ -21,6 +21,7 @@ VAR_KEYS = frozenset(
         "model", "mode", "gpu_ids", "parallel_mode", "log_file_dir", "modelpath",
         "dataset_dir", "infer_dataset", "eval_dataset", "inference_output_dir",
         "infer_timesteps", "split_seed", "input_var", "output_var", "cond_var",
+        "infer_one_scene_per_group",
         # split_seed decides data-split MEMBERSHIP; training_seed is a separate
         # stream (init, shuffle, CUDA, stochastic latent -- single_training.py).
         # Two runs differing only in training_seed share a split, which is what
@@ -839,7 +840,7 @@ def build_variational_spec() -> MethodSpec:
         repository="methods/MeshGraphNets_Variational",
         entrypoint="MeshGraphNets_Variational_main.py",
         valid_modes=("train", "inference"),
-        known_keys=VAR_KEYS | VAR_REMOVED_KEYS | RESUME_KEYS,
+        known_keys=VAR_KEYS | VAR_REMOVED_KEYS | RESUME_KEYS | SPLIT_KEYS,
         required_by_mode={
             "train": frozenset({"dataset_dir", "modelpath", "input_var", "output_var", "edge_var", "latent_dim", "training_epochs", "batch_size", "learningr"}),
             "inference": frozenset({"modelpath", "infer_dataset", "input_var", "output_var", "edge_var"}),

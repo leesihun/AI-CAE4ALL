@@ -138,7 +138,10 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
         multiprocessing_context=mp_context,
     )
 
-    if rank == 0:
+    # train_ratio 1.0 leaves val and test empty (a shuffled loader over zero
+    # samples raises), so those loaders are None and their passes are skipped.
+    has_val = len(val_dataset) > 0
+    if rank == 0 and has_val:
         val_loader = DataLoader(
             val_dataset,
             batch_size=config['batch_size'],
@@ -158,7 +161,7 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
         batch_size=1,
         shuffle=True,
         pin_memory=pin_memory
-    )
+    ) if len(test_dataset) > 0 else None
     if rank == 0:
         train_eval_subset_size = min(len(train_dataset), int(config.get('train_eval_subset_size', 128)))
         train_eval_rng = np.random.default_rng(split_seed)
@@ -237,6 +240,9 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
     dist.barrier(device_ids=[gpu_id])
 
     modelname = config.get('modelpath')
+    val_interval = int(config.get('val_interval', 1))
+    if rank == 0 and not has_val:
+        print("no validation split (train_ratio 1.0): checkpoint = latest epoch")
 
     interrupted = False
     for epoch in range(config.get('training_epochs')):
@@ -280,9 +286,11 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
                 multiprocessing_context=mp_context,
             )
             train_eval_metrics = validate_epoch(model, train_eval_loader, device, config, epoch)
-            valid_metrics = validate_epoch(eval_model, val_loader, device, config, epoch)
             train_eval_loss = train_eval_metrics['mean']
-            valid_loss = valid_metrics['mean']
+            if has_val:
+                valid_loss = validate_epoch(eval_model, val_loader, device, config, epoch)['mean']
+            else:
+                valid_loss = float('nan')
         else:
             train_eval_loss = 0.0
             valid_loss = 0.0
@@ -309,21 +317,23 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
 
         # Per epoch, node-weighted optimization and evaluation losses.
         if rank == 0:
+            valid_str = f"Valid: {valid_loss:.2e} " if has_val else ""
             print(
                 f"Epoch {epoch}/{config['training_epochs']} "
                 f"TrainOpt: {train_loss:.2e} "
                 f"TrainEval: {train_eval_loss:.2e} "
-                f"Valid: {valid_loss:.2e} "
+                f"{valid_str}"
                 f"LR: {current_lr:.2e}"
             )
 
         if log_file and rank == 0:
             with open(log_file, 'a') as f:
+                val_str = f"Valid {valid_loss:.4e}" if has_val else "Valid skipped"
                 f.write(
                     f"Elapsed: {time.time() - start_time:.2f}s "
                     f"Epoch {epoch} TrainOpt {train_loss:.4e} "
                     f"TrainEval {train_eval_loss:.4e} "
-                    f"Valid {valid_loss:.4e} LR: {current_lr:.4e}\n"
+                    f"{val_str} LR: {current_lr:.4e}\n"
                 )
 
         # Periodically test the model on the test set
@@ -337,6 +347,14 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
                 run_periodic_test(eval_model, test_loader, device, config, epoch, train_dataset)
             dist.barrier(device_ids=[gpu_id])
 
+        # No validation split: keep the latest model at every val_interval
+        # epoch (the last epoch is saved after the loop).
+        if rank == 0 and not has_val and epoch % val_interval == 0 and not last_epoch:
+            save_checkpoint(
+                epoch, ddp_model.module, ema_model, optimizer, scheduler,
+                train_loss, valid_loss, config, train_dataset, modelname,
+            )
+
     if rank == 0:
         if interrupted:
             print("\nTraining interrupted. No checkpoint saved.")
@@ -345,7 +363,10 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
                 epoch, ddp_model.module, ema_model, optimizer, scheduler,
                 train_loss, valid_loss, config, train_dataset, modelname,
             )
-            print(f"\nTraining finished. Final model saved at epoch {epoch} with validation loss {valid_loss:.2e}")
+            if has_val:
+                print(f"\nTraining finished. Final model saved at epoch {epoch} with validation loss {valid_loss:.2e}")
+            else:
+                print(f"\nTraining finished. Final model saved at epoch {epoch} with training loss {train_loss:.2e}")
 
     cleanup_dataloaders(train_loader, val_loader, test_loader)
 

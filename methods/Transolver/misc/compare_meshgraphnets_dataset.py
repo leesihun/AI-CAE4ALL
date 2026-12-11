@@ -31,6 +31,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from general_modules.grouped_split import split_ratios
 from general_modules.load_config import load_config
 from general_modules.mesh_dataset import MeshGraphDataset, normalize_positions
 
@@ -51,6 +52,7 @@ def _build_mgn_config(our_config):
         use_multiscale=False,
         augment_geometry=False,
         use_parallel_stats=True,
+        train_ratio=float(our_config.get('train_ratio', 1.0)),
     )
 
 
@@ -92,7 +94,7 @@ def compare(dataset_path, mgn_root, our_config, split_seed=42, n_items=5):
           f"use_node_types={our_config.get('use_node_types', False)}\n")
 
     our_ds = MeshGraphDataset(dataset_path, dict(our_config, augment_geometry=False))
-    our_train, our_val, our_test = our_ds.split(0.8, 0.1, 0.1, seed=split_seed)
+    our_train, our_val, our_test = our_ds.split(*split_ratios(our_config), seed=split_seed)
 
     mgn_config = _build_mgn_config(our_config)
     mgn = _dump_mgn_side(dataset_path, mgn_root, mgn_config, split_seed, n_items)

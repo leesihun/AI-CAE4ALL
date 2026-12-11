@@ -14,6 +14,7 @@ import torch
 import scipy
 import torch_geometric
 
+from general_modules.grouped_split import split_ratios
 from general_modules.mesh_dataset import MeshGraphDataset
 from model.factory import build_model
 from training_profiles.training_loop import build_ema_model
@@ -32,13 +33,15 @@ def _is_paper_darcy(config) -> bool:
 
 def build_dataset_splits(config, split_seed: int):
     """
-    Load dataset, split 80/10/10, inject metadata into config, and return the
-    three split datasets. Normalization stats are never written back into the
+    Load dataset, split it by `train_ratio` (grouped_split.split_ratios:
+    default 1.0 = every sample trains, val/test empty; 0.8 = the old
+    80/10/10), inject metadata into config, and return the three split
+    datasets. Normalization stats are never written back into the
     source HDF5 (`write_preprocessing True` is rejected at config validation).
     """
     dataset = MeshGraphDataset(config.get('dataset_dir'), config)
 
-    train_dataset, val_dataset, test_dataset = dataset.split(0.8, 0.1, 0.1, seed=split_seed)
+    train_dataset, val_dataset, test_dataset = dataset.split(*split_ratios(config), seed=split_seed)
 
     config['num_timesteps'] = train_dataset.num_timesteps
     if config.get('use_node_types', False) and train_dataset.num_node_types is not None:

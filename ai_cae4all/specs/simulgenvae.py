@@ -9,6 +9,7 @@ from .base import (
     SpecValidationContext,
     as_list,
     integer,
+    SPLIT_KEYS,
     validate_common_values,
     validate_positive_fields,
     validate_resume,
@@ -147,7 +148,7 @@ def build_simulgenvae_spec() -> MethodSpec:
         repository="methods/SimulGenVAE",
         entrypoint="SimulGenVAE_main.py",
         valid_modes=("train", "train_vae", "train_lc", "reconstruct"),
-        known_keys=SIMULGENVAE_KEYS | RESUME_KEYS,
+        known_keys=SIMULGENVAE_KEYS | RESUME_KEYS | SPLIT_KEYS,
         required_by_mode={
             "train": frozenset({
                 "dataset_dir", "vae_modelpath", "lc_modelpath", "num_filter_enc",

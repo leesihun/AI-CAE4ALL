@@ -319,15 +319,21 @@ def run_periodic_test(model, test_loader, device, config, epoch, train_dataset):
     """Test-set evaluation plus optional train-set reconstruction visualization.
 
     Shared by the single-GPU and DDP launchers at `test_interval` cadence.
-    Returns the test loss.
+    Returns the test loss, or None when there is no test split
+    (`test_loader` None, `train_ratio 1.0`): the picture is then drawn from
+    training samples regardless of `display_trainset`.
     """
-    start = time.time()
-    test_loss = test_model(model, test_loader, device, config, epoch, train_dataset)
-    # The epoch makes this a chartable series in the Studio's Train Metrics;
-    # an unanchored line is only readable in the raw log.
-    print(f"  Epoch {epoch} Test loss: {test_loss:.2e} ({time.time() - start:.1f}s)")
+    test_loss = None
+    if test_loader is not None:
+        start = time.time()
+        test_loss = test_model(model, test_loader, device, config, epoch, train_dataset)
+        # The epoch makes this a chartable series in the Studio's Train Metrics;
+        # an unanchored line is only readable in the raw log.
+        print(f"  Epoch {epoch} Test loss: {test_loss:.2e} ({time.time() - start:.1f}s)")
+    else:
+        print(f"  Epoch {epoch}: no test split (train_ratio 1.0); visualizing training samples")
 
-    if config.get('display_trainset', True):
+    if test_loader is None or config.get('display_trainset', True):
         viz_indices = config.get('test_batch_idx', [0, 1, 2, 3, 4, 5, 6, 7])
         viz_indices = [i for i in viz_indices if i < len(train_dataset)]
         if viz_indices:

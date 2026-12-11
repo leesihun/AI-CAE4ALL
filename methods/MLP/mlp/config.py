@@ -75,6 +75,9 @@ class Params:
     inference_output_dir: str = "../../output/mlp/predictions"
     log_file_dir: str = ""
     split_seed: int = 42
+    # Fraction of samples in train; val and test split the rest equally.
+    # 1.0 (default) trains on everything; 0.8 is the former 80/10/10 split.
+    train_ratio: float = 1.0
     # Problem shape
     input_var: int = 0
     output_var: int = 0
@@ -103,7 +106,8 @@ class Params:
     use_compile: bool = False
     val_interval: int = 5
     checkpoint_interval: int = 0
-    # Periodic visualization (mlp/viz.py): a parity plot of the held-out split,
+    # Periodic visualization (mlp/viz.py): a parity plot of the held-out split
+    # (the training rows when there is none),
     # written beside the log/checkpoint. test_interval mirrors the cadence key
     # the mesh methods use.
     test_interval: int = 10
@@ -122,6 +126,7 @@ def params_from_config(cfg: dict[str, str]) -> Params:
         inference_output_dir=cfg.get("inference_output_dir", "../../output/mlp/predictions"),
         log_file_dir=cfg.get("log_file_dir", ""),
         split_seed=get_int(cfg, "split_seed", 42),
+        train_ratio=get_float(cfg, "train_ratio", 1.0),
         input_var=get_int(cfg, "input_var", 0),
         output_var=get_int(cfg, "output_var", 0),
         hidden_layers=get_int_list(cfg, "hidden_layers", [256, 256, 128]),
@@ -172,6 +177,8 @@ def validate(params: Params) -> None:
         raise SystemExit("input_var and output_var must be positive integers.")
     if not params.hidden_layers or any(width < 1 for width in params.hidden_layers):
         raise SystemExit("hidden_layers must be one or more positive integers.")
+    if not (0.0 < params.train_ratio <= 1.0):
+        raise SystemExit(f"train_ratio must be in (0, 1]; got {params.train_ratio}.")
     if not (0.0 <= params.dropout < 1.0):
         raise SystemExit("dropout must be in [0, 1).")
     for name, allowed in _CHOICES.items():

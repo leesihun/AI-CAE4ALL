@@ -95,7 +95,7 @@ import trimesh
 
 from general_modules import condition_names as CN
 from general_modules.mesh_extraction import decode_sdf_grid, mesh_report, sdf_grid_to_mesh
-from general_modules.sdf_dataset import build_dataset_splits
+from general_modules.sdf_dataset import LEGACY_TRAIN_RATIO, build_dataset_splits
 from inference_profiles.latent_refine import refine_latent
 from inference_profiles.sample import (
     DEFAULT_GUIDANCE_TARGETS,
@@ -130,8 +130,10 @@ DEFAULT_CALIBRATION_SAMPLES_PER_SHAPE = 4
 SIGN_EPS = 0.001
 # Keys that define the dataset split. Precedence: run config > checkpoint config
 # > native default, so an evaluate config that omits them scores the model on
-# the split it was trained with.
-SPLIT_KEYS = ('split_seed', 'split_by_parent', 'overfit_all_shapes', 'overfit_num_shapes')
+# the split it was trained with. A checkpoint config without `train_ratio`
+# predates the key and was split at LEGACY_TRAIN_RATIO (0.8).
+SPLIT_KEYS = ('split_seed', 'split_by_parent', 'overfit_all_shapes', 'overfit_num_shapes',
+              'train_ratio')
 METRIC_FIELDS = ('surface_mean', 'surface_p95', 'surface_max',
                  'pred_to_gt_mean', 'pred_to_gt_p95', 'chamfer_mean',
                  'sign_accuracy', 'sign_balanced_accuracy', 'sdf_l1')
@@ -497,13 +499,7 @@ def run_reconstruction_eval(config, config_filename='config.txt'):
 
     # Architecture / point budget from the checkpoint; dataset path and split
     # keys from the run config (checkpoint values as fallback).
-    ds_config = dict(ckpt_config)
-    ds_config['dataset_dir'] = dataset_dir
-    for key in SPLIT_KEYS:
-        if key in config:
-            ds_config[key] = config[key]
-    split_seed = int(ds_config.get('split_seed', 42))
-    datasets = dict(zip(EVAL_SPLITS, build_dataset_splits(ds_config, split_seed)))
+    datasets, ds_config, split_seed = _split_for_eval(config, ckpt_config, dataset_dir, split)
     dataset = datasets[split]
     if not hasattr(dataset, 'deterministic'):
         print('WARNING: SDFShapeDataset has no deterministic mode; encoder subsampling '
@@ -644,6 +640,7 @@ def run_reconstruction_eval(config, config_filename='config.txt'):
         'dataset_dir': dataset_dir,
         'split': split,
         'split_seed': split_seed,
+        'train_ratio': ds_config.get('train_ratio'),
         'split_by_parent': ds_config.get('split_by_parent', False),
         'split_sizes': {name: len(ds) for name, ds in datasets.items()},
         'eval_seed': eval_seed,
@@ -757,17 +754,27 @@ def _eval_split(config):
     return split
 
 
-def _split_for_eval(config, ckpt_config, dataset_dir):
+def _split_for_eval(config, ckpt_config, dataset_dir, split=None):
     """Build the three split datasets with the reconstruction task's precedence:
-    SPLIT_KEYS present in the run config win, else the checkpoint's values.
+    SPLIT_KEYS present in the run config win, else the checkpoint's values (a
+    checkpoint without `train_ratio` predates it: 0.8). With `split`, an empty
+    split -- val/test under train_ratio 1.0 -- raises a ValueError naming
+    train_ratio instead of failing later on an empty batch.
     Returns (datasets dict, ds_config, split_seed)."""
     ds_config = dict(ckpt_config or {})
     ds_config['dataset_dir'] = dataset_dir
+    ds_config.setdefault('train_ratio', LEGACY_TRAIN_RATIO)
     for key in SPLIT_KEYS:
         if key in config:
             ds_config[key] = config[key]
     split_seed = int(ds_config.get('split_seed', 42))
     datasets = dict(zip(EVAL_SPLITS, build_dataset_splits(ds_config, split_seed)))
+    if split is not None and len(datasets[split]) == 0:
+        raise ValueError(
+            f"eval_split {split} is empty: the split uses train_ratio {ds_config['train_ratio']} "
+            f"(1.0 puts every shape in train, leaving val and test empty), so there are no "
+            f"held-out {split} shapes to score. Use eval_split train, or train with "
+            f"train_ratio < 1 (0.8 = the former 80/10/10 split) to hold shapes out.")
     return datasets, ds_config, split_seed
 
 
@@ -878,7 +885,8 @@ def run_descriptor_calibration(config, config_filename='config.txt'):
 
     tools = import_descriptor_tools()
     stack = load_fm_stack(_require(config, 'fm_modelpath', task), config.get('vae_modelpath'), device)
-    datasets, ds_config, split_seed = _split_for_eval(config, stack.fm_ckpt.get('config'), dataset_dir)
+    datasets, ds_config, split_seed = _split_for_eval(config, stack.fm_ckpt.get('config'),
+                                                      dataset_dir, split)
     dataset = datasets[split]
     excluded = excluded_shape_ids(config)
     try:
@@ -942,6 +950,7 @@ def run_descriptor_calibration(config, config_filename='config.txt'):
                'ood_shapes': ood_shapes, 'condition_ood_policy':
                str(config.get('condition_ood_policy', 'warn')).lower(),
                'split_seed': split_seed,
+               'train_ratio': ds_config.get('train_ratio'),
                'split_by_parent': bool(ds_config.get('split_by_parent', False)),
                'shape_indices': shape_indices, 'clipped_condition_entries': clipped_entries,
                'measure_resolution_key': 'mc_resolution', 'config_filename': config_filename})
@@ -958,6 +967,7 @@ def run_descriptor_calibration(config, config_filename='config.txt'):
         'dataset_dir': dataset_dir,
         'split': split,
         'split_seed': split_seed,
+        'train_ratio': ds_config.get('train_ratio'),
         'split_by_parent': bool(ds_config.get('split_by_parent', False)),
         'eval_seed': eval_seed,
         'cond_names': stack.cond_names,
@@ -1254,7 +1264,8 @@ def run_conditional_eval(config, config_filename='config.txt'):
             }
 
     # ---- Split, shape selection, and every shape's TRUE conditions ----
-    datasets, ds_config, split_seed = _split_for_eval(config, fm_ckpt.get('config'), dataset_dir)
+    datasets, ds_config, split_seed = _split_for_eval(config, fm_ckpt.get('config'),
+                                                      dataset_dir, split)
     dataset = datasets[split]
     excluded = excluded_shape_ids(config)
     ood_shapes = []
@@ -1505,6 +1516,7 @@ def run_conditional_eval(config, config_filename='config.txt'):
         'dataset_dir': dataset_dir,
         'split': split,
         'split_seed': split_seed,
+        'train_ratio': ds_config.get('train_ratio'),
         'split_by_parent': bool(ds_config.get('split_by_parent', False)),
         'split_sizes': split_sizes,
         'eval_seed': eval_seed,

@@ -232,9 +232,13 @@ def _sar_sample_picture(config, systems, stats, device):
         idx, stat = _spread_index(config)
         label = str(config.get('spread_label', 'u'))
         n = int(config.get('viz_num_samples', 16))
+        # sample_system seeds the global RNG; fork it, or every periodic picture
+        # would reset the training stream (dropout, noise, flow times) to sample_seed.
+        devices = [device.index] if device.type == 'cuda' and device.index is not None else []
         for prefix, (h5_path, key, sids, static) in systems:
-            gen = sample_system(model, static, h5_path, sids[0], stats, config, n, device,
-                                seed=int(config.get('sample_seed', 0)))
+            with torch.random.fork_rng(devices=devices):
+                gen = sample_system(model, static, h5_path, sids[0], stats, config, n, device,
+                                    seed=int(config.get('sample_seed', 0)))
             gen_vals = [spread_of(g, idx, stat) for g in gen]
             truth = []
             with h5py.File(h5_path, 'r') as f:
@@ -302,7 +306,7 @@ def train_vae(config, config_filename):
         in_features=out,
         num_layers=as_list(config.get('vae_num_layers', 2)),
         d_model=int(config.get('vae_d_model', 128)),
-        dim=3,
+        dim=int(stats.get('pos_dim', 3)),
         latent_features=int(config['vae_latent_features']) if config.get('vae_latent_features') else None,
         activation=nn.SELU,
         dropout=float(config.get('vae_dropout', 0.1)),
@@ -350,7 +354,7 @@ def train_vae(config, config_filename):
 # Stage 2: SAR
 # ---------------------------------------------------------------------------
 
-def build_sar(config, vae_path, cond_features):
+def build_sar(config, vae_path, cond_features, dim=3):
     return SAR(
         num_iters=int(config.get('sar_num_iters', 3)),
         num_cond_layers=int(config.get('sar_num_cond_layers', 8)),
@@ -359,7 +363,7 @@ def build_sar(config, vae_path, cond_features):
         d_model=int(config.get('sar_d_model', 128)),
         num_slices=int(config.get('sar_num_slices', 64)),
         vae_ckpt=vae_path,
-        dim=3,
+        dim=dim,
         cond_features=cond_features,
         num_heads=int(config.get('sar_num_heads', 8)),
         dropout=float(config.get('sar_dropout', 0.1)),
@@ -388,7 +392,7 @@ def train_sar(config, config_filename):
     statics = md.build_statics(config, train_groups, stats, num_scales, what='train systems')
     val_statics = md.build_statics(config, val_groups, stats, num_scales, what='val systems') if val_groups else {}
 
-    model = build_sar(config, vae_path, md.cond_features(stats)).to(device)
+    model = build_sar(config, vae_path, md.cond_features(stats), dim=int(stats.get('pos_dim', 3))).to(device)
     print(f'SAR: {model.trainable_params:,} trainable parameters ({model.total_params:,} with the '
           f'frozen VAE), {model.num_iters} scales from reference scale {model.ref_scale}')
 

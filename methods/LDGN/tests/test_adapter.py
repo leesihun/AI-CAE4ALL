@@ -127,7 +127,8 @@ def test_dataset_items(case):
 def test_split_matches_meshgraphnets_variational(case, group):
     """Same ids as MGN-V's own MeshGraphDataset._resolve_split_ids (run in a
     child process with MGN-V's package on the path)."""
-    config = load_config(case.write_config(split_group_attr=group))
+    # train_ratio 0.8 is the old 80/10/10 split, the one MGN-V's literal call makes.
+    config = load_config(case.write_config(split_group_attr=group, train_ratio='0.8'))
     ours = md.split_ids(config)
     code = (
         'import json, sys\n'

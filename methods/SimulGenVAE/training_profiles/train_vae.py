@@ -47,6 +47,9 @@ def _kl_beta(epoch, total_epochs, init_beta, beta_target, start_frac, warmup_epo
 def run_reconstruction_test(model, val_dataset, config, device, epoch, normalization, out_dir):
     """Periodic reconstruction picture on the held-out split (rank 0 only).
 
+    With no validation split (train_ratio 1.0) the caller passes the training
+    split instead.
+
     Runs the same forward the validation loss uses and hands truth and
     reconstruction to field_viz; no collective, so it does not need a barrier.
     """
@@ -112,8 +115,13 @@ def vae_worker(config, config_filename='config.txt'):
             train_dataset, batch_size=batch_size, shuffle=True,
             num_workers=num_workers, pin_memory=pin_memory,
             persistent_workers=num_workers > 0)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False,
-                            num_workers=num_workers, pin_memory=pin_memory) if rank0 else None
+    # train_ratio 1.0 leaves no validation split: validation is skipped and the
+    # latest model is checkpointed instead of a validated one.
+    has_val = len(val_dataset) > 0
+    val_loader = (DataLoader(val_dataset, batch_size=batch_size, shuffle=False,
+                             num_workers=num_workers, pin_memory=pin_memory)
+                  if rank0 and has_val else None)
+    viz_dataset = val_dataset if has_val else train_dataset
 
     if rank0:
         print('\nInitializing model...')
@@ -173,6 +181,10 @@ def vae_worker(config, config_filename='config.txt'):
     viz_dir = artifact_dir(config, modelpath) if rank0 else None
 
     if rank0:
+        if not has_val:
+            print('No validation split (train_ratio 1.0): validation skipped; the VAE is saved '
+                  'every val_interval epochs and at the last epoch (the latest model is kept); '
+                  'reconstruction pictures use training samples.')
         print('\n' + '=' * 60)
         print('Starting hierarchical VAE training loop...')
         print('=' * 60 + '\n')
@@ -229,9 +241,12 @@ def vae_worker(config, config_filename='config.txt'):
             train_recon = D.reduce_epoch_mean(recon_sum, batches, device)
             train_kl = D.reduce_epoch_mean(kl_sum, batches, device)
 
-            do_val = (epoch % val_interval == 0) or (epoch == total_epochs - 1)
+            last_epoch = epoch == total_epochs - 1
+            do_val = (epoch % val_interval == 0) or last_epoch
             eval_model = D.unwrap_model(ema_model) if ema_model is not None else model
-            if do_val and rank0:
+            if do_val and not has_val and not last_epoch:
+                maybe_save(epoch)   # on every rank: FSDP's full state dict is a collective
+            if do_val and rank0 and has_val:
                 valid_loss = _validate(eval_model, val_loader, device, alpha)
                 print(f'Epoch {epoch}/{total_epochs} Recon: {train_recon:.4e} '
                       f'KL: {train_kl:.4e} Beta: {beta:.2e} ValRecon: {valid_loss:.4e} LR: {current_lr:.2e}')
@@ -240,14 +255,15 @@ def vae_worker(config, config_filename='config.txt'):
                       f'KL: {train_kl:.4e} Beta: {beta:.2e} LR: {current_lr:.2e}')
             if rank0:
                 elapsed = time.time() - start_time
-                val_str = f'ValRecon {valid_loss:.4e}' if do_val else 'Val skipped'
+                val_str = (f'ValRecon {valid_loss:.4e}' if do_val and has_val
+                           else 'Val none (train_ratio 1.0)' if do_val else 'Val skipped')
                 append_log(log_file, f'Elapsed: {elapsed:.2f}s Epoch {epoch} '
                                      f'Recon {train_recon:.4e} KL {train_kl:.4e} Beta {beta:.4e} {val_str} '
                                      f'LR {current_lr:.4e}')
 
             if (rank0 and display_testset
                     and (epoch % test_interval == 0 or epoch == total_epochs - 1)):
-                run_reconstruction_test(eval_model, val_dataset, config, device, epoch,
+                run_reconstruction_test(eval_model, viz_dataset, config, device, epoch,
                                         normalization, viz_dir)
 
             if resume.due(epoch, total_epochs):
@@ -263,7 +279,9 @@ def vae_worker(config, config_filename='config.txt'):
         resume.finish()
         D.barrier()
         if rank0:
-            print(f'\nTraining finished. VAE saved to {modelpath} (val recon {valid_loss:.2e})')
+            print(f'\nTraining finished. VAE saved to {modelpath} '
+                  + (f'(val recon {valid_loss:.2e})' if has_val
+                     else '(latest epoch; no validation split)'))
     except KeyboardInterrupt:
         if rank0:
             print('\nTraining interrupted by user. Saving checkpoint...'

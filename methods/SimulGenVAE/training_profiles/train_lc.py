@@ -153,7 +153,12 @@ def lc_worker(config, config_filename='config.txt'):
     else:
         sampler = None
         train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, drop_last=True)
-    val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False) if rank0 else None
+    # train_ratio 1.0 leaves no validation split: validation is skipped, the
+    # latest model is checkpointed, and the parity picture uses training samples.
+    has_val = len(val_ds) > 0
+    val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False) if rank0 and has_val else None
+    viz_loader = (val_loader if has_val
+                  else DataLoader(train_ds, batch_size=batch_size, shuffle=False) if rank0 else None)
 
     lc = build_lc(config, input_shape, num_levels).to(device)
     train_lc_model, _ = D.wrap_model(lc, config, device)
@@ -182,6 +187,10 @@ def lc_worker(config, config_filename='config.txt'):
     display_testset = bool(config.get('display_testset', True))
     viz_dir = artifact_dir(config, modelpath) if rank0 else None
     if rank0:
+        if not has_val:
+            print('No validation split (train_ratio 1.0): validation skipped; the LC is saved '
+                  'every val_interval epochs and at the last epoch (the latest model is kept); '
+                  'parity pictures use training samples.')
         print('\n' + '=' * 60)
         print(f'Starting latent-conditioner training ({num_levels} hierarchical levels)...')
         print('=' * 60 + '\n')
@@ -225,13 +234,19 @@ def lc_worker(config, config_filename='config.txt'):
 
         last_epoch = epoch == total_epochs - 1
         if rank0 and (epoch % val_interval == 0 or last_epoch):
-            val_loss = _validate(D.unwrap_model(train_lc_model), val_loader, device, mse)
-            print(f'Epoch {epoch}/{total_epochs} LC train {train_loss:.4e} val {val_loss:.4e} LR {lr:.2e}')
+            if has_val:
+                val_loss = _validate(D.unwrap_model(train_lc_model), val_loader, device, mse)
+                val_str = f'val {val_loss:.4e}'
+            else:
+                val_str = 'val none (train_ratio 1.0)'
+                if not last_epoch:   # the final save follows the loop
+                    save_checkpoint(modelpath, payload(epoch))
+            print(f'Epoch {epoch}/{total_epochs} LC train {train_loss:.4e} {val_str} LR {lr:.2e}')
             append_log(log_file, f'Elapsed {time.time()-start_time:.2f}s Epoch {epoch} '
-                                 f'LC train {train_loss:.4e} val {val_loss:.4e} LR {lr:.4e}')
+                                 f'LC train {train_loss:.4e} {val_str} LR {lr:.4e}')
 
         if rank0 and display_testset and (epoch % test_interval == 0 or last_epoch):
-            run_latent_parity_test(D.unwrap_model(train_lc_model), val_loader, config,
+            run_latent_parity_test(D.unwrap_model(train_lc_model), viz_loader, config,
                                    device, epoch, viz_dir)
 
         if resume.due(epoch, total_epochs):

@@ -11,6 +11,7 @@ import numpy as np
 import torch
 
 from general_modules.data_loader import load_data
+from general_modules.grouped_split import split_ratios
 from model.Transolver import Transolver
 from training_profiles.training_loop import build_ema_model
 
@@ -23,13 +24,15 @@ CHECKPOINT_VERSION = 1
 
 def build_dataset_splits(config, split_seed: int):
     """
-    Load dataset, split 80/10/10, inject metadata into config, and return the
-    three split datasets. Writing normalization stats to HDF5 (opt-in) and
-    barrier synchronization (for DDP) are left to the caller.
+    Load dataset, split it by `train_ratio` (grouped_split.split_ratios:
+    default 1.0 = every sample trains, val/test empty; 0.8 = the old
+    80/10/10), inject metadata into config, and return the three split
+    datasets. Writing normalization stats to HDF5 (opt-in) and barrier
+    synchronization (for DDP) are left to the caller.
     """
     dataset = load_data(config)
 
-    train_dataset, val_dataset, test_dataset = dataset.split(0.8, 0.1, 0.1, seed=split_seed)
+    train_dataset, val_dataset, test_dataset = dataset.split(*split_ratios(config), seed=split_seed)
 
     config['num_timesteps'] = train_dataset.num_timesteps
     if config.get('use_node_types', False) and train_dataset.num_node_types is not None:
@@ -188,9 +191,11 @@ def build_model_config(config) -> dict:
 
 def build_data_config(config) -> dict:
     """Run metadata that changes memory/scheduling but never results
-    (section 8/10): chunk_size, infer_mode, infer_chunk_size, split_seed."""
+    (section 8/10): chunk_size, infer_mode, infer_chunk_size, split_seed,
+    train_ratio."""
     return {
         'split_seed': config.get('split_seed'),
+        'train_ratio': float(config.get('train_ratio', 1.0)),
         'coordinate_normalization': config.get('coordinate_normalization', 'centered_isotropic'),
         'num_timesteps': config.get('num_timesteps'),
         'chunk_size': config.get('chunk_size', 0),

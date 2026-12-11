@@ -431,6 +431,7 @@ class MeshGraphDataset(Dataset):
             norm_group.attrs['edge_var'] = self.edge_dim
             norm_group.attrs['normalization_source'] = 'train_split'
             norm_group.attrs['split_seed'] = int(split_seed)
+            norm_group.attrs['train_ratio'] = float(self.config.get('train_ratio', 1.0))
 
     def _create_subset(self, sample_ids: List[int], is_training: bool = False):
         subset = MeshGraphDataset.__new__(MeshGraphDataset)

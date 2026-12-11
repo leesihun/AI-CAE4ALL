@@ -28,6 +28,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from general_modules.grouped_split import split_ratios
 from general_modules.load_config import load_config
 from general_modules.mesh_dataset import MeshGraphDataset
 
@@ -44,7 +45,7 @@ def main():
 
     dataset = MeshGraphDataset(config['dataset_dir'], dict(config))
     split_seed = int(config.get('split_seed', 42))
-    train, val, test = dataset.split(0.8, 0.1, 0.1, seed=split_seed)
+    train, val, test = dataset.split(*split_ratios(config), seed=split_seed)
 
     issues = []
 

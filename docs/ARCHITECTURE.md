@@ -330,7 +330,12 @@ last row (if present)             node type / part label, copied through
 - `mesh_edge` stores topology only. Edge attributes (deformed and reference
   displacement and length) are recomputed on the fly.
 - The loaders ignore any stored `metadata/splits` and recompute a seeded
-  80/10/10 split from sorted sample IDs (`split_seed`, default 42).
+  split from sorted sample IDs (`split_seed`, default 42): `train_ratio` r
+  (every method, default 1.0 since 2026-12-11) to train and (1-r)/2 each to
+  validation and test. At 1.0 there is no validation or test split: training
+  skips validation, keeps the latest checkpoint (every `val_interval` epochs
+  and the last), and draws periodic pictures from training samples.
+  `train_ratio 0.8` is the former fixed 80/10/10 split, id for id.
 - Train-derived normalizers live in `checkpoint['normalization']`.
   `write_preprocessing` may also append them to the HDF5.
 - The MGN multiscale hierarchy cache (`<stem>.mscache.<digest>.h5`, written

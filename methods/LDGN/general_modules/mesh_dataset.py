@@ -55,11 +55,10 @@ from torch_geometric.utils import coalesce, to_undirected
 from dgn4cfd.graph import Graph
 from dgn4cfd.transforms import MeshCoarsening
 
-from .grouped_split import grouped_split_ids
+from .grouped_split import grouped_split_ids, split_ratios
 
 
 DEFAULT_GROUP_ATTR = 'shape_idx'
-SPLIT_RATIOS = (0.8, 0.1, 0.1)   # MeshGraphNets_Variational training_profiles/setup.py
 
 
 # ---------------------------------------------------------------------------
@@ -86,7 +85,7 @@ def group_ids(h5_path, sample_ids, attribute):
 def split_ids(config):
     """(train, val, test) sample ids, exactly as MeshGraphNets_Variational splits.
 
-    Same id list (sorted ints), same ratios (0.8/0.1/0.1), same seed key
+    Same id list (sorted ints), same ratios (`train_ratio`, default 1.0), same seed key
     (`split_seed`, default 42) and the same grouped_split.py -- so with
     `split_group_attr shape_idx` every route trains on the same geometries.
     """
@@ -94,7 +93,7 @@ def split_ids(config):
     ids = list_sample_ids(h5_path)
     seed = int(config.get('split_seed', 42))
     attr = config.get('split_group_attr')
-    train_r, val_r, test_r = SPLIT_RATIOS
+    train_r, val_r, test_r = split_ratios(config)
     if attr:
         return grouped_split_ids(h5_path, ids, attr, train_r, val_r, seed)
     rng = np.random.default_rng(seed)
@@ -154,6 +153,44 @@ def _bidirectional_edges(mesh_edge, num_nodes):
     return coalesce(ei, num_nodes=num_nodes, sort_by_row=False)
 
 
+def _knn_edges(xy, k, num_nodes):
+    """Upstream ConnectKNN(k): `knn_graph(pos, k)`, directed, every node
+    receiving exactly k edges from its k nearest other nodes (source j ->
+    target i), receiver-sorted as _bidirectional_edges returns them."""
+    from scipy.spatial import cKDTree
+    _, idx = cKDTree(xy).query(xy, k=k + 1)
+    idx = np.asarray(idx).reshape(num_nodes, k + 1)
+    not_self = idx != np.arange(num_nodes)[:, None]
+    order = np.argsort(~not_self, axis=1, kind='stable')   # other nodes first, distance order kept
+    nbr = np.take_along_axis(idx, order, axis=1)[:, :k]
+    ei = torch.as_tensor(np.stack([nbr.reshape(-1), np.repeat(np.arange(num_nodes), k)]),
+                         dtype=torch.long)
+    return coalesce(ei, num_nodes=num_nodes, sort_by_row=False)
+
+
+def _floats(value, name, n=None):
+    """A config list (or bare scalar) as floats, `n` of them when given."""
+    values = [float(v) for v in (value if isinstance(value, (list, tuple)) else [value])]
+    if n is not None and len(values) != n:
+        raise ValueError(f'{name} needs {n} value(s), got {len(values)}: {value!r}')
+    return values
+
+
+def _range_override(config, prefix, lo, hi):
+    """`<prefix>_range_min` / `<prefix>_range_max`: fixed per-channel min/max
+    (upstream ScaleNs / ScaleAttr ranges) in place of the train-split ones."""
+    lo, hi = np.array(lo, dtype=np.float64), np.array(hi, dtype=np.float64)
+    vmin, vmax = config.get(f'{prefix}_range_min'), config.get(f'{prefix}_range_max')
+    if (vmin is None) != (vmax is None):
+        raise ValueError(f'{prefix}_range_min and {prefix}_range_max go together')
+    if vmin is not None:
+        lo = np.asarray(_floats(vmin, f'{prefix}_range_min', len(lo)))
+        hi = np.asarray(_floats(vmax, f'{prefix}_range_max', len(hi)))
+        if np.any(hi <= lo):
+            raise ValueError(f'{prefix}_range_max must exceed {prefix}_range_min channel by channel')
+    return lo, hi
+
+
 # ---------------------------------------------------------------------------
 # Normalization (train split only)
 # ---------------------------------------------------------------------------
@@ -184,6 +221,14 @@ def compute_normalization(config, train_groups, log=print):
         scale = float(np.max(np.abs(np.stack([lo - center, hi - center]))))
         if not np.isfinite(scale) or scale <= 0:
             scale = 1.0
+        # Fixed position scaling (upstream ScaleAttr('pos', ...), or raw
+        # coordinates with centre 0 / scale 1) in place of the train-set one.
+        if config.get('pos_center') is not None:
+            center = np.asarray(_floats(config['pos_center'], 'pos_center', 3))
+        if config.get('pos_scale') is not None:
+            scale = float(config['pos_scale'])
+            if not np.isfinite(scale) or scale <= 0:
+                raise ValueError(f'pos_scale must be positive, got {scale}')
 
         # Mean edge length in normalized units (for the 2r edge scaling).
         lengths = []
@@ -219,6 +264,8 @@ def compute_normalization(config, train_groups, log=print):
                 n_read += 1
 
     out = len(target_rows)
+    f_lo[:out], f_hi[:out] = _range_override(config, 'target', f_lo[:out], f_hi[:out])
+    f_lo[out:], f_hi[out:] = _range_override(config, 'cond', f_lo[out:], f_hi[out:])
     t_mean = t_sum / t_count
     t_std = np.sqrt(np.maximum(t_sq / t_count - np.square(t_mean), 0.0))
     r = config.get('edge_attr_r', 'auto')
@@ -240,6 +287,7 @@ def compute_normalization(config, train_groups, log=print):
         'cond_var': len(cond_rows),
         'use_node_types': type_row is not None,
         'num_rows': int(num_rows),
+        **graph_options(config),
         'rel_pos_ratios': config_rel_pos_ratios(config),
     }
     log(f'Normalization from {len(train_groups)} train systems / {n_read} draws '
@@ -248,6 +296,55 @@ def compute_normalization(config, train_groups, log=print):
         f'max {np.round(f_hi[:out], 6).tolist()} mean {np.round(t_mean, 6).tolist()} '
         f'std {np.round(t_std, 6).tolist()} (target_scaling {scaling}); node types {stats["node_types"]}')
     return stats
+
+
+def graph_options(config):
+    """Graph-building options, stored in the statistics so every later build
+    (the LDGN stage, inference) makes the graph the VGAE was trained on.
+
+    pos_dim    2 drops the z coordinate (upstream dim 2: EllipseFlow); 3 default
+    knn_edges  k > 0: directed kNN(k) on the coordinates (upstream ConnectKNN)
+               instead of the file's mesh_edge; 0 default
+    dirichlet_node_types / dirichlet_channels
+               upstream AddDirichletMask: the target channels (default all)
+               of nodes whose node-type value is listed are the known boundary
+               values -- the VGAE decoder copies them from the target in
+               training and from `dirichlet_values` in sampling
+    edge_cond_free_stream
+               upstream EdgeCondFreeStream(normals): per edge the x components
+               of its unit tangent, of the sender's normal (the `cond_var`
+               rows, which must be the unit normals) and of their cross product
+    """
+    pos_dim = int(config.get('pos_dim', 3))
+    if pos_dim not in (2, 3):
+        raise ValueError(f'pos_dim must be 2 or 3, got {pos_dim}')
+    knn = int(config.get('knn_edges', 0) or 0)
+    if knn < 0:
+        raise ValueError(f'knn_edges must be >= 0, got {knn}')
+    types = config.get('dirichlet_node_types')
+    types = [] if types is None else [int(v) for v in _floats(types, 'dirichlet_node_types')]
+    chans = config.get('dirichlet_channels')
+    chans = [] if chans is None else [int(v) for v in _floats(chans, 'dirichlet_channels')]
+    out = int(config['output_var'])
+    if chans and not types:
+        raise ValueError('dirichlet_channels needs dirichlet_node_types')
+    if any(not 0 <= c < out for c in chans):
+        raise ValueError(f'dirichlet_channels must be in [0, output_var={out}); got {chans}')
+    if types and not bool(config.get('use_node_types', True)):
+        raise ValueError('dirichlet_node_types needs the node-type row (use_node_types True)')
+    free = bool(config.get('edge_cond_free_stream', False))
+    if free and pos_dim != 3:
+        raise ValueError('edge_cond_free_stream needs pos_dim 3 (a cross product)')
+    if free and int(config.get('cond_var', 0) or 0) != 3:
+        raise ValueError('edge_cond_free_stream reads the unit normals from cond_var 3 rows')
+    return {'pos_dim': pos_dim, 'knn_edges': knn, 'dirichlet_node_types': types,
+            'dirichlet_channels': chans or (list(range(out)) if types else []),
+            'edge_cond_free_stream': free}
+
+
+def edge_features(stats):
+    """Edge input width: the coordinate difference, plus the 3 free-stream terms."""
+    return int(stats.get('pos_dim', 3)) + (3 if stats.get('edge_cond_free_stream') else 0)
 
 
 def cond_features(stats):
@@ -345,8 +442,15 @@ def build_static(f, sid, stats, num_scales, config):
     _, _, type_row = row_layout(config, num_rows)
     raw = nodal[0:3, 0, :].T.astype(np.float64)
     num_nodes = raw.shape[0]
-    pos = torch.as_tensor((raw - np.asarray(stats['pos_center'])) / stats['pos_scale'], dtype=torch.float32)
-    edge_index = _bidirectional_edges(f[f'data/{sid}/mesh_edge'][()], num_nodes)
+    # Checkpoints written before these options existed: 3-D, mesh edges.
+    pos_dim = int(stats.get('pos_dim', 3))
+    pos = torch.as_tensor(((raw - np.asarray(stats['pos_center'])) / stats['pos_scale'])[:, :pos_dim],
+                          dtype=torch.float32)
+    knn = int(stats.get('knn_edges', 0) or 0)
+    if knn > 0:
+        edge_index = _knn_edges(raw[:, :pos_dim], knn, num_nodes)
+    else:
+        edge_index = _bidirectional_edges(f[f'data/{sid}/mesh_edge'][()], num_nodes)
     deg = torch.bincount(edge_index[1], minlength=num_nodes)
     if int((deg == 0).sum()) > 0:
         raise ValueError(f'sample {sid}: {int((deg == 0).sum())} node(s) have no mesh edge; '
@@ -364,6 +468,21 @@ def build_static(f, sid, stats, num_scales, config):
         g.loc = torch.nn.functional.one_hot(idx, num_classes=len(lut)).float()
     elif int(stats['cond_var']) == 0:
         g.loc = torch.ones(num_nodes, 1)
+    dir_types = list(stats.get('dirichlet_node_types') or [])
+    if dir_types:
+        if type_row is None:
+            raise ValueError('dirichlet_node_types needs the node-type row')
+        on = torch.as_tensor(np.isin(types, dir_types))
+        mask = torch.zeros(num_nodes, int(stats['output_var']), dtype=torch.bool)
+        mask[:, list(stats['dirichlet_channels'])] = on[:, None]
+        g.dirichlet_mask = mask
+    if stats.get('edge_cond_free_stream'):
+        _, cond_rows, _ = row_layout(config, num_rows)
+        normals = torch.as_tensor(nodal[cond_rows[0]:cond_rows[0] + 3, 0, :].T, dtype=torch.float32)
+        tangent = edge_attr / edge_attr.norm(dim=-1, keepdim=True)
+        normal = normals[edge_index[0]]
+        third = torch.cross(tangent, normal, dim=-1)
+        g.edge_cond = torch.cat([tangent[:, [0]], normal[:, [0]], third[:, [0]]], dim=1)
     if num_scales < 2:
         raise ValueError(f'num_scales must be at least 2 (got {num_scales})')
     g = MeshCoarsening(num_scales, rel_pos_scaling=rel_pos_scaling(stats, num_scales),

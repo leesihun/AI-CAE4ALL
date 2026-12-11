@@ -49,7 +49,9 @@ Required fields:
 | --- | --- |
 | `dataset_dir` | Training mesh HDF5 ([DATASET_FORMAT.md](../DATASET_FORMAT.md)) |
 | `infer_dataset`, `infer_timesteps` | Rollout initial conditions and step count |
-| `split_seed` | Seed of the 80/10/10 split that training builds from sorted sample IDs (default 42). Stored `metadata/splits` is ignored |
+| `split_seed` | Seed of the split that training builds from sorted sample IDs (default 42). Stored `metadata/splits` is ignored |
+| `train_ratio` | Share of samples (or groups) in train, (0, 1], default 1.0; the rest is halved between validation and test. At 1.0 there is no validation: the latest checkpoint is kept every `val_interval` epochs, `best_by` is unused. `0.8` = the former 80/10/10 |
+| `infer_one_scene_per_group` | Inference: only the first scene of each `eval_group_attr` / `split_group_attr` group is rolled out (a held-out file holding every reference state, used as its own `eval_dataset`) |
 | `split_group_attr` | Keeps every sample sharing `data/{sid}/metadata.attrs[<attr>]` in one split; at inference it also adds per-group spread figures |
 | `eval_group_attr` | Metadata attribute that names one geometry in the scored file, for the per-group spread figures and the `misc/` diagnosis tools (default: `split_group_attr`). Set it when a split group holds several geometries or `eval_dataset` lacks the split attribute (ex3: split by `split_group`, score by `shape_idx`) |
 | `write_preprocessing` | Write the train-derived normalizers back into the HDF5 (default true) |

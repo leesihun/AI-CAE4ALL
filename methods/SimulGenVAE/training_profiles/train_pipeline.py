@@ -70,6 +70,14 @@ def checkpoint_status(path, stage, expected_config):
         return False, f'checkpoint epoch {epoch} is below required epoch {expected_epoch}'
     if 'split_manifest' not in checkpoint:
         return False, 'checkpoint predates disjoint train-only preprocessing; retraining required'
+    # Compared through the manifest so the default (1.0) is not mistaken for a
+    # checkpoint written before train_ratio existed (always 0.8).
+    from general_modules.fom_dataset import manifest_train_ratio, resolve_train_ratio
+    saved_ratio = manifest_train_ratio(checkpoint['split_manifest'])
+    expected_ratio = resolve_train_ratio(expected_config)
+    if abs(saved_ratio - expected_ratio) > 1e-12:
+        return False, (f'checkpoint was trained with train_ratio {saved_ratio}, '
+                       f'config asks for {expected_ratio}')
     saved_config = checkpoint.get('config', {})
     keys = _VAE_COMPATIBILITY_KEYS if stage == 'vae' else _LC_COMPATIBILITY_KEYS
     mismatched = [k for k in keys

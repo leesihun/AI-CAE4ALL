@@ -870,11 +870,33 @@ sibling of **every** val/test shape into train, so validation loss measured
 memorization of a parent, not generalization. With `split_by_parent True`,
 `sdf_dataset.build_dataset_splits` permutes the *parents* with
 `np.random.default_rng(split_seed)` and assigns whole parents to
-train/val/test greedily until each reaches ~80/10/10 of the *shape* count (val
-and test get at least one parent each), then prints the split sizes and the
-parents per split. `train_vae`, `train_fm`, and `evaluate` all call the same
-function, so they see identical splits. It is a VAE *and* FM compatibility key
-in `train_pipeline.py`, so changing it invalidates checkpoint reuse.
+train/val/test greedily until each reaches ~`train_ratio`/`(1-train_ratio)/2`/
+`(1-train_ratio)/2` of the *shape* count (val and test get at least one parent
+each), then prints the split sizes and the parents per split. `train_vae`,
+`train_fm`, and `evaluate` all call the same function, so they see identical
+splits. It is a VAE *and* FM compatibility key in `train_pipeline.py`, so
+changing it invalidates checkpoint reuse.
+
+**Split ratio -- `train_ratio` (float in (0, 1], default 1.0).** Both split
+paths (`_split_indices_plain`, `_split_indices_by_parent`) are
+`(r, (1-r)/2, (1-r)/2)`. The default **1.0 trains on every shape and leaves val
+and test empty**; `train_ratio 0.8` reproduces the former hard-coded 80/10/10
+split id for id, per shape and by parent (`tests/test_train_ratio.py`). Below
+1.0 the old guards stay (val gets at least one shape/parent; a tiny per-shape
+split reuses val as test). `build_dataset_splits` writes the effective value
+back to `config['train_ratio']`, so every checkpoint records it, and **a saved
+config without the key predates it and is read as 0.8** -- by `evaluate` (see
+"Where the split comes from") and by `train_pipeline.checkpoint_status`, which
+compares the effective value, so a pre-`train_ratio` checkpoint is retrained
+under the 1.0 default instead of being reused. `overfit_all_shapes` ignores it.
+With no val split the VAE and FM stages skip validation, save `vae_modelpath` /
+`fm_modelpath` at every `val_interval` epoch and at the last epoch (the latest
+model is kept; one printed line says so), `vae_best_modelpath` /
+`fm_best_modelpath` select on the training loss (TrainSDF / TrainFM), the VAE
+reconstruction test draws training shapes, and the FM generation picture
+already falls back to training shapes. `mode optimize` reads no split.
+`scripts/gen_metrics.py --train_ratio` (default 1.0) rebuilds the split; at
+1.0 its `valtest` reference is skipped.
 
 **Encoder point budget -- `num_encoder_points` 6144 of the stored 8192.** The
 per-shape draw is `rng.choice(stored, num_encoder_points, replace=False)`, so
@@ -1014,7 +1036,9 @@ gap.
 
 **`evaluate` mode (`inference_profiles/evaluate.py::run_evaluate`).** Keys:
 `vae_modelpath`, `dataset_dir`, `output_dir` (required), `eval_split`
-(`train|val|test`, default `val`), `eval_num_shapes` (0 = all), `eval_seed`
+(`train|val|test`, default `val`; a checkpoint trained at `train_ratio 1.0` has
+no val/test, and an empty `eval_split` raises a `ValueError` naming
+`train_ratio` before any scoring), `eval_num_shapes` (0 = all), `eval_seed`
 (0), `mc_resolution` (128), the `latent_refine_*` keys, and `split_seed` /
 `split_by_parent`. `eval_task` selects what is scored:
 
@@ -1051,9 +1075,10 @@ out-of-range targets.
 
 **Where the split comes from.** The architecture, `num_encoder_points`, and
 `clamp_dist` are read from the checkpoint's saved config, and so is the split:
-`ds_config` starts as a copy of the checkpoint config, and only the `SPLIT_KEYS`
-(`split_seed`, `split_by_parent`, `overfit_all_shapes`, `overfit_num_shapes`)
-actually **present in the run config** override it. Omitting them therefore
+`ds_config` starts as a copy of the checkpoint config (with `train_ratio` 0.8
+when the checkpoint predates the key), and only the `SPLIT_KEYS`
+(`split_seed`, `split_by_parent`, `overfit_all_shapes`, `overfit_num_shapes`,
+`train_ratio`) actually **present in the run config** override it. Omitting them therefore
 reproduces the training split exactly, which is the safe default; writing them
 with different values silently rescores a *different* split, and the "held-out"
 shapes are then not held out. `dataset_dir` and the `eval_*` keys always come
@@ -1136,7 +1161,9 @@ ran for it and a wrong-contract dataset preflighted clean, then died on a
 sets, and the two best-checkpoint keys have an `OUTPUT_FILE` `PathRule` for the
 modes that train their stage (`train`/`train_vae`, `train`/`train_fm`). `train_pipeline.py`
 treats `encoder_query_type`, `posterior_min_std_rel`, and `split_by_parent` as
-VAE compatibility keys and `split_by_parent` as an FM compatibility key.
+VAE compatibility keys and `split_by_parent` as an FM compatibility key, and
+checks `train_ratio` for both stages by effective value (absent = 0.8 in a saved
+config, 1.0 in the run config).
 
 The conditional-generation keys and their diagnostics (all in `SDFFLOW_KEYS`,
 Studio's catalog, `CHOICES` and `HELP`): `cond_dropout_mode` --

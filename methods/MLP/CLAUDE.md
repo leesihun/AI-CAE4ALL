@@ -52,7 +52,15 @@ against `input_var`/`output_var` before launch. See
 - `mlp/data.py` — `load_xy` (HDF5 → float32) and `Normalizer`
   (`standard|minmax|none`, fit on the **train split only**, guards constant columns).
 - `mlp/train.py` — AdamW + linear-warmup→cosine LR, `mse|mae|huber` loss,
-  deterministic 80/10/10 split by `split_seed`, optional bf16 AMP and EMA.
+  deterministic `(train_ratio, (1-train_ratio)/2, (1-train_ratio)/2)` split by
+  `split_seed` (`mlp/data.py::split_indices`), optional bf16 AMP and EMA.
+  `train_ratio` defaults to **1.0**: every sample trains, val/test are empty,
+  validation is skipped, and the checkpoint is saved every `val_interval` epochs
+  and at the end (the latest model is kept; one printed line says so). Below 1.0
+  val and test get `round((1-r)/2 * S)` rows each (at least one), the best-val
+  checkpoint is kept as before, and fewer than 10 rows still fall back to
+  all-train. `train_ratio 0.8` reproduces the former hard-coded 80/10/10 split
+  row for row (`tests/test_train_ratio.py`).
 - `mlp/infer.py` — loads the checkpoint (prefers EMA weights), inverse-normalizes,
   writes `predictions.h5` (`X`, `Y_pred`, and `Y_true` if provided).
 
@@ -75,7 +83,8 @@ grammar is in [docs/CONFIGURATION.md](../../docs/CONFIGURATION.md).
 
 `display_testset` (default True) writes a **parity plot of the held-out split**
 every `test_interval` epochs, next to the log file
-(`<log_file_dir dir>/parity_val_epoch#####.png`). One panel per output column,
+(`<log_file_dir dir>/parity_val_epoch#####.png`); with no val split
+(`train_ratio 1.0`) it plots the training rows instead (`parity_train_epoch#####.png`). One panel per output column,
 predicted against true in physical units, with R2 and RMSE and a shared span on
 both axes; column labels come from the dataset's optional `output_names`.
 
@@ -95,7 +104,8 @@ cd methods/MLP && python -m pytest -q tests/
 epochs, and asserts a checkpoint is written and inference produces a `[S, M]`
 prediction array. `tests/test_config_validation.py` checks that the native
 `mlp/config.py::validate` rejects unknown closed-choice values and accepts every
-published default.
+published default. `tests/test_train_ratio.py` checks the split (0.8 = legacy
+rows, 1.0 = all train) and trains a few epochs at `train_ratio` 1.0 and 0.8.
 
 ## When you change something
 
