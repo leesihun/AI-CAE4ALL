@@ -153,6 +153,24 @@ kasvii의 `lta/` 폴더에는 유출된 개인 키가 있어 받지 않습니다
 
 ## 8. 변경 기록
 
+- 12-12: **잡 3개를 aarl scheduler 세션에 맡김. 대기열 맨 끝 (사용자 지시: "맨 끝 순위로"). 기존 HI-MGN-V/SAR/LDGN 잡이 모두 끝난 뒤 실행.** 토큰 수 T=256은 원고 §2.2에 이미 반영됨.
+  - **J1. 밴드 디코딩 시간 (약 30분):** `junk/gdo_search/band_bench.py`. t256 무조건 모델로 50개 생성, 256³에서 dense와 banded (stride 5, band 1.5)를 같은 latent로 시간 비교. 메쉬가 같은지도 확인 → `output/dataset_matrix/geometry_generation/ex1/sdfflow_fullres_t256_uncond/band_bench/band_bench.json`. 원고 §2.2.6 `\pend` 자리에 들어감.
+  - **J2. 차량 대량 생성과 평가 (약 12-16시간):** `junk/gdo_search/veh_eval.py`. 사례 2 모델, test 791대 × 3세트: recon (VAE 복원, VAE+MC의 바퀴 분리 바닥값), cond (각 차의 조건 11개), uncond.
+    - **MC 설정:** 학습 셸과 같게 맞춤 (`dnpp_car.py::shell`). 512³ 격자, banded 디코딩 (stride 7, band 1.5). 세트마다 처음 3대는 dense로도 풀어서 결과가 같은지 확인.
+    - **부품 유지 규칙:** dnpp 규칙. 면의 0.2% 이상이고 부피가 양수인 부품만 남김. 정상 차는 5개 (차체 + 바퀴 4개).
+    - **기록:** 부품별 면 비율, 부피, bounds.
+    - **STL:** 약 5만 노드로 줄여서 저장 (fast_simplification, aarl `gdo_search/pylib`).
+    - **출력:** `output/geometry_generation/gdo_case2/sdfflow_t256_cond/veh_eval/{recon,cond,uncond}/`. 세트마다 `gen_metrics.py --train_ratio 0.8`도 실행.
+    - **로컬 128³ 시험 (2대):** cond는 5/5 부품 그대로 남음, recon은 9개 중 7개 남음, 밴드 결과는 dense와 같음 (sign_diff 0).
+  - **J3. G2 학습 (약 90시간):** 브래킷 t256을 seed 43으로 학습. 분할은 G1과 같은 80/10/10 (`train_ratio 0.8`, split_seed 42). 설정 `configs/SDFFlow/geometry_generation/ex1/aarl_tokens/t256_s43/config_train_sdfflow.txt` → `sdfflow_fullres_t256_uncond_s43/`. 끝나면 G1과 같은 절차:
+    - 1000개 생성;
+    - `gen_metrics --train_ratio 0.8`;
+    - held-out 424개 evaluate. 브래킷은 탐색 256³, 평가 128³로 G1과 같음.
+  - **aarl repo 코드:** 로컬 최신으로 갱신 (228개 파일, md5 확인).
+    - 옛 코드 백업: `/data/Lee/lee_scratch/gdo_search/repo_code_backup_1212.tgz`.
+    - 스크립트는 repo `general_modules`에서 바로 import함.
+    - aarl에서 SDFFlow 테스트를 돌리면 실패 5건이 나옴. 모두 pyamg/gmsh가 aarl에 없어서 나는 것이고, 코드 문제는 아님.
+  - 64³ 로컬 시험에서 recon에서도 바퀴가 떨어져 나옴 (예: 몸체 7개 중 3개 유지, 바퀴 몸체의 면 비율 3.3%). 그래서 recon 세트가 비교 기준이 됨.
 - 12-09: **gdo_C2와 토큰 A/B 학습 결과를 로컬로 가져옴, 평가 잡을 scheduler에 요청.**
   - **gdo_C2:** 59/60 에폭, 검증 손실 9.67e-02 → `output/gen_design_opt/gdo_C2/` (model.pth, 로그, dumps, 1.5 GB).
   - **t256 / t1024:** VAE 1500 + 흐름 매칭 250 에폭 끝 (12-07) → `output/dataset_matrix/geometry_generation/ex1/sdfflow_fullres_t{256,1024}_uncond/`.
