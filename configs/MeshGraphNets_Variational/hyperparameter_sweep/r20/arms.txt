@@ -1,24 +1,23 @@
-% r20 Shell evaluation-AE arms (run_136.sh trains them, brief.py reports them). One arm per line:
-% arm dataset latent batch lr states(0=all) ckpt layers seed residual   (what it asks; ckpt = gradient checkpointing, on for all:
-% one ~72k-node graph peaks at ~7.4 GiB with it, so batch 8 x 2 arms per card fits; without it, it may not)
-a1  shell 8  1  5e-4 8  1 8 0 0   % r19 recipe, long
-a2  shell 32 1  5e-4 8  1 8 0 0   % wider z, long
-a3  shell 8  8  1e-3 8  1 8 0 0   % batch 8
-a4  shell 32 8  1e-3 8  1 8 0 0
-a5  shell 8  32 2e-3 8  1 8 0 0   % batch 32
-a6  shell 32 32 2e-3 8  1 8 0 0
-a7  shell 8  8  1e-3 64 1 8 0 0   % every FE seed of each shape (64), not 8
-a8  shell 32 8  1e-3 64 1 8 0 0
-a9  shell 8  8  1e-3 8  1 8 0 1   % residual: field minus the shape's FE mean (no shape-mean plateau)
-a10 shell 32 8  1e-3 8  1 8 0 1
-a11 shell 8  8  1e-3 64 1 8 0 1   % residual + every seed
-a12 shell 32 8  1e-3 64 1 8 0 1
-a13 shell 8  8  1e-3 8  1 4 0 0   % 4 message-passing layers instead of 8
-a14 shell 32 8  1e-3 8  1 4 0 0
-a15 shell 8  8  1e-3 8  1 8 1 0   % a3 / a4 again with another seed (is the plateau escape luck?)
-a16 shell 32 8  1e-3 8  1 8 1 0
-% every training state (states 0 = all: shell 64, wing 250, eflow 10 per geometry; the 12-14 rulers used 8 / 8 / 5)
-a17 shell 32 8  1e-3 0  1 4 0 0   % a14 (first arm under 0.5) with all 64 seeds
-a18 shell 8  8  1e-3 0  1 4 0 0   % a13 with all 64 seeds
-a19 wing  8  8  5e-4 0  0 8 0 0   % the frozen wing ruler recipe, all 250 states
-a20 eflow 8  32 5e-4 0  0 8 0 0   % the frozen eflow ruler recipe, all 10 states
+% r20 evaluation-AE arms (run_136.sh trains them, two per card; brief.py reports them). One arm per line:
+% arm dataset latent batch lr states(0=all) ckpt layers seed residual   (what it asks)
+% Every arm trains on EVERY training state (shell 64 seeds x 210 shapes, wing 250 states x 1000 geometries).
+% EllipseFlow is left out: its 12-14 AE already reproduces the seed spread (own-z mse 0.002 vs 0.11).
+% First r20 run (8-seed arms a1-a16, stopped 12-15): 4 message-passing layers (a14) was the first arm
+% under 0.5, so this run goes down in depth: 8 / 4 / 2 / 1 layers, each at latent 8 and 32.
+% ckpt = gradient checkpointing (shell: one ~72k-node graph peaks at ~7.4 GiB with it).
+s1  shell 8  8  1e-3 0 1 8 0 0   % depth 8 (r19 depth)
+s2  shell 32 8  1e-3 0 1 8 0 0
+s3  shell 8  8  1e-3 0 1 4 0 0   % depth 4
+s4  shell 32 8  1e-3 0 1 4 0 0
+s5  shell 8  8  1e-3 0 1 2 0 0   % depth 2
+s6  shell 32 8  1e-3 0 1 2 0 0
+s7  shell 8  8  1e-3 0 1 1 0 0   % depth 1
+s8  shell 32 8  1e-3 0 1 1 0 0
+s9  shell 8  8  1e-3 0 1 4 0 1   % depth 4 + residual (field minus the shape's FE mean)
+s10 shell 32 8  1e-3 0 1 4 0 1
+s11 shell 32 32 2e-3 0 1 4 0 0   % depth 4, batch 32
+s12 shell 32 8  1e-3 0 1 4 1 0   % s4 with another seed (is the escape luck?)
+w1  wing  8  8  5e-4 0 0 8 0 0   % the 12-14 wing recipe, but every state
+w2  wing  8  8  5e-4 0 0 4 0 0   % depth 4
+w3  wing  8  8  5e-4 0 0 2 0 0   % depth 2
+w4  wing  32 8  5e-4 0 0 4 0 0   % depth 4, latent 32

@@ -92,7 +92,8 @@ def main():
     torch.set_num_threads(8)
     groups, st = load_train(spec, os.path.join(args.data_dir, spec["train"]), states, rng, args.max_groups, args.max_nodes,
                             args.regions, args.residual)
-    allf = np.concatenate([g["fields"].reshape(-1, g["fields"].shape[-1]) for g in groups[::max(1, len(groups) // 200)]])
+    allf = np.concatenate([g["fields"][:8].reshape(-1, g["fields"].shape[-1])   # stats from <= 8 states per geometry
+                           for g in groups[::max(1, len(groups) // 200)]])
     mean, std = allf.mean(0), allf.std(0)
     if args.residual:   # inputs/targets = field - geometry mean, scaled by the FULL-field sd (std above)
         mean = np.zeros_like(mean)
