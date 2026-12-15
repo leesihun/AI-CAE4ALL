@@ -10,7 +10,8 @@
 #   ARMS="a1 a9" GPUS="0 1" bash .../run_136.sh    # a subset
 #   python configs/MeshGraphNets_Variational/hyperparameter_sweep/r20/brief.py    # mse per arm, any time
 #
-# Checks first (python, torch on GPU, the dataset, idle cards); a failure stops before any training.
+# Checks first (python, torch on GPU, the dataset); a failure stops before any training. Cards already in
+# use are listed (who is on them) and shared, not refused.
 # Then every arm trains in the background and the terminal can close.
 #   progress:  tail -f output/metric_ae/r20/<arm>/stdout.log
 # Each arm writes output/metric_ae/r20/<arm>/shell_ae.pt (saved every epoch) and shell_train.log.
@@ -47,7 +48,12 @@ grep -q residual "$TRAIN" || fail "$TRAIN has no --residual (pull the latest che
     || fail "torch/h5py/GPU check"
 for g in $(printf '%s\n' "${GPUS[@]:0:${#ARMS[@]}}" | sort -un); do
     used="$(nvidia-smi -i "$g" --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')"
-    [ "${FORCE:-0}" = 1 ] || [ "${used:-99999}" -lt 4000 ] || fail "GPU $g busy (${used} MiB used; FORCE=1 to ignore)"
+    if [ "${used:-0}" -ge 4000 ]; then   # shared card: say who is on it, start anyway
+        uuid="$(nvidia-smi -i "$g" --query-gpu=uuid --format=csv,noheader | tr -d ' ')"
+        echo "note: GPU $g already has ${used} MiB in use (the arms share it):"
+        nvidia-smi --query-compute-apps=gpu_uuid,pid,used_memory --format=csv,noheader | grep "$uuid" \
+            | while IFS=, read -r _ pid mem; do echo "   pid$pid ($mem ) $(ps -o args= -p "$pid" 2>/dev/null | cut -c1-150)"; done
+    fi
 done
 
 mkdir -p "$OUT"
