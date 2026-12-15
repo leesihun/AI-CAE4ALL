@@ -29,6 +29,8 @@ EllipseFlow). Meshes differ between geometries, so every inference geometry gets
 'FE floor' scores B itself: what a perfect sampler gets. Read FD and W2 as lower = better (floor = perfect), res as
 closer to the floor = better: a model without spread has res near 0 and a large FD, so res never stands alone.
 Not seen: PCA is linear, so the average of two FE results has a small res; its FD is above the floor.
+A post_* job (posterior encoder: one field per FE result, made from it) is paired: each split scores the fields
+made from B only, since a field made from A would be compared with its own source. Its floor is the same B.
 A deterministic model (one field per geometry) is that field repeated. A set with fewer draws than |B| is scored
 with all its draws (noted in the log; its FD floor would be a little higher).
 
@@ -81,8 +83,11 @@ def read_rollouts(job):
     return out
 
 
-def load_set(path, spec, order, n_nodes, pool):
-    """{geometry: [m, N, F]} of a rollout directory or a released-model directory."""
+def load_set(path, spec, order, n_nodes, pool, ids=None):
+    """{geometry: [m, N, F]} of a rollout directory or a released-model directory.
+
+    ids {geometry: FE scene ids} (a paired set): row i = the field made from FE result i, in the order of the FE fields.
+    """
     path = Path(path)
     F = spec["F"]
     if any((path / f"sample{s}.npy").is_file() for s in order):
@@ -93,7 +98,14 @@ def load_set(path, spec, order, n_nodes, pool):
     out = {}
     for batch in (pool.map(read_rollouts, jobs) if pool else map(read_rollouts, jobs)):
         for sid, x in batch:
-            out.setdefault(sid // spec["per"], []).append(x)
+            out.setdefault(sid // spec["per"], []).append((sid, x))
+    if ids is not None:
+        for s, v in out.items():
+            by = dict(v)
+            if len(by) != len(v) or sorted(by) != sorted(ids[s]):
+                raise ValueError(f"{path} geometry {s}: a paired set needs one field per FE result ({len(v)} vs {len(ids[s])})")
+            out[s] = [(i, by[i]) for i in sorted(by)]
+    out = {s: [x for _, x in v] for s, v in out.items()}
     return {s: np.stack(v) for s, v in out.items()}
 
 
@@ -150,8 +162,8 @@ class Geometry:
             m = max(nq.values())
             self.modes.append((U[:, :m] / np.sqrt(np.maximum(w[:m], 1e-300)), w[:m] / (len(A) - 1), ra, g, nq))
 
-    def score(self, name, G, S2, SQ, sd):
-        """G [m, N, F] or None (the FE floor) -> {metric: median over the splits}."""
+    def score(self, name, G, S2, SQ, sd, paired=False):
+        """G [m, N, F] or None (the FE floor) -> {metric: median over the splits}. paired: G[i] was made from X[i]."""
         if G is None:
             K, d, q = self.K, np.diag(self.K), self.q
         else:
@@ -162,7 +174,7 @@ class Geometry:
         rng = np.random.default_rng([1, self.s, zlib.crc32(name.encode())])
         acc = {m: [] for m in METRICS}
         for (A, B), (V, w, ra, g, nq) in zip(self.cuts, self.modes):
-            j = B if G is None else rng.permutation(len(G))[:len(B)]
+            j = B if G is None or paired else rng.permutation(len(G))[:len(B)]
             kja = K[np.ix_(j, A)]
             rj = kja.mean(1)
             c = (kja - rj[:, None] - ra[None] + g) @ V
@@ -234,13 +246,14 @@ def run(ds, sets, out, splits=20, n_geo=0, workers=8, cache=None, save_cache=Non
     try:
         for name, d in sets.items():
             files = field_scores.rollout_files(d) or sorted(Path(d).glob("sample*.npy"))
-            key = [VERSION, splits, n_geo, h5p.stat().st_size] + [[p.name, p.stat().st_size, int(p.stat().st_mtime)] for p in files]
+            paired = name.startswith("post_")
+            key = (["paired"] if paired else []) + [VERSION, splits, n_geo, h5p.stat().st_size] + [[p.name, p.stat().st_size, int(p.stat().st_mtime)] for p in files]
             key = zlib.crc32(json.dumps([str(d)] + key).encode())
             if cache is not None and cache.get(name, {}).get("key") == key:
                 res[name] = {int(s): v for s, v in cache[name]["res"].items()}
                 log(f"  {name}: {len(res[name])} geometries (cached)")
                 continue
-            gen = load_set(d, spec, order, nn, pool)
+            gen = load_set(d, spec, order, nn, pool, ids if paired else None)
             res[name] = {}
             few = []
             for s in order:
@@ -252,7 +265,7 @@ def run(ds, sets, out, splits=20, n_geo=0, workers=8, cache=None, save_cache=Non
                     continue
                 if 1 < len(G) < len(geos[s].cuts[0][1]):
                     few.append(len(G))
-                res[name][s] = geos[s].score(name, G, S2, SQ, sd)
+                res[name][s] = geos[s].score(name, G, S2, SQ, sd, paired)
             log(f"  {name}: {len(res[name])} geometries [{time.time() - t0:.0f}s]"
                 + (f"; NOTE {len(few)} geometries have only {min(few)}-{max(few)} draws, fewer than the FE half" if few else ""))
             if cache is not None:

@@ -16,6 +16,7 @@ Every round is on ex3 shell buckling (`dataset/probabilistic/ex3*.h5`).
 | [r12/](r12/) | B300 135, 8 jobs | the prior trained jointly with the encoder |
 | [r13/](r13/) | B300 135, 24 jobs | a latent forced into order, and a plainer model |
 | [r14/](r14/) | B300 135, 24 jobs, 3 per card at once | the prior (GNN or transformer) × the latent regularizer (MMD or KL 10, 100) × what the prior reads of the geometry (`prior_trunk`); plus no prior at all (`stochastic_mode noise`: z ~ N(0,I), CRPS of 2 draws) |
+| [r20/](r20/) | B300 136, 8 jobs | r19's unstarted `hs_wing_vh` jobs, and SAR on EllipseFlow (ex4) again, seeds 42-46: one of r19's three seeds scored far worse than the others (`run_136.sh`, `brief.py`, `stop_136.sh`; it replaced the evaluation-AE arms of 12-15, in git history at `efbbd9c`) |
 
 The earlier rounds were removed on 2026-11-19 and are in git history: round 2
 (SAOI + ex3) at commit `2b88bdb`; rounds 3–7 and `aarl1/` at commit `e735316`.
