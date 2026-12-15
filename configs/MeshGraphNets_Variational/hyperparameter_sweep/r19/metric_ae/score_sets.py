@@ -158,10 +158,12 @@ def ae_check(enc, sims, order, log):
 
 
 def run(ds, released=None, rollouts=None, ae=None, cap=512, splits=20, n_sims=0, node_budget=60000, out=None, log=print,
-        cache=None):
+        cache=None, on_set=None):
     """Score every set; returns {set: {geometry: {R, FD, FDm, SP, W2}}} and writes the json + figure.
     cache: {set: {"key": ..., "res": {geometry: scores}}} from an earlier run with the same AE; a rollout set whose
-    key (files, sizes, mtimes, AE md5, cap, splits) matches is not re-scored. Updated in place."""
+    key (files, sizes, mtimes, AE md5, cap, splits) matches is not re-scored. Updated in place.
+    The json is rewritten after the FE floor and after every set (a reader sees the sets scored so far);
+    on_set() is called after every newly scored set (eval_r19.py saves the cache there)."""
     ae = ae or str(ROOT / f"output/metric_ae/{ds}_ae.pt")
     out = Path(out or ROOT / f"output/metric_ae/{ds}_scores")
     out.mkdir(parents=True, exist_ok=True)
@@ -248,6 +250,17 @@ def run(ds, released=None, rollouts=None, ae=None, cap=512, splits=20, n_sims=0,
 
     res = {"FE floor": {s: score("FE floor", s, sims[s]["z"], sims[s]["r"], sims[s]["q"]) for s in order}}
 
+    def save(complete=False):
+        tmp = out / f"{ds}_scores.json.tmp"
+        json.dump({"dataset": ds, "complete": complete, "time": time.time(), "S_REF": S_REF, "ae": str(ae),
+                   "ae_md5": ae_md5, "epoch": ck.get("epoch"), "ae_cfg": ck["cfg"], "residual": enc.residual,
+                   "z_sd_from": z_sd_from,
+                   "ae_check": {**check, "per_geometry": {str(s): v for s, v in check["per_geometry"].items()}},
+                   "splits": splits, "cap": cap,
+                   "res": {k: {str(s): v for s, v in d.items()} for k, d in res.items()}}, open(tmp, "w"), indent=1)
+        os.replace(tmp, out / f"{ds}_scores.json")   # atomic: a reader never sees half a file
+    save()
+
     # ---- generated sets, one at a time
     def score_set(name, per_sim):
         res[name] = {}
@@ -282,13 +295,11 @@ def run(ds, released=None, rollouts=None, ae=None, cap=512, splits=20, n_sims=0,
             del g
             if cache is not None:
                 cache[name] = {"key": key, "res": {str(s): v for s, v in res[name].items()}}
+            save()
+            if on_set:
+                on_set()
 
-    json.dump({"dataset": ds, "S_REF": S_REF, "ae": str(ae), "ae_md5": ae_md5, "epoch": ck.get("epoch"),
-               "ae_cfg": ck["cfg"], "residual": enc.residual, "z_sd_from": z_sd_from,
-               "ae_check": {**check, "per_geometry": {str(s): v for s, v in check["per_geometry"].items()}},
-               "splits": splits, "cap": cap,
-               "res": {k: {str(s): v for s, v in d.items()} for k, d in res.items()}},
-              open(out / f"{ds}_scores.json", "w"), indent=1)
+    save(complete=True)
     groups = geometry_groups(ds, order)
     for gname, gs in groups.items():
         log(f"\n== {ds} {gname}: median over geometries (R = 1 at FE; FD/W2 floor = FE row; SP 1 = FE spread)")

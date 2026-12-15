@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.28 (MiKTeX 25.12) (preloaded format=pdflatex 2026.9.29)  14 DEC 2026 15:12
+This is pdfTeX, Version 3.141592653-2.6-1.40.28 (MiKTeX 25.12) (preloaded format=pdflatex 2026.9.29)  15 DEC 2026 16:54
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -844,63 +844,64 @@ l.82 \end{frontmatter}
                        [1
 
 
-] [2] [3] [4] [5] [6] [7]
-<figures/framework.pdf, id=284, 545.80916pt x 345.43054pt>
+] [2] [3] [4] [5] [6]
+<figures/framework.pdf, id=260, 545.80916pt x 345.43054pt>
 File: figures/framework.pdf Graphic file (type pdf)
 <use figures/framework.pdf>
-Package pdftex.def Info: figures/framework.pdf  used on input line 238.
+Package pdftex.def Info: figures/framework.pdf  used on input line 215.
 (pdftex.def)             Requested size: 390.0pt x 246.83337pt.
-<figures/network.pdf, id=288, 505.36806pt x 617.75795pt>
+ [7] [8 <./figures/framework.pdf>]
+<figures/network.pdf, id=457, 505.36806pt x 617.75795pt>
 File: figures/network.pdf Graphic file (type pdf)
 <use figures/network.pdf>
-Package pdftex.def Info: figures/network.pdf  used on input line 250.
+Package pdftex.def Info: figures/network.pdf  used on input line 227.
 (pdftex.def)             Requested size: 366.60095pt x 448.15054pt.
- [8 <./figures/framework.pdf>] [9 <./figures/network.pdf>] [10] [11] [12] [13]
+ [9] [10 <./figures/network.pdf>] [11] [12] [13]
 Package hyperref Info: bookmark level for unknown algorithm defaults to 0 on in
-put line 338.
+put line 315.
  [14] [15] [16] [17] [18]
-<figures/shell_geometry.pdf, id=808, 449.08577pt x 188.2586pt>
+[19]
+<figures/shell_geometry.pdf, id=800, 449.08577pt x 188.2586pt>
 File: figures/shell_geometry.pdf Graphic file (type pdf)
 <use figures/shell_geometry.pdf>
-Package pdftex.def Info: figures/shell_geometry.pdf  used on input line 482.
+Package pdftex.def Info: figures/shell_geometry.pdf  used on input line 459.
 (pdftex.def)             Requested size: 350.99762pt x 147.1456pt.
-
-[19] [20 <./figures/shell_geometry.pdf>]
-<figures/shell_imperfection.pdf, id=858, 422.49568pt x 284.23552pt>
+ [20] [21 <./figures/shell_geometry.pdf>]
+<figures/shell_imperfection.pdf, id=850, 422.49568pt x 284.23552pt>
 File: figures/shell_imperfection.pdf Graphic file (type pdf)
 <use figures/shell_imperfection.pdf>
-Package pdftex.def Info: figures/shell_imperfection.pdf  used on input line 516
+Package pdftex.def Info: figures/shell_imperfection.pdf  used on input line 493
 .
 (pdftex.def)             Requested size: 390.0pt x 262.38895pt.
-<figures/shell_scatter.pdf, id=859, 445.0802pt x 179.8538pt>
+<figures/shell_scatter.pdf, id=851, 445.0802pt x 179.8538pt>
 File: figures/shell_scatter.pdf Graphic file (type pdf)
 <use figures/shell_scatter.pdf>
-Package pdftex.def Info: figures/shell_scatter.pdf  used on input line 523.
+Package pdftex.def Info: figures/shell_scatter.pdf  used on input line 500.
 (pdftex.def)             Requested size: 390.0pt x 157.59946pt.
- [21 <./figures/shell_imperfection.pdf>] [22 <./figures/shell_scatter.pdf>] [23
-] [24] [25] [26] [27]
-Underfull \hbox (badness 6252) in paragraph at lines 831--831
+ [22 <./figures/shell_imperfection.pdf>] [23 <./figures/shell_scatter.pdf>] [24
+] [25] [26] [27] [28]
+Underfull \hbox (badness 6252) in paragraph at lines 808--808
 []|\T1/cmr/m/n/8 Results per train-ing
  []
 
 
-Underfull \hbox (badness 2005) in paragraph at lines 831--831
+Underfull \hbox (badness 2005) in paragraph at lines 808--808
 []|\T1/cmr/m/n/8 Reference re-sults per
  []
 
 
-Underfull \hbox (badness 4954) in paragraph at lines 831--831
+Underfull \hbox (badness 4954) in paragraph at lines 808--808
 []|\T1/cmr/m/n/8 Generated fields per
  []
 
-[28]
-<figures/eval_sets_aug.png, id=1027, 722.7pt x 332.442pt>
+[29]
+<figures/eval_sets_aug.png, id=1019, 722.7pt x 332.442pt>
 File: figures/eval_sets_aug.png Graphic file (type png)
 <use figures/eval_sets_aug.png>
-Package pdftex.def Info: figures/eval_sets_aug.png  used on input line 845.
+Package pdftex.def Info: figures/eval_sets_aug.png  used on input line 822.
 (pdftex.def)             Requested size: 390.0pt x 179.39932pt.
- (HI-MGN-V.bbl [29] [30 <./figures/eval_sets_aug.png>] [31] [32] [33]
-[34] [35] [36] [37] [38]) [39] (HI-MGN-V.aux)
+ (HI-MGN-V.bbl [30] [31 <./figures/eval_sets_aug.png>] [32] [33] [34]
+[35] [36] [37] [38]) [39] (HI-MGN-V.aux)
  ***********
 LaTeX2e <2025-11-01>
 L3 programming layer <2025-12-24>
@@ -909,13 +910,13 @@ Package rerunfilecheck Info: File `HI-MGN-V.out' has not changed.
 (rerunfilecheck)             Checksum: A63563BF0BC036BDF0C7E103C3C99407;2281.
  ) 
 Here is how much of TeX's memory you used:
- 23193 strings out of 467870
- 428274 string characters out of 5419323
- 834765 words of memory out of 5000000
- 51450 multiletter control sequences out of 15000+600000
- 652551 words of font info for 111 fonts, out of 8000000 for 9000
+ 23173 strings out of 467870
+ 427706 string characters out of 5419323
+ 832823 words of memory out of 5000000
+ 51434 multiletter control sequences out of 15000+600000
+ 654013 words of font info for 113 fonts, out of 8000000 for 9000
  1141 hyphenation exceptions out of 8191
- 84i,14n,104p,1885b,830s stack positions out of 10000i,1000n,20000p,200000b,200000s
+ 84i,14n,104p,2155b,794s stack positions out of 10000i,1000n,20000p,200000b,200000s
 <C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cm
 bx10.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfont
 s/cm/cmbx12.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/
@@ -959,23 +960,25 @@ pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmr9.pfb>
 ers/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/symbols/msbm1
 0.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/s
 ymbols/msbm7.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public
-/cm-super/sfbx1200.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/
-public/cm-super/sfrm0800.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/
-type1/public/cm-super/sfrm1000.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/
-fonts/type1/public/cm-super/sfrm1095.pfb><C:/Users/Lee/AppData/Local/Programs/M
-iKTeX/fonts/type1/public/cm-super/sfrm1200.pfb><C:/Users/Lee/AppData/Local/Prog
-rams/MiKTeX/fonts/type1/public/cm-super/sfrm1728.pfb><C:/Users/Lee/AppData/Loca
-l/Programs/MiKTeX/fonts/type1/public/cm-super/sfti0700.pfb><C:/Users/Lee/AppDat
-a/Local/Programs/MiKTeX/fonts/type1/public/cm-super/sfti1000.pfb><C:/Users/Lee/
-AppData/Local/Programs/MiKTeX/fonts/type1/public/cm-super/sfti1095.pfb><C:/User
-s/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/cm-super/sfti1200.pfb><C
-:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/cm-super/sftt1000.
+/cm-super/sfbx0800.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/
+public/cm-super/sfbx1200.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/
+type1/public/cm-super/sfrm0800.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/
+fonts/type1/public/cm-super/sfrm1000.pfb><C:/Users/Lee/AppData/Local/Programs/M
+iKTeX/fonts/type1/public/cm-super/sfrm1095.pfb><C:/Users/Lee/AppData/Local/Prog
+rams/MiKTeX/fonts/type1/public/cm-super/sfrm1200.pfb><C:/Users/Lee/AppData/Loca
+l/Programs/MiKTeX/fonts/type1/public/cm-super/sfrm1728.pfb><C:/Users/Lee/AppDat
+a/Local/Programs/MiKTeX/fonts/type1/public/cm-super/sfti0700.pfb><C:/Users/Lee/
+AppData/Local/Programs/MiKTeX/fonts/type1/public/cm-super/sfti0800.pfb><C:/User
+s/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/cm-super/sfti1000.pfb><C
+:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/cm-super/sfti1095.
 pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/cm-super/sft
-t1200.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/urw/zapfding/
-uzdr.pfb>
-Output written on HI-MGN-V.pdf (40 pages, 12230894 bytes).
+i1200.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/cm-sup
+er/sftt1000.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/public/
+cm-super/sftt1200.pfb><C:/Users/Lee/AppData/Local/Programs/MiKTeX/fonts/type1/u
+rw/zapfding/uzdr.pfb>
+Output written on HI-MGN-V.pdf (40 pages, 12269252 bytes).
 PDF statistics:
- 1409 PDF objects out of 1440 (max. 8388607)
- 198 named destinations out of 1000 (max. 500000)
+ 1391 PDF objects out of 1440 (max. 8388607)
+ 192 named destinations out of 1000 (max. 500000)
  171 words of extra memory for PDF output out of 10000 (max. 10000000)
 

@@ -63,6 +63,9 @@ def main():
     ap.add_argument("--layers", type=int, default=8, help="message-passing layers in the encoder and in the decoder")
     ap.add_argument("--node-budget", type=int, default=60000)
     ap.add_argument("--batch", type=int, default=0, help="graphs per batch (fixed); 0 = fill up to --node-budget nodes")
+    ap.add_argument("--micro-nodes", type=int, default=0,
+                    help="gradient accumulation: run each batch in chunks of at most this many nodes (a larger graph goes "
+                         "alone), weighted by node count, so the gradient is that of the whole batch. 0 = off")
     ap.add_argument("--lr", type=float, default=5e-4)
     ap.add_argument("--pair-weight", type=float, default=0,
                     help="pair loss: each batch holds pairs of states of one geometry and adds this weight x the mse "
@@ -84,6 +87,8 @@ def main():
     ap.add_argument("--data-dir", default=os.path.join(ROOT, "dataset", "probabilistic"))
     ap.add_argument("--out", default=os.path.join(ROOT, "output", "metric_ae"))
     args = ap.parse_args()
+    if args.micro_nodes and args.pair_weight:
+        ap.error("--micro-nodes would split the pairs of --pair-weight")
     spec = SPECS[args.dataset]
     epochs = args.epochs or spec["epochs"]
     states = args.states or 10 ** 9   # default: every training state of every geometry
@@ -177,22 +182,27 @@ def main():
                     done = True
                     break
                 set_lr(frac)
-            f, s, ef, src, dst, bt, n, reg = batch_of(idx)
-            with torch.autocast(dev.split(":")[0], dtype=amp):
-                rec, _ = model(f, s, ef, src, dst, bt, n, reg)
-            mse = ((rec.float() - f) ** 2).mean()   # logged: the reconstruction mse alone
-            loss = mse
-            if args.pair_weight:
-                ra, rb, xa, xb = pair_halves(rec.float(), f, idx)
-                loss = mse + args.pair_weight * (((ra - rb) - (xa - xb)) ** 2).mean()
             opt.zero_grad(set_to_none=True)
-            scaler.scale(loss).backward()
+            chunks = node_batches(idx, n_nodes, args.micro_nodes) if args.micro_nodes else [idx]
+            total, bmse = sum(int(n_nodes[k]) for k in idx), 0.0
+            for ch in chunks:
+                f, s, ef, src, dst, bt, n, reg = batch_of(ch)
+                with torch.autocast(dev.split(":")[0], dtype=amp):
+                    rec, _ = model(f, s, ef, src, dst, bt, n, reg)
+                mse = ((rec.float() - f) ** 2).mean()   # logged: the reconstruction mse alone
+                loss = mse
+                if args.pair_weight:
+                    ra, rb, xa, xb = pair_halves(rec.float(), f, ch)
+                    loss = mse + args.pair_weight * (((ra - rb) - (xa - xb)) ** 2).mean()
+                w = len(f) / total   # 1 without --micro-nodes
+                scaler.scale(loss * w).backward()
+                bmse += float(mse.detach()) * w
             scaler.unscale_(opt)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             scaler.step(opt); scaler.update()
             if not args.hours:
                 sched.step()
-            tot += float(mse.detach()); nb += 1
+            tot += bmse; nb += 1
             if nb % 200 == 0:
                 print(f"  ep {ep + 1} step {nb}/{per_epoch} mse {tot / nb:.5f} peak "
                       f"{(torch.cuda.max_memory_allocated() / 2**30 if dev != 'cpu' else 0):.1f} GiB [{time.time() - t0:.0f}s]", flush=True)

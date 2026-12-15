@@ -334,7 +334,9 @@ INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\tfm\public\amsfonts\cmext
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\tfm\jknappen\ec\ecrm0800.tfm
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\tfm\jknappen\ec\ecti0700.tfm
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\tfm\adobe\zapfding\pzdr.tfm
+INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\tfm\jknappen\ec\ecti0800.tfm
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\tfm\adobe\zapfding\pzdr.tfm
+INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\tfm\jknappen\ec\ecbx0800.tfm
 INPUT .\figures\framework.pdf
 INPUT .\figures\framework.pdf
 INPUT .\figures\framework.pdf
@@ -470,6 +472,8 @@ INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\amsfonts\sym
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\amsfonts\symbols\msbm10.pfb
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\amsfonts\symbols\msbm7.pfb
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\amsfonts\symbols\msbm7.pfb
+INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfbx0800.pfb
+INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfbx0800.pfb
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfbx1200.pfb
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfbx1200.pfb
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfrm0800.pfb
@@ -484,6 +488,8 @@ INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfr
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfrm1728.pfb
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfti0700.pfb
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfti0700.pfb
+INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfti0800.pfb
+INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfti0800.pfb
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfti1000.pfb
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfti1000.pfb
 INPUT C:\Users\Lee\AppData\Local\Programs\MiKTeX\fonts\type1\public\cm-super\sfti1095.pfb

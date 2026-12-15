@@ -1,0 +1,6 @@
+% The evaluation AE (ruler) of each dataset, path from the repo root. eval_r19.py and ../brief.py read this
+% file; change a line to adopt another AE (its scores go to output/metric_ae/r19/<tag>/, tag from the path,
+% so rulers never overwrite each other). The checkpoint must exist on the node that scores.
+shell output/metric_ae/shell_ae.pt   % 12-14 ruler; fails the AE check (z ignored); r20 s6/s8 candidates
+eflow output/metric_ae/eflow_ae.pt   % 12-14 ruler
+wing  output/metric_ae/wing_ae.pt    % 12-14 ruler; r20 w2/w3/w4 candidates

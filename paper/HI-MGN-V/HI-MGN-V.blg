@@ -13,7 +13,6 @@ Warning--empty pages in goodfellow2014generative
 Warning--empty pages in lipman2023flow
 Warning--empty pages in lienen2024turbdiff
 Warning--empty pages in holmberg2026njord
-Warning--empty pages in minartz2023epns
 Warning--empty pages in perez2018film
 Warning--empty pages in peebles2023dit
 Warning--empty pages in kingma2014vae
@@ -26,45 +25,45 @@ Warning--empty pages in dai2019diagnosing
 Warning--empty pages in rombach2022latent
 Warning--empty pages in kynkaanniemi2019improved
 Warning--empty pages in naeem2020reliable
-You've used 71 entries,
+You've used 65 entries,
             2952 wiz_defined-function locations,
-            1087 strings with 20123 characters,
-and the built_in function-call counts, 23743 in all, are:
-= -- 2160
-> -- 890
-< -- 22
-+ -- 344
-- -- 273
-* -- 1811
-:= -- 3183
-add.period$ -- 87
-call.type$ -- 71
-change.case$ -- 81
+            1052 strings with 18938 characters,
+and the built_in function-call counts, 21914 in all, are:
+= -- 1985
+> -- 824
+< -- 21
++ -- 318
+- -- 253
+* -- 1666
+:= -- 2933
+add.period$ -- 79
+call.type$ -- 65
+change.case$ -- 74
 chr.to.int$ -- 0
-cite$ -- 92
-duplicate$ -- 804
-empty$ -- 2780
-format.name$ -- 343
-if$ -- 6169
+cite$ -- 85
+duplicate$ -- 745
+empty$ -- 2570
+format.name$ -- 317
+if$ -- 5695
 int.to.chr$ -- 0
-int.to.str$ -- 71
-missing$ -- 61
-newline$ -- 276
-num.names$ -- 71
-pop$ -- 586
+int.to.str$ -- 65
+missing$ -- 57
+newline$ -- 252
+num.names$ -- 65
+pop$ -- 539
 preamble$ -- 1
 purify$ -- 0
 quote$ -- 0
-skip$ -- 1468
+skip$ -- 1359
 stack$ -- 0
-substring$ -- 969
-swap$ -- 206
-text.length$ -- 22
+substring$ -- 906
+swap$ -- 192
+text.length$ -- 21
 text.prefix$ -- 0
 top$ -- 0
 type$ -- 0
-warning$ -- 21
-while$ -- 139
-width$ -- 73
-write$ -- 669
-(There were 21 warnings)
+warning$ -- 20
+while$ -- 128
+width$ -- 67
+write$ -- 612
+(There were 20 warnings)

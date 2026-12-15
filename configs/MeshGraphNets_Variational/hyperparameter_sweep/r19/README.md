@@ -61,8 +61,14 @@ scatter s_c (decided 2026-12-11 with the controls of `junk/metric_check/`: this 
 mean-field collapse low, e.g. EllipseFlow P 0.07 / C 0.003, and unlike the leading principal
 components it also sees blurred, noisy or partly garbage fields; coverage catches a dropped mode
 that W2 QoI barely moves). Coverage is computed and printed; whether the paper uses it is still
-open. `brief.py` prints W2 QoI / precision / coverage (R and W2 joint stay in
-`field_scores.json`). Every job is scored as soon
+open. Since 2026-12-15 `brief.py` prints the three paper metrics of
+`metric_pca/score_pca.py` instead (precision / coverage dropped 12-14): **FD** (Frechet distance in
+the modes of a per-geometry PCA of the FE results), **res** (the part of the fields outside those
+modes) and **W2 QoI**, over one ruler per dataset. The modes hold 95 % of the FE seed
+variance. No training and no GPU; every `brief.py` call
+starts it in the background (incremental, output `output/metric_pca/r19/`). It replaces the evaluation
+autoencoder of `metric_ae/` (12-14; kept for reference: it resolved the seed spread on EllipseFlow
+only). The native scores below stay in `field_scores.json` / `spread_w2.json`. Every job is scored as soon
 as its own inference ends; a Shell job's whole-field inference (`fields_shell_*`) runs right
 after it in the same slot.
 
