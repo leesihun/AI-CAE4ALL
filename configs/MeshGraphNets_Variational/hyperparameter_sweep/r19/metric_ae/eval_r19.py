@@ -1,14 +1,22 @@
-"""Score every r19 rollout with the three metrics (R, FD, W2 QoI) of score_sets.py, on a B300 node.
+"""Score every r19 rollout with the r19 metrics of score_sets.py (R, FD (+ mean term, spread), W2 QoI).
 
     CUDA_VISIBLE_DEVICES=<free card> python configs/MeshGraphNets_Variational/hyperparameter_sweep/r19/metric_ae/eval_r19.py \
-        [--node 135] [--datasets shell eflow wing] [--jobs job ...]
+        [--node 135] [--datasets shell eflow wing] [--jobs job ...] \
+        [--ae shell=output/metric_ae/r20/s6/shell_ae.pt wing=output/metric_ae/r20aarl/w4/wing_ae.pt] [--tag NAME]
 
-Needs output/metric_ae/{shell,eflow,wing}_ae.pt (the frozen evaluation AEs, copied from aarl) and the
-rollout_sample*.h5 of every r19 job with save_rollouts true (fields_*shell*, eflow_*, wing_*). Jobs without
-rollouts yet are listed and skipped. Writes output/metric_ae/r19/<dataset>_scores.{json,png} and ends with
-a block to TYPE BACK: per model and seed, median over geometries of R / FD / W2 QoI.
+--ae DATASET=PATH picks the evaluation AE per dataset (default output/metric_ae/<dataset>_ae.pt, the 12-14 rulers).
+Scores go to output/metric_ae/r19/<tag>/<dataset>_scores.{json,png}; the tag defaults to the AE's run directory
+(r20aarl_w4, r20_s6, ...; 'frozen1214' for the default AEs), so rulers never overwrite each other.
+
+Run it again whenever more r19 jobs finish: a job whose rollout files and AE are unchanged is read from
+<dataset>_cache.json, only new or changed jobs are scored (the FE side is recomputed, a few minutes).
+Jobs without rollouts yet are listed and skipped.
+
+Every dataset first gets an AE check on its inference FE results (recon mse vs the seed-to-seed variance;
+adequate at <= 10 %). The summary at the end gives it, then per model and seed the median over geometries of
+R / FD / SP / W2 QoI (SP = latent spread ratio, 1 = FE).
 """
-import argparse, re, sys
+import argparse, json, re, sys
 from pathlib import Path
 
 import numpy as np
@@ -30,22 +38,39 @@ def model_of(job):
     return m
 
 
+def ae_tag(path):
+    p = Path(path).resolve()
+    if p.parent == (ROOT / "output/metric_ae").resolve():
+        return "frozen1214"
+    return f"{p.parent.parent.name}_{p.parent.name}"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--node", help="only this node's jobs (jobs.txt column 1)")
     ap.add_argument("--jobs", nargs="*")
     ap.add_argument("--datasets", nargs="*", default=["shell", "eflow", "wing"])
+    ap.add_argument("--ae", nargs="*", default=[], help="DATASET=PATH of the evaluation AE (default output/metric_ae/<dataset>_ae.pt)")
+    ap.add_argument("--tag", help="output subdirectory (default: from the AE paths)")
     ap.add_argument("--cap", type=int, default=512)
     ap.add_argument("--splits", type=int, default=20)
     ap.add_argument("--node-budget", type=int, default=200000)
+    ap.add_argument("--rescore", action="store_true", help="ignore the cache")
     args = ap.parse_args()
+    aes = {ds: str(ROOT / f"output/metric_ae/{ds}_ae.pt") for ds in SS.SPECS}
+    for kv in args.ae:
+        ds, p = kv.split("=", 1)
+        if ds not in SS.SPECS:
+            sys.exit(f"--ae {kv}: unknown dataset {ds}")
+        aes[ds] = str(p if Path(p).is_absolute() else ROOT / p)
     jobs = [j for j in plots.read_jobs(HERE.parent)
             if (not args.node or j["node"] == args.node) and (not args.jobs or j["job"] in args.jobs)]
-    typed = []
+    summary = []
     for ds in args.datasets:
         spec = SS.SPECS[ds]
-        if not (ROOT / f"output/metric_ae/{ds}_ae.pt").is_file():
-            print(f"{ds}: no output/metric_ae/{ds}_ae.pt, skipped"); typed.append(f"{LETTER[ds]} noAE"); continue
+        if not Path(aes[ds]).is_file():
+            print(f"{ds}: no AE at {aes[ds]}, skipped"); summary.append(f"{LETTER[ds]} noAE"); continue
+        out = ROOT / "output/metric_ae/r19" / (args.tag or ae_tag(aes[ds]))
         sets = {}
         for j in jobs:
             cfg = plots.cfg_values(j["infer"])
@@ -58,27 +83,33 @@ def main():
             else:
                 print(f"  {j['job']}: no rollouts yet in {out_dir}")
         if not sets:
-            typed.append(f"{LETTER[ds]} no rollouts"); continue
-        print(f"== {ds}: {len(sets)} jobs", flush=True)
-        res = SS.run(ds, rollouts=sets, cap=args.cap, splits=args.splits, node_budget=args.node_budget,
-                     out=ROOT / "output/metric_ae/r19" / f"{ds}_scores", log=lambda *x: print(*x, flush=True))
+            summary.append(f"{LETTER[ds]} no rollouts"); continue
+        cache_p = out / f"{ds}_cache.json"
+        cache = {} if args.rescore or not cache_p.is_file() else json.load(open(cache_p))
+        print(f"== {ds}: {len(sets)} jobs, AE {aes[ds]}, out {out}", flush=True)
+        res, chk = SS.run(ds, rollouts=sets, ae=aes[ds], cap=args.cap, splits=args.splits, node_budget=args.node_budget,
+                          out=out, log=lambda *x: print(*x, flush=True), cache=cache)
+        out.mkdir(parents=True, exist_ok=True)
+        json.dump(cache, open(cache_p, "w"))
+        summary.append(f"{LETTER[ds]} AE {ae_tag(aes[ds])} ep{chk['epoch']}: mse {chk['mse']:.3g} = {100 * chk['ratio']:.1f} % of seed var "
+                       f"{chk['var']:.3g} ({'OK' if chk['ok'] else 'NOT ADEQUATE'}), mean-z mse {chk['mse_mean_z']:.3g}, "
+                       f"spread {chk['spread']:.2f}")
         order = sorted(res["FE floor"])
         for gname, gs in SS.geometry_groups(ds, order).items():
             tag = LETTER[ds] + (gname[0] if ds == "eflow" else "")   # Ei / Ee for eflow interp / extrap
             md = lambda per, m: np.median([per[s][m] for s in gs if s in per])
-            fl = res["FE floor"]
-            typed.append(f"{tag} floor {md(fl, 'R'):.2f}/{md(fl, 'FD'):.2f}/{md(fl, 'W2'):.0f} n{len(gs)}")
+            fmt = lambda per: f"{md(per, 'R'):.2f}/{md(per, 'FD'):.2f}/{md(per, 'SP'):.2f}/{md(per, 'W2'):.0f}"
+            summary.append(f"{tag} floor {fmt(res['FE floor'])} n{len(gs)}")
             models = {}
             for job in sorted(sets):
                 if any(s in res.get(job, {}) for s in gs):
                     models.setdefault(model_of(job), []).append(job)
             for m, lst in sorted(models.items()):
-                typed.append(f"{tag} {m} " + " ".join(
-                    f"{md(res[j], 'R'):.2f}/{md(res[j], 'FD'):.2f}/{md(res[j], 'W2'):.0f}" for j in lst))
-    print("\n================ TYPE THIS BACK ================")
-    print("r19 AE  R/FD/W2 per seed (s42 s43 s44), median over geometries; Ei/Ee = eflow interp/extrap")
-    print("\n".join(typed))
-    print("================================================")
+                summary.append(f"{tag} {m} " + " ".join(fmt(res[j]) for j in lst))
+    print("\n================ SUMMARY ================")
+    print("r19 AE scores R/FD/SP/W2 per seed (s42 s43 s44), median over geometries; Ei/Ee = eflow interp/extrap")
+    print("\n".join(summary))
+    print("=========================================")
 
 
 if __name__ == "__main__":
