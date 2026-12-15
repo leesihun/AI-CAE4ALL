@@ -4,7 +4,8 @@
 
 Reads <repo>/dataset/probabilistic/<train h5>; writes <repo>/output/metric_ae/<dataset>_ae.pt
 (model, field normalization, static normalization, training-latent mean/sd) and <dataset>_train.log.
-K states per training geometry are drawn once (seed --seed); each epoch visits all of them.
+Every training state of every geometry by default (--states K: K per geometry, drawn once with --seed);
+each epoch visits all of them.
 The checkpoint is rewritten after every epoch, so a stopped run still leaves a usable model.
 """
 import argparse, math, os, sys, time
@@ -55,7 +56,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", required=True, choices=sorted(SPECS))
     ap.add_argument("--epochs", type=int)
-    ap.add_argument("--states", type=int, help="FE states per training geometry")
+    ap.add_argument("--states", type=int, help="FE states per training geometry (default: all of them; the 12-14 rulers used 8, eflow 5)")
     ap.add_argument("--latent", type=int, default=8, help="latent size (per region with --regions)")
     ap.add_argument("--regions", type=int, default=0,
                     help="regional latent: K anchor regions, z = K x latent (0 = one global z)")
@@ -85,7 +86,7 @@ def main():
     args = ap.parse_args()
     spec = SPECS[args.dataset]
     epochs = args.epochs or spec["epochs"]
-    states = args.states or spec["states"]
+    states = args.states or 10 ** 9   # default: every training state of every geometry
     os.makedirs(args.out, exist_ok=True)
     torch.manual_seed(args.seed); rng = np.random.default_rng(args.seed)
     torch.set_num_threads(8)

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# B300 round 20, node 136: 16 Shell evaluation-AE arms (arms.txt), two per card, the same wall-time
+# B300 round 20, node 136: evaluation-AE arms (arms.txt; a1-a16 Shell, two per card; a17-a20 every
+# training state, incl. Wing and EllipseFlow: ARMS="a17 a18 a19 a20" GPUS="0 1 2 3"), the same wall-time
 # budget each. Why: the r19 Shell AE (latent 8, 20 epochs) ignores z and reconstructs only the
 # shape-mean field (train mse stuck at ~0.60). This round asks which of latent size, batch, seeds per
 # shape, a residual target, depth or luck lets a long run leave that plateau.
@@ -43,7 +44,10 @@ print(LocalSettings.load(Path('.')).resolve_python('meshgraphnets-v', 'meshgraph
 [ "${#ARMS[@]}" -le "${#GPUS[@]}" ] || fail "${#ARMS[@]} arms but ${#GPUS[@]} GPU slots"
 for arm in "${ARMS[@]}"; do [ -n "${SPEC[$arm]:-}" ] || fail "unknown arm $arm"; done
 grep -q residual "$TRAIN" || fail "$TRAIN has no --residual (pull the latest checkout)"
-[ -e dataset/probabilistic/ex3_shell_buckling.h5 ] || fail "missing dataset/probabilistic/ex3_shell_buckling.h5"
+for arm in "${ARMS[@]}"; do
+    f="$(read -r ds _ <<< "${SPEC[$arm]}"; case "$ds" in shell) echo ex3_shell_buckling.h5;; wing) echo ex5_wing.h5;; eflow) echo ex4_ellipseflow.h5;; *) echo "?$ds";; esac)"
+    [ -e "dataset/probabilistic/$f" ] || fail "$arm: missing dataset/probabilistic/$f"
+done
 "$PY" -c "import torch, h5py; assert torch.cuda.is_available(); x = torch.ones(64, 64, device='cuda', dtype=torch.bfloat16); (x @ x).sum().item()" \
     || fail "torch/h5py/GPU check"
 for g in $(printf '%s\n' "${GPUS[@]:0:${#ARMS[@]}}" | sort -un); do
@@ -60,15 +64,16 @@ mkdir -p "$OUT"
 echo "python $PY, ${#ARMS[@]} arms, ${HOURS} h each, out $OUT"
 for i in "${!ARMS[@]}"; do
     arm="${ARMS[$i]}"; g="${GPUS[$i]}"
-    read -r lat bat lr st ck lay seed res <<< "${SPEC[$arm]}"
+    read -r ds lat bat lr st ck lay seed res <<< "${SPEC[$arm]}"
     d="$OUT/$arm"; mkdir -p "$d"
     extra=""
     [ "$ck" = 1 ] && extra="$extra --ckpt"
     [ "$res" = 1 ] && extra="$extra --residual"
-    CUDA_VISIBLE_DEVICES="$g" OMP_NUM_THREADS=4 nohup "$PY" -B "$TRAIN" --dataset shell --hours "$HOURS" \
-        --latent "$lat" --batch "$bat" --lr "$lr" --states "$st" --layers "$lay" --seed "$seed" $extra --out "$d" \
+    [ "$st" != 0 ] && extra="$extra --states $st"   # 0 = every training state (train_ae default)
+    CUDA_VISIBLE_DEVICES="$g" OMP_NUM_THREADS=4 nohup "$PY" -B "$TRAIN" --dataset "$ds" --hours "$HOURS" \
+        --latent "$lat" --batch "$bat" --lr "$lr" --layers "$lay" --seed "$seed" $extra --out "$d" \
         > "$d/stdout.log" 2>&1 < /dev/null &
-    echo "  $arm (latent $lat, batch $bat, lr $lr, seeds $st, layers $lay, seed $seed, residual $res) on GPU $g  pid $!"
+    echo "  $arm ($ds, latent $lat, batch $bat, lr $lr, states $st, layers $lay, seed $seed, residual $res) on GPU $g  pid $!"
 done
 echo "running in the background. progress: tail -f $OUT/<arm>/stdout.log"
 echo "mse per arm: python $HERE/brief.py"
