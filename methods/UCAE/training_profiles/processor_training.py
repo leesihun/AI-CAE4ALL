@@ -338,7 +338,7 @@ def processor_worker(config, config_filename):
                     f.write(f'Elapsed: {time.time() - start_time:.2f}s Epoch {epoch} TrainOpt {train_loss:.4e} '
                             f'{val_str} LR: {current_lr:.4e}\n')
                 if do_val and not last_epoch:
-                    training_check.after_validation(config['log_dir'])
+                    training_check.after_validation(log_file)
 
             if epoch % val_interval == 0 and not last_epoch:
                 save_checkpoint(modelpath, final, ucae, config, epoch, train_loss, valid_loss)
@@ -351,7 +351,7 @@ def processor_worker(config, config_filename):
         save_checkpoint(modelpath, final, ucae, config, epoch, train_loss, valid_loss)
         resume.finish()
         if log_file:
-            training_check.at_end(config['log_dir'])
+            training_check.at_end(log_file)
         print(f'\nTraining finished. Final processor saved at epoch {epoch} ({modelpath})')
     except KeyboardInterrupt:
         print('\nTraining interrupted by user. No final checkpoint written.'

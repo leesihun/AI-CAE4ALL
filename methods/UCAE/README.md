@@ -50,7 +50,8 @@ python misc/sweep.py --stage 1                                                 #
 | `model/processors/ab_upt.py` | Core `ab_upt`: the anchor attention of AB-UPT (arXiv 2502.09692, written new from the paper) with 3D rotary position embedding; no geometry encoder and no branches (the standalone method `methods/AB_UPT` has the encoder) |
 | `model/processors/transolver.py` | Core `transolver`: Transolver-3 slice attention (ported from `methods/Transolver`) |
 | `model/processors/himgn.py`, `himgn_hierarchy.py` | Core `himgn`: hierarchical MeshGraphNets (ported from `methods/MeshGraphNets`, `use_multiscale`); the coarse levels are built per analysis on the CPU |
-| `training_profiles/processor_training.py` | Stage 2 training: samples (one step of one analysis), token statistics, AdamW, warmup + cosine, validation with all nodes, resume |
+| `training_profiles/processor_training.py` | Stage 2 training: samples (one step of one analysis), token statistics, AdamW or Lion (`lion.py`), weight average, warmup + cosine, validation with all nodes, resume |
+| `general_modules/training_check.py` | Did a training go well: report and `loss_curve.png` from the epoch log and `loss_parts.log` (both trainers call it; also a command) |
 | `inference_profiles/prediction.py` | Stage 2 inference: relative L2 of the predicted table A (same metrics as above) beside the encoder-decoder floor |
 | `misc/check_data.py` | Checks new `.h5` files against the storage rules below (reads only) |
 | `misc/sweep.py` | Hyperparameter sweep configs (below) |
@@ -68,10 +69,12 @@ python misc/sweep.py --stage 1                                                 #
 | Loss | `lambda_vbar`, `lambda_ell`, `kl_weight`, `physical_weight`, `physical_start_epoch`, `consistency_weight` (needs `subset_pair`), `presence_weight` |
 | Training | `training_epochs`, `steps_per_epoch`, `warmup_epochs`, `batch_size`, `grad_accum_steps` (one step = `grad_accum_steps` × `batch_size` samples), `learningr`, `weight_decay`, `max_grad_norm`, `use_amp`, `use_compile`, `num_workers`, `prefetch_factor`, `num_threads`, `val_interval`, `val_batches`, `resume_training`, `resume_interval_minutes` |
 | Inference | `inference_output_dir`, `infer_max_analyses`, `infer_max_times`, `infer_chunk_size` |
-| Stage 2 | `encoder_modelpath` (frozen stage-1 checkpoint), `processor` (`ab_upt` \| `transolver` \| `himgn`), `processor_width`, `loss_nodes`; ab_upt and transolver: `processor_layers`, `processor_heads`, `processor_mlp_ratio`; ab_upt: `anchor_nodes`, `anchor_infer_nodes`, `geometry_supernodes`, `geometry_neighbors`; transolver: `transolver_slices`; himgn: `himgn_mp_per_level`, `himgn_clusters`, `processor_checkpointing`. Stage 2 also reads the Common, Data, Training and Inference keys, `augment_rotation`, `augment_shift`, `lambda_vbar`, `lambda_ell`, `physical_weight`, `physical_start_epoch` |
+| Stage 2 | `encoder_modelpath` (frozen stage-1 checkpoint), `processor` (`ab_upt` \| `transolver` \| `himgn`), `processor_width`, `loss_nodes`; ab_upt and transolver: `processor_layers`, `processor_heads`, `processor_mlp_ratio`; ab_upt: `anchor_nodes`, `anchor_infer_nodes`, `geometry_supernodes`, `geometry_neighbors`; transolver: `transolver_slices`; himgn: `himgn_mp_per_level`, `himgn_clusters`, `processor_checkpointing`; optimizer recipe: `optimizer` (`adamw` \| `lion`), `ema_decay` (0 = no weight average). Stage 2 also reads the Common, Data, Training and Inference keys, `augment_rotation`, `augment_shift`, `lambda_vbar`, `lambda_ell`, `physical_weight`, `physical_start_epoch` |
 
 Outputs: `modelpath` (latest model at every `val_interval` epoch and at the end), `log_file_dir` (AI-CAE4ALL epoch
-log: `Elapsed: ...s Epoch k TrainOpt ... Valid ... LR: ...`), `loss_parts.log` beside it (loss terms per table).
+log: `Elapsed: ...s Epoch k TrainOpt ... Valid ... LR: ...`), `loss_parts.log` beside it (loss terms per table),
+`loss_curve.png` (redrawn after every validation) and `training_check.txt` (at the end), see
+[Was the training any good?](#was-the-training-any-good).
 Write `0.0005`, not `5e-4`: the native parser keeps `5e-4` as text and the check rejects it.
 
 ## Data format
@@ -152,7 +155,7 @@ three are not matched in weights.
 | `processor` | Kept from the method | Replaced by the UCAE encoder / decoder | Left out |
 |---|---|---|---|
 | `ab_upt` | geometry encoder (supernode pooling + Transformer block), geometry cross-attention block, anchor attention blocks, RoPE on coordinates x 1000, no LayerNorm before the output layer | point encoder MLP(sincos(position)), linear decoders | surface / volume branches with their cross-branch and branch-specific blocks: an analysis is one node set without a surface label |
-| `transolver` | the Physics-Attention block stack (Transolver-3, `slice_space` kernel) | embedding MLP, placeholder, output head (its LayerNorm is the wrapper's) | kept besides the blocks: `MLP_p`, the position columns of the original embedding MLP, because the blocks see positions nowhere else. Token B holds the coordinates too |
+| `transolver` | the Physics-Attention block stack (Transolver-3, `slice_space` kernel) | embedding MLP (features and positions), placeholder, output head (its LayerNorm is the wrapper's) | nothing of its own reads positions: as in the original they reach the blocks only through the encoder, here token B. Also left out: the `naive` kernel, tiles, the two-stream forwards |
 | `himgn` | edge encoders, GnBlocks on the mesh and the coarse levels, pool and learned unpool (the V-cycle) | node encoder, decoder head | world edges, the other pool / unpool variants; edge inputs are 4 numbers per edge (relative position, length) scaled per analysis instead of 8 with dataset statistics |
 
 | `processor` | Core | Nodes of a training sample | Own keys |
@@ -177,9 +180,28 @@ three are not matched in weights.
   `A` (table A at n+1 predicted from time n) and `A_floor` (the same table only encoded and decoded: the error the
   frozen encoder-decoder alone leaves, which no processor can go below).
 - Configs: `configs/UCAE/stage2/config_{train,predict}_{ab_upt,transolver,himgn}_ucae.txt`. The three training
-  configs differ only in the processor block, the nodes per sample and the output paths (a test checks this), so the
-  processors compare on the same frozen tokens and the same budget. The `ab_upt` block is the reference layout
-  (192 wide, 3 heads, MLP ratio 4, geometry block + 11 blocks, 16,384 anchors in training and at inference).
+  configs differ only in the processor block, the nodes per sample, the optimizer recipe and the output paths (a
+  test checks this), so the processors compare on the same frozen tokens and the same budget. The `ab_upt` block is
+  the reference layout (192 wide, 3 heads, MLP ratio 4, geometry block + 11 blocks, 16,384 anchors in training and
+  at inference).
+- Optimizer recipe: each processor trains with the recipe of its own paper (read from the papers' appendices and
+  official scripts on 2026-12-28; HI-MGN from its own paper and `configs/MeshGraphNets`). Shared by all three:
+  100 epochs x 2,000 steps x 1 analysis = 200,000 updates, linear warmup then cosine per step, the loss. The three
+  papers agree on one sample per step and warmup + cosine.
+
+  | `processor` | `optimizer` | `learningr` | `weight_decay` | `max_grad_norm` | `ema_decay` | `warmup_epochs` | from |
+  |---|---|---|---|---|---|---|---|
+  | `ab_upt` | `lion` | 0.00005 | 0.05 | 1 | 0.9999 | 5 | AB-UPT (arXiv 2502.09692 v4, C.3 / C.5): batch 1 "because it obtains the best accuracy", warmup over 5 %, 500 epochs x 400 samples |
+  | `transolver` | `adamw` | 0.001 | 0.05 | 1 | off | 5 | Transolver-3 (arXiv 2602.04940, A.4): batch 1, warmup over 5 %, 500 epochs x 400 samples; Transolver and Transolver++ use lr 0.001 and batch 1 on ShapeNet-Car / DrivAerNet++ too; no EMA in any of them |
+  | `himgn` | `adamw` | 0.0001 | 0 | 3 | 0.99 | 3 | HI-MGN (training-settings table of its paper): AdamW, lr 1e-4 with linear warmup over 3 epochs and cosine annealing, clipping at 3, EMA 0.99, batch 1; weight decay 0 as in every `config_train_himgn` (the paper lists none) |
+
+  Not followed: mixed precision (AB-UPT float16, Transolver-3 float16 / bf16, HI-MGN bf16; here 32-bit) and the end
+  learning rate 1e-6 of AB-UPT and Transolver-3 (here 0).
+  `ema_decay` > 0 keeps an exponential moving average of the weights, updated after every optimizer step with
+  g = min(`ema_decay`, (1 + t) / (10 + t)) so that the first steps are not held at the random start. Validation,
+  the checkpoint and so `predict` use the averaged weights; a resume state holds both. Leave the key out for no
+  average (the launcher rejects `ema_decay 0`). `training_profiles/lion.py` is the file of `methods/AB_UPT`,
+  written from the published update rule.
 
 Measured on 2026-12-28 with the frozen model `s13_ep200_phys1` (d = 128) on `static`, RTX 2080 SUPER, 32-bit, the
 smallest and the largest validation analysis (15,727 and 36,870 nodes); the encoder adds 0.19 s / 0.44 s per analysis
@@ -207,13 +229,40 @@ Limits (2026-12-28):
   training (a new draw each pass) and at inference (one fixed draw). `anchor_infer_nodes 0` would use every node as an
   anchor, more than in training. There is one branch: the reference model's separate surface and volume branches need
   a surface label, which the files do not have. The geometry points are the anchors, not a separate denser sample as
-  in the reference. The training recipe is the shared one below, not the reference's (Lion, EMA).
+  in the reference. Precision is 32-bit, the reference trains with mixed precision.
 - `transolver`: the slices are built from the nodes of the call, so training on `max_nodes` nodes and inference on
   all nodes differ slightly.
 - `himgn`: the coarse levels start from node 0, so they depend on the numbering of the nodes; a mesh in several parts
   gets one extra coarse node per part without a seed.
-- The budget in the checked-in configs (100 epochs x 1000 steps x 2 analyses, learning rate 0.0005,
-  `physical_start_epoch 5`) is a first choice, not tuned. No long run has been made.
+- The budget in the checked-in configs (100 epochs x 2,000 steps x 1 analysis, `physical_start_epoch 5`) is a first
+  choice, and each recipe is its method's, not tuned for this task. No long run has been made.
+
+### Was the training any good?
+
+Every training (stage 1 and stage 2) leaves beside its log:
+
+- `loss_curve.png`, redrawn after every validation: left the training terms per epoch and the validation /
+  train_fixed loss, right the relative L2 of the physical values behind `phys`, in %;
+- `training_check.txt`, written at the end (and printed): every loss term at five epochs with last / first, and
+  the checks below. Stage 2 also logs `optim` per epoch: the mean gradient norm before clipping and the share of
+  the steps that were clipped.
+
+```bash
+cd methods/UCAE
+python -m general_modules.training_check ../../output/ucae/stage2/ab_upt     # any run folder or log file, at any time
+```
+
+| check | flagged (`[!!]`) when |
+|---|---|
+| finite | a loss is NaN or infinite |
+| fell | a training `v` term ends above 0.5 of its first epoch |
+| jumps | a training `v` or `phys` term rises above 1.5 x the epoch before (after the first 3 epochs) |
+| valid | the last validation loss is more than 10 % above the best one |
+| gap, end | reported only: valid / train_fixed at the end; change of `v` over the last tenth of the epochs |
+
+The limits are rules of thumb. TrainOpt is not compared between epochs, because the physical-value loss joins it
+at `physical_start_epoch`; the terms are. A training that passes has learned something; whether it is good is the
+relative L2 of `mode predict` against its floor.
 
 ## Hyperparameter sweep
 

@@ -117,7 +117,7 @@ def test_node_order():
     with torch.no_grad():
         a, b, moved = m(h, pos), m(h[p], pos[p]), m(h, pos + 1.0)
     assert torch.allclose(a[p], b, atol=1e-5) and rel(b, a[p]) < 1e-5
-    assert rel(moved, a) > 1e-3                                     # and the positions are read
+    assert torch.equal(moved, a)        # `pos` is not read: positions reach the blocks through token B alone
 
 
 @pytest.mark.parametrize("n, width, settings", [

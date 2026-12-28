@@ -94,7 +94,8 @@ started before the rename.
   (`ab_upt` | `transolver` | `himgn`, in `methods/UCAE/model/processors/`): the
   body of that method at the method's own size, standing between the frozen
   UCAE encoder and decoder in place of the method's own (the three are not
-  matched in weights). Nothing is imported from the other methods; the `ab_upt`
+  matched in weights), trained with that method's optimizer recipe (`optimizer`,
+  `ema_decay`; budget and schedule shared). Nothing is imported from the other methods; the `ab_upt`
   core repeats the code of `methods/AB_UPT/model/` word for word and a test in
   each method compares the two, so an edit to one goes to both. Configs in
   `configs/UCAE/stage2/`.
@@ -337,7 +338,7 @@ adds a few training samples under `train/` (underfitting vs generalization gap).
 | SDFFlow | strip of reconstructed or generated shapes beside the STLs |
 | SAR, LDGN | VAE parity per channel; spread histogram for one system |
 | GeometryIngest | `preview` of the first samples (the only output of `inspect`) |
-| UCAE | none (no `test_interval`); per-table losses in `loss_parts.log`, `inference` and `predict` write `results.json` + `summary.txt` |
+| UCAE | no mesh picture (no `test_interval`); `loss_curve.png` after every validation and `training_check.txt` at the end (`general_modules/training_check.py`), per-table losses in `loss_parts.log`; `inference` and `predict` write `results.json` + `summary.txt` |
 
 **The renderer needs triangles**: `edges_to_triangles_*` rebuilds the surface
 from `edge_index`; on quad/hex meshes `quads_to_triangles` splits 4-cycles; with

@@ -12,6 +12,12 @@ an analysis's value = mean over the channels of the table; median / P95 over the
     S2 A: d64 ab <med/P95> tr .. hm .. fl <floor med> | d128 ...
         stage 2: table A at the loaded time predicted from the unloaded one; ab = ab_upt, tr = transolver,
         hm = himgn; fl = the same table only encoded + decoded (the frozen encoder-decoder's floor)
+    fit: d64 s1 <cell> ab <cell> tr <cell> hm <cell> | d128 ...
+        did each training go well (methods/UCAE/general_modules/training_check.py, from the epoch logs): a cell is
+        <first>><last> of the training loss term v (stage 1: of table A), g<valid / train_fixed at the end>, and
+        !<n> when n checks failed (loss not finite, v hardly fell, jumps, validation rose after its best epoch).
+        `python -m general_modules.training_check <run folder>` in methods/UCAE prints the whole report and draws
+        loss_curve.png; every training also leaves both in its folder (training_check.txt).
 
 A cell that is not finished shows its state: q (queued), w (waits for its s1), e<k>/<E> (training epoch),
 s (scoring), F:T / F:S / F:W (training / scoring failed, s1 missing). 'left' = the longest remaining training of
@@ -26,9 +32,27 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from run import JOBS, RUN, config_values, method_path, results_file, scored, trained  # noqa: E402
+from run import ARMS, JOBS, RUN, config_values, method_path, results_file, scored, trained  # noqa: E402
 
 DATASET = 'deformed_abc_v2'
+
+
+def _training_check():
+    """general_modules/training_check.py of the method, loaded by its path (standard library only, no torch)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('ucae_training_check',
+                                                  method_path('general_modules/training_check.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def fit_cell(job):
+    """The training-check cell of a job ('-' before its first epoch)."""
+    try:
+        return _training_check().cell(method_path(config_values(job['train'])['log_file_dir']))
+    except Exception as e:                                           # the block must always print
+        return f'?({type(e).__name__})'
 SHORT = {'ab_upt': 'ab', 'transolver': 'tr', 'himgn': 'hm'}
 
 
@@ -112,15 +136,20 @@ def block():
     s2 = []
     for d in (64, 128):
         cells, floor = [], None
-        for p in ('ab_upt', 'transolver', 'himgn'):
+        for p in ARMS:
             j = next(x for x in JOBS if x['job'] == f's2_d{d}_{p}')
             t = tables(j) if scored(j) else None
             cells.append(f'{SHORT[p]} ' + (pct(t['A']) if t else state_cell(j)))
             if t and floor is None:
                 floor = num(100 * statistics.median(t['A_floor']))
         s2.append(f'd{d} ' + ' '.join(cells) + f" fl {floor or '-'}")
+    fit = []
+    for d in (64, 128):
+        names = [('s1', f's1_d{d}')] + [(SHORT[p], f's2_d{d}_{p}') for p in ARMS]
+        fit.append(f'd{d} ' + ' '.join(f"{short} {fit_cell(next(x for x in JOBS if x['job'] == job))}"
+                                       for short, job in names))
     return '\n'.join(['==== TYPE THIS BACK ====', head, 'S1 A|B: ' + ' '.join(s1), 'S2 A: ' + ' | '.join(s2),
-                      '========================'])
+                      'fit: ' + ' | '.join(fit), '========================'])
 
 
 def jobs_table():

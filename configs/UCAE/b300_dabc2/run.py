@@ -5,7 +5,7 @@
 
 Options:
     --check          only the checks, start nothing
-    --gpus 0,1,2     cards to use (default: all)
+    --gpus 0,2,3     cards to use (default: all but BROKEN_GPUS below, card 1: it is faulty since 2026-12-28)
     --slots N        jobs per card (default 1)
     --jobs a,b       only these jobs (s1_d64, s1_d128, s2_d64_ab_upt, ...); a stage-2 job still waits for its s1
     --stop           start nothing new; the running jobs finish
@@ -18,7 +18,7 @@ Order of work:
   2. the data cache (one process per split, both at once; ~1-3 h the first time, then seconds): it must exist
      before the trainings start, because two trainings that find it missing would write the same file;
   3. eight jobs, one per card: s1_d128 and s1_d64 (stage 1), then, as soon as an s1 checkpoint is final, its three
-     stage-2 jobs. A job = training, then its scoring on deformed_abc_v2_infer.h5 on the same card (stage 1:
+     stage-2 jobs (ARMS: ab_upt, transolver, himgn), so stage 2 is 3 x 2 = 6 jobs on the 7 cards in use. A job = training, then its scoring on deformed_abc_v2_infer.h5 on the same card (stage 1:
      mode inference, stage 2: mode predict).
 
 Running the same command again is always right: finished jobs are skipped, a cut-off training goes on from its last
@@ -52,6 +52,14 @@ DISK_GB = 500          # data cache: at most ~400 GB (train) + 42 GB (infer); th
 LOCK = threading.Lock()
 
 
+ARMS = ('ab_upt', 'transolver', 'himgn')                     # stage-2 jobs per stage-1 model (make_sweep.py)
+# Cards that are never used unless --gpus names them. Card 1 is faulty (user, 2026-12-28). The numbers are the
+# node's own (PCI bus order) and hold only while the node lists all NODE_CARDS cards: if the faulty card is gone
+# from the list, the others have moved up and every listed card is used.
+BROKEN_GPUS = (1,)
+NODE_CARDS = 8
+
+
 def jobs_of_round():
     """[{job, after, train, score}] in start order: a free card takes the first job whose s1 is trained."""
     out = []
@@ -60,7 +68,7 @@ def jobs_of_round():
         out.append(dict(job=s1, after=None, train=CONF / s1 / 'config_train_ucae.txt',
                         score=CONF / s1 / 'config_infer_ucae.txt'))
     for d in (128, 64):
-        for p in ('ab_upt', 'transolver', 'himgn'):
+        for p in ARMS:
             j = f's2_d{d}_{p}'
             out.append(dict(job=j, after=f's1_d{d}', train=CONF / j / 'config_train_processor.txt',
                             score=CONF / j / 'config_predict.txt'))
@@ -121,10 +129,10 @@ def environment(gpu=None):
     return e
 
 
-def tools(py, *args, log=None, **kw):
+def tools(py, *args, log=None, gpu=None, **kw):
     cmd = [py, '-B', str(HERE / 'tools.py'), *map(str, args)]
     if log is None:
-        return subprocess.run(cmd, cwd=str(METHOD), env=environment(), stdout=subprocess.PIPE,
+        return subprocess.run(cmd, cwd=str(METHOD), env=environment(gpu), stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, universal_newlines=True, **kw)
     with open(log, 'w') as f:
         return subprocess.run(cmd, cwd=str(METHOD), env=environment(), stdin=subprocess.DEVNULL, stdout=f,
@@ -325,18 +333,20 @@ def checks(py, jobs):
     if free < want and not ARGS.force:
         die('too little free disk (link output/ucae/b300_dabc2/cache to a larger disk, or --force)')
     print('4. cards (the first CUDA start on a node can take minutes)')
-    try:
-        r = tools(py, 'probe', timeout=900)
+    r = tools(py, 'count', timeout=900)                  # the driver's list; no card is started
+    n = next((int(x) for x in r.stdout.strip().splitlines() if x.strip().isdigit()), 0)
+    if r.returncode or n == 0:
+        die(f'no usable GPU: {r.stdout[-600:]}')
+    gpus = pick_cards(n)
+    try:                                                 # only the cards in use are made visible and started
+        r = tools(py, 'probe', *gpus, gpu=','.join(map(str, gpus)), timeout=900)
     except subprocess.TimeoutExpired:
         die('CUDA did not answer within 15 min')
     lines = r.stdout.strip().splitlines()
-    n = next((int(x) for x in lines if x.strip().isdigit()), 0)
-    if r.returncode or n == 0:
-        die(f'no usable GPU: {r.stdout[-600:]}')
+    seen = next((int(x) for x in lines if x.strip().isdigit()), 0)
     print('  ' + '\n  '.join(x for x in lines if x.startswith('card ')))
-    gpus = [int(g) for g in ARGS.gpus.split(',')] if ARGS.gpus else list(range(n))
-    if any(g >= n for g in gpus):
-        die(f'--gpus {ARGS.gpus}: this node has cards 0-{n - 1}')
+    if r.returncode or seen != len(gpus):
+        die(f'{seen} of the cards {gpus} answer: {r.stdout[-600:]}')
     print('5. UCAE config validator on every config of the round')
     cfgs = [c for j in JOBS for c in (j['train'], j['score'])]
     r = tools(py, 'validate', *cfgs)
@@ -355,6 +365,23 @@ def checks(py, jobs):
             print(r.stdout[-2500:])
             die(f"{j['job']} fails the launcher check (above)")
     return gpus
+
+
+def pick_cards(n):
+    """The cards to use on a node that lists n cards: --gpus as given, else all but BROKEN_GPUS."""
+    if ARGS.gpus:
+        gpus = [int(g) for g in ARGS.gpus.split(',')]
+        if any(g >= n for g in gpus):
+            die(f'--gpus {ARGS.gpus}: this node has cards 0-{n - 1}')
+        return gpus
+    if n != NODE_CARDS:
+        print(f'  the node lists {n} cards, not {NODE_CARDS}: the numbers may have moved, so no card is left out; '
+              'pick cards with --gpus if one of them is faulty')
+        return list(range(n))
+    left_out = [g for g in BROKEN_GPUS if g < n]
+    if left_out:
+        print(f'  not used: card {", ".join(map(str, left_out))} (BROKEN_GPUS in run.py; --gpus picks cards by hand)')
+    return [g for g in range(n) if g not in BROKEN_GPUS]
 
 
 def kill():

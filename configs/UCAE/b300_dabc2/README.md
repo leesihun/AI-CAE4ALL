@@ -1,16 +1,21 @@
-# b300_dabc2: the whole UCAE pipeline on Deformed-ABC v2 (B300, 8 cards)
+# b300_dabc2: the whole UCAE pipeline on Deformed-ABC v2 (B300, 7 of its 8 cards)
 
 Stage 1 (encoder + decoder) at token size `latent_dim` 64 and 128, then stage 2 (processor between the
-frozen encoder and decoder) with each of the three processors on each stage-1 model. Every model is
+frozen encoder and decoder) with each of the three processors on each stage-1 model, so stage 2 is
+3 x 2 = 6 jobs. Card 1 is faulty and is left out: the round runs on the other 7 cards. Every model is
 scored on the inference set `deformed_abc_v2_infer.h5` (4,534 analyses that no training saw).
 
 | job | what | card time |
 | --- | --- | --- |
 | `s1_d128`, `s1_d64` | stage 1, recipe of `sweep/s16_best` (200 epochs x 1000 steps x 16 samples, lr 0.001, bf16 + torch.compile), then `mode inference` | not measured on B300 yet |
-| `s2_d<d>_ab_upt`, `_transolver`, `_himgn` | stage 2 on the frozen `s1_d<d>` (100 epochs x 1000 steps x 2 analyses, lr 0.0005, 32-bit), then `mode predict` | not measured on B300 yet |
+| `s2_d<d>_ab_upt`, `_transolver`, `_himgn` | stage 2 on the frozen `s1_d<d>` (100 epochs x 2,000 steps x 1 analysis, 32-bit, each processor with the optimizer recipe of its own paper), then `mode predict` | not measured on B300 yet |
 
 One job per card: `s1_d128` and `s1_d64` start at once; each stage-2 job starts on a free card as soon as
-its stage-1 checkpoint is final, so six cards wait during stage 1.
+its stage-1 checkpoint is final, so five cards wait during stage 1 and six work during stage 2.
+
+Cards: `run.py` uses every card but `BROKEN_GPUS` (card 1, faulty since 2026-12-28; the numbers are the
+node's own, PCI bus order). If the node lists fewer than 8 cards the numbers may have moved, so it then
+uses every listed card and says so. `--gpus 0,2,3` picks cards by hand.
 
 ## Before the first start
 
@@ -47,6 +52,7 @@ picks cards. Logs: `output/ucae/b300_dabc2/_runner/` (`run.log`, `logs/<job>.<tr
 UCAE dabc2 01-02 10:00 | done 8/8 run 0 F0 | cache done | left ~0h
 S1 A|B: d64 1.23/3.45|2.10/5.00 d128 0.80/1.70|1.00/3.00
 S2 A: d64 ab 2.10/5.00 tr 2.50/6.10 hm 1.90/4.40 fl 1.20 | d128 ab ... fl 0.80
+fit: d64 s1 0.48>2.9e-05 g1.3 ab 0.88>0.02 g1.4 tr 0.9>0.03 g1.2 hm 0.9>0.02 g1.5!1 | d128 s1 ...
 ```
 
 Relative L2 in %, decoded mean and scale, median/P95 over the 4,534 analyses (an analysis's value = mean
@@ -73,4 +79,12 @@ and output paths (`datasets deformed_abc_v2`, `cache_dir ../../output/ucae/b300_
 | `num_workers` | 4 | 8 (stage 1), 12 (stage 2) | himgn builds its coarse levels on the CPU |
 
 The stage-2 budget is the untuned first choice of `configs/UCAE/stage2/` (about five passes over the
-training analyses), the same for all three processors.
+training analyses), the same 200,000 analyses for all three processors. The optimizer recipe is each
+paper's (sources in `methods/UCAE/README.md`): `ab_upt` Lion 5e-5, weight decay 0.05, clipping at 1, EMA
+0.9999, batch 1 (AB-UPT); `transolver` AdamW 1e-3, weight decay 0.05, clipping at 1, batch 1
+(Transolver-3); `himgn` AdamW 1e-4, clipping at 3, EMA 0.99, 3 warmup epochs, batch 1 (HI-MGN).
+
+Did a training go well? The type-back block ends with a `fit:` line (per job: first > last value of the
+training loss term `v`, `g` = validation / fixed training analyses at the end, `!n` = n failed checks).
+Each job folder also gets `loss_curve.png` and `training_check.txt`; `python -m
+general_modules.training_check <job folder>` in `methods/UCAE` prints the full report at any time.

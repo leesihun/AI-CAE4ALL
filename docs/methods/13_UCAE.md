@@ -92,17 +92,30 @@ decks and audits are in `output/ucae/archive/`.
   | `processor` | Core | Nodes of a training sample |
   | --- | --- | --- |
   | `ab_upt` | the body of AB-UPT with the code of `methods/AB_UPT`: geometry encoder, geometry cross-attention block, anchor attention blocks with 3D rotary embedding, in the reference size (192 wide, 3 heads, 12 blocks); one branch | `max_nodes` random nodes, `anchor_nodes` of them anchors (a new random draw in every pass); the reference trains on anchors only |
-  | `transolver` | Transolver-3 slice attention, ported from `methods/Transolver`; keeps a small MLP of the positions | `max_nodes` random nodes |
+  | `transolver` | Transolver-3 slice attention, ported from `methods/Transolver`; the blocks only (positions reach them through token B, as through the embedding MLP in the original) | `max_nodes` random nodes |
   | `himgn` | hierarchical MeshGraphNets, ported from `methods/MeshGraphNets`; coarse levels built per analysis; keeps its edge encoders | all nodes, with the mesh edges |
 
 - [`training_profiles/processor_training.py`](../../methods/UCAE/training_profiles/processor_training.py):
-  one GPU, 32-bit, AdamW with warmup + cosine, one analysis per forward pass,
-  validation on fixed analyses with all nodes, mid-training resume.
+  one GPU, 32-bit, warmup + cosine, one analysis per forward pass,
+  validation on fixed analyses with all nodes, mid-training resume. Each
+  processor trains with the optimizer recipe of its own method (`optimizer`
+  `adamw` | `lion`, `learningr`, `weight_decay`, `max_grad_norm`, `ema_decay`
+  for a moving average of the weights), taken from the papers: `ab_upt` Lion
+  5e-5 with EMA 0.9999 (AB-UPT), `transolver` AdamW 1e-3 with weight decay
+  0.05 (Transolver-3), `himgn` AdamW 1e-4 with EMA 0.99 and clipping at 3
+  (HI-MGN); the budget (200,000 updates of one analysis), the schedule shape
+  and the precision are shared.
+- [`general_modules/training_check.py`](../../methods/UCAE/general_modules/training_check.py):
+  did a training go well. Both trainers draw `loss_curve.png` after every
+  validation and write `training_check.txt` at the end (how far each loss
+  term fell, jumps, validation against its best epoch and against the fixed
+  training analyses); the same as a command for any run folder.
 - [`inference_profiles/prediction.py`](../../methods/UCAE/inference_profiles/prediction.py)
   (`mode predict`): the stage-1 metrics for the predicted table A, beside the
   same table only encoded and decoded (the floor the frozen model leaves).
 - Limits: one step from the true state at n (no rollout over several steps);
-  the budget of the checked-in configs is a first choice, not tuned. Details
+  the budget of the checked-in configs is a first choice and the recipes are
+  the methods' own, not tuned for this task. Details
   and measured speeds: the method README.
 
 ## Tools beside the method

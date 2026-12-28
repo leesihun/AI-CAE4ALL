@@ -4,8 +4,8 @@
 %   token A (physics field now) + token B (coordinates + conditions) -> processor -> token A' -> frozen decoder.
 % Run from methods/UCAE (paths are relative to it). Only the processor is trained.
 % The three files config_train_{ab_upt,transolver,himgn}_ucae.txt differ only in the processor block, the nodes per
-% sample, the optimizer block and the output paths: the same frozen tokens, the same budget (analyses seen,
-% warmup and cosine schedule, 32-bit). Each processor has the size and the optimizer recipe of its own method;
+% sample, the optimizer block (with warmup_epochs) and the output paths: the same frozen tokens, the same
+% budget (analyses seen, warmup + cosine schedule, 32-bit). Each processor has the size and the optimizer recipe of its own method;
 % they are not matched in weights.
 
 model                  ucae
@@ -49,12 +49,15 @@ steps_per_epoch        2000
 warmup_epochs          5
 batch_size             1
 grad_accum_steps       1
-% optimizer recipe = configs/Transolver's: AdamW, lr 1e-3, weight decay 0.05, clipping at 1, EMA 0.99, batch 1
+% optimizer recipe = the Transolver-3 paper's for all its 3D cases (arXiv 2602.04940, A.4): AdamW, lr 1e-3, weight
+% decay 0.05, clipping at 1, batch 1, warmup over 5 % then cosine, 500 epochs x 400 samples = 200,000 updates, as
+% here; no EMA (none in the Transolver papers or codes). Transolver and Transolver++ also use lr 1e-3 and batch 1
+% on meshes of this size (ShapeNet-Car, 32,186 points). Not followed: float16 / bf16, end lr 1e-6 (here 0).
 optimizer              adamw
 learningr              0.001
 weight_decay           0.05
 max_grad_norm          1.0
-ema_decay              0.99    # moving average of the weights per step; validation and the checkpoint use it
+% no ema_decay line: no moving average of the weights (the key is only written when it is on)
 num_workers            4
 prefetch_factor        4
 num_threads            0       # 0 = torch default

@@ -296,9 +296,10 @@ def stage1(folder, out):
     single_training.single_worker(with_defaults(load_config(str(cfg))), str(cfg))
 
 
-CORE_KEYS = {
-    "ab_upt": "max_nodes 96\nanchor_nodes 64\nanchor_infer_nodes 64\ngeometry_supernodes 16\ngeometry_neighbors 4\n",
-    "transolver": "max_nodes 96\n",
+CORE_KEYS = {                # with the kind of recipe of configs/UCAE/stage2: Lion + average, AdamW + average, plain
+    "ab_upt": "max_nodes 96\nanchor_nodes 64\nanchor_infer_nodes 64\ngeometry_supernodes 16\ngeometry_neighbors 4\n"
+              "optimizer lion\nlearningr 0.00005\nema_decay 0.9999\n",
+    "transolver": "max_nodes 96\nema_decay 0.5\n",
     "himgn": "",
 }
 
@@ -326,6 +327,9 @@ def test_train_processor_then_predict(folder, name, extra):
     assert all(np.isfinite(float(e[1])) for e in epochs)
     parts = (folder / "out" / "loss_parts.log").read_text()
     assert "Epoch 0 train v " in parts and "Epoch 2 valid plate loss " in parts and "train_fixed steps" in parts
+    assert re.search(r"^Epoch 2 optim grad \S+ clipped \S+$", parts, re.M)
+    check = (folder / "out" / "training_check.txt").read_text()          # the report at the end of the training
+    assert "3 epochs written of 3" in check and "verdict:" in check and "train v ended at" in check
     ck = torch.load(folder / "out" / "processor.pth", weights_only=False)
     assert ck["stage"] == "processor" and ck["epoch"] == 2 and ck["settings"]["name"] == name and ck["ucae"]["settings"]["d"] == 16
     assert not os.path.exists(f"{out}/processor.pth.resume")
@@ -344,6 +348,89 @@ def test_train_processor_then_predict(folder, name, extra):
         floor, pred = res[key]["A_floor"]["relative"], res[key]["A"]["relative"]
         assert set(floor) == set(pred) and all(np.isfinite(pred[c]).all() for c in pred)
     assert (folder / "out" / "predict" / "summary.txt").read_text().startswith("plate table A predicted")
+
+
+def test_weight_average_and_optimizers():
+    """ema_decay: w_avg <- g w_avg + (1 - g) w with g = min(decay, (1 + t) / (10 + t)); the copy stays in inference
+    mode. optimizer lion: one step moves every weight by lr against the sign of its gradient."""
+    torch.manual_seed(0)
+    p = Processor("transolver", 16, 32, dict(layers=1, heads=2, mlp_ratio=1, slices=4)).train()
+    avg = processor_training.WeightAverage(p, 0.9)
+    assert not avg.model.training and not any(q.requires_grad for q in avg.model.parameters())
+    w0 = p.out.weight.detach().clone()
+    with torch.no_grad():
+        p.out.weight.add_(1.0)
+    avg.update(p)                                                   # t = 1: g = 2 / 11
+    assert torch.allclose(avg.model.out.weight, w0 + 1 - 2 / 11, atol=1e-6)
+    for _ in range(200):
+        avg.update(p)                                               # g has reached the decay 0.9
+    assert avg.updates == 201 and torch.allclose(avg.model.out.weight, w0 + 1, atol=1e-5)
+    other = processor_training.WeightAverage(p, 0.9)
+    other.load(avg.state())                                         # what a resume state carries
+    assert other.updates == 201 and torch.equal(other.model.out.weight, avg.model.out.weight)
+
+    lion = processor_training.build_optimizer(dict(optimizer="lion", learningr=0.01, weight_decay=0.0), p.parameters())
+    adamw = processor_training.build_optimizer(dict(optimizer="adamw", learningr="0.001", weight_decay=0.05),
+                                               p.parameters())
+    assert type(lion).__name__ == "Lion" and isinstance(adamw, torch.optim.AdamW)
+    assert adamw.defaults["lr"] == 1e-3 and adamw.defaults["weight_decay"] == 0.05
+    before = p.in_a.weight.detach().clone()
+    p.in_a.weight.grad = torch.ones_like(before)
+    lion.step()
+    assert torch.allclose(p.in_a.weight, before - 0.01)
+    here = os.path.dirname(os.path.abspath(processor_training.__file__))    # lion.py is the standalone method's file
+    theirs = os.path.join(here, "..", "..", "AB_UPT", "training_profiles", "lion.py")
+    if os.path.exists(theirs):
+        with open(os.path.join(here, "lion.py"), "rb") as a, open(theirs, "rb") as b:
+            assert a.read() == b.read()
+
+
+def test_training_check(tmp_path):
+    """general_modules/training_check.py on a written log: a run whose loss falls passes, one that does not fall, one
+    with a jump and one whose validation loss rises are flagged; a repeated epoch (resume) counts once, the last."""
+    from general_modules import training_check
+
+    def run(name, v, valid=None):
+        d = tmp_path / name
+        d.mkdir()
+        log = ["UCAE training epoch log file", "training_epochs        %d" % len(v), "physical_weight 1.0",
+               "physical_start_epoch 2"]
+        parts = []
+        for k, x in enumerate(v):
+            val = valid[k] if valid else x
+            log.append(f"Elapsed: {60.0 * (k + 1):.2f}s Epoch {k} TrainOpt {x:.4e} Valid {val:.4e} LR: 1.0000e-04")
+            parts += [f"Epoch {k} train v {x:.4e} vbar {x:.4e} ell {x:.4e} phys {x:.4e}",
+                      f"Epoch {k} optim grad 2.0000e+00 clipped 5.0000e-01",
+                      f"Epoch {k} valid plate loss {val:.4e} v {val:.4e} phys {val:.4e}",
+                      f"Epoch {k} train_fixed plate loss {x:.4e} v {x:.4e} phys {x:.4e}"]
+        (d / "train.log").write_text("\n".join(log) + "\n")
+        (d / "loss_parts.log").write_text("\n".join(parts) + "\n")
+        return d
+
+    falling = [2.0 * 0.8 ** k for k in range(20)]
+    good = run("good", falling)
+    lines, failed = training_check.report(good)
+    assert failed == 0 and lines[-1].strip() == "verdict: OK" and "20 epochs written of 20, 1.0 min per epoch" in lines[0]
+    assert training_check.cell(good) == "2>0.029 g1"
+    assert abs(training_check.relative_l2(np.log(1 + 0.25 ** 2)) - 0.25) < 1e-12
+    r = training_check.read(good)
+    assert r["physical_start"] == 2 and r["parts"]["valid plate"]["loss"][19] == pytest.approx(falling[19], rel=1e-3)
+
+    flat = training_check.report(run("flat", [1.0 - 0.01 * k for k in range(20)]))
+    assert flat[1] == 1 and any("hardly fell" in x for x in flat[0])
+    jump = falling[:10] + [5.0] + falling[11:]
+    assert any("2 jumps" in x for x in training_check.report(run("jump", jump))[0])
+    rising = training_check.report(run("rising", falling, valid=falling[:10] + [falling[9] * 1.3 ** k for k in range(10)]))
+    assert rising[1] == 1 and any("rose x" in x for x in rising[0])
+    nan = training_check.report(run("nan", falling[:5] + [float("nan")]))
+    assert nan[1] >= 1 and any("NaN" in x for x in nan[0])
+
+    with open(good / "loss_parts.log", "a") as f:                   # an epoch written again after a resume
+        f.write("Epoch 19 train v 1.0000e-03 vbar 1.0000e-03 ell 1.0000e-03 phys 1.0000e-03\n")
+    assert training_check.read(good)["parts"]["train"]["v"][19] == 1e-3
+    assert training_check.report(tmp_path / "missing")[1] is None and training_check.cell(tmp_path / "missing") == "-"
+    pytest.importorskip("matplotlib")
+    assert os.path.exists(training_check.plot(good)) and (good / "loss_curve.png").stat().st_size > 1000
 
 
 def test_only_the_processor_is_trained(folder):

@@ -43,8 +43,9 @@ def test_checked_in_configs_load():
 
 def test_stage2_configs_differ_only_in_the_processor():
     """The three processors are compared on the same frozen tokens, data, loss and budget. Each has the size of its
-    own method (not matched in weights) and its own nodes per sample."""
-    own = ('modelpath', 'log_file_dir', 'max_nodes', 'loss_nodes')
+    own method (not matched in weights), its own nodes per sample and the optimizer recipe of its own method."""
+    recipe = ('optimizer', 'learningr', 'weight_decay', 'max_grad_norm', 'ema_decay', 'warmup_epochs')
+    own = ('modelpath', 'log_file_dir', 'max_nodes', 'loss_nodes') + recipe
     cfgs = {}
     for name in PROCESSORS:
         cfg = with_defaults(load_config(os.path.join(CONFIGS, 'stage2', f'config_train_{name}_ucae.txt')))
@@ -54,6 +55,14 @@ def test_stage2_configs_differ_only_in_the_processor():
         pred = with_defaults(load_config(os.path.join(CONFIGS, 'stage2', f'config_predict_{name}_ucae.txt')))
         assert pred['mode'] == 'predict' and pred['modelpath'] == cfg['modelpath']
     assert cfgs['ab_upt'] == cfgs['transolver'] == cfgs['himgn']
+    shared = cfgs['ab_upt']                                         # 200,000 analyses, one per optimizer step
+    assert (shared['training_epochs'], shared['steps_per_epoch'], shared['batch_size'],
+            shared['grad_accum_steps']) == (100, 2000, 1, 1)
+    got = {name: tuple(with_defaults(load_config(os.path.join(CONFIGS, 'stage2', f'config_train_{name}_ucae.txt')))[k]
+                       for k in recipe) for name in PROCESSORS}
+    assert got == {'ab_upt': ('lion', 5e-5, 0.05, 1.0, 0.9999, 5),      # the AB-UPT paper
+                   'transolver': ('adamw', 1e-3, 0.05, 1.0, 0, 5),      # the Transolver-3 paper (no EMA)
+                   'himgn': ('adamw', 1e-4, 0.0, 3.0, 0.99, 3)}         # the HI-MGN paper
     ab = with_defaults(load_config(os.path.join(CONFIGS, 'stage2', 'config_train_ab_upt_ucae.txt')))
     # the reference AB-UPT: 192 wide, 3 heads, MLP ratio 4, geometry block + 11 blocks; trained on anchors only and
     # evaluated with the same number of anchors
@@ -74,6 +83,8 @@ def test_stage2_validation_rejects(tmp_path):
                               ('', 'loss_nodes -1', 'loss_nodes'), ('', 'transolver_slices 0', 'transolver_slices'),
                               ('', 'geometry_supernodes -1', 'geometry_supernodes'),
                               ('', 'geometry_neighbors 0', 'geometry_neighbors'),
+                              ('', 'optimizer sgd', 'optimizer must be one of'),
+                              ('', 'ema_decay 1.0', 'ema_decay must be in'),
                               ('', 'himgn_mp_per_level 4 6 8 6', 'himgn_mp_per_level must be 2 L'),
                               ('', 'himgn_clusters 0.1', 'himgn_clusters must be 2 numbers'),
                               ('', 'himgn_mp_per_level 4 8 4\nhimgn_clusters 0.1 100', 'himgn_clusters must be 1')):
@@ -82,6 +93,10 @@ def test_stage2_validation_rejects(tmp_path):
             load_config(write(tmp_path, text))
     one_level = with_defaults(load_config(write(tmp_path, good + 'himgn_mp_per_level 4 8 4\nhimgn_clusters 0.1\n')))
     assert one_level['himgn_mp_per_level'] == [4, 8, 4] and one_level['himgn_clusters'] == [0.1]   # always lists
+    stage1 = good.replace('train_processor', 'train')               # the two keys are the processor trainer's
+    for extra in ('optimizer lion', 'ema_decay 0.99'):
+        with pytest.raises(ValueError, match='train_processor only'):
+            load_config(write(tmp_path, stage1 + extra + '\n'))
     predict = 'model ucae\nmode predict\ngpu_ids -1\ndataset_dir ../d\ndatasets ex10\nmodelpath m.pth\n'
     with pytest.raises(ValueError, match='inference_output_dir is required'):
         load_config(write(tmp_path, predict))

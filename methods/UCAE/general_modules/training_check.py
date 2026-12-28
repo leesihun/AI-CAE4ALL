@@ -83,10 +83,12 @@ def read(run):
         for term, value in zip(t[i::2], t[i + 1::2]):
             kind.setdefault(term, {})[int(t[1])] = _num(value)
     physical = float(keys.get('physical_weight', 0) or 0) > 0
+    name = os.path.basename(os.path.normpath(folder)) or folder
+    if os.path.basename(log) != 'train.log':                         # several logs in one folder: name the file
+        name += '/' + os.path.basename(log)
     return dict(epochs=epochs, parts=parts, total=int(keys['training_epochs']) if 'training_epochs' in keys else None,
                 physical_start=int(keys.get('physical_start_epoch', 0)) if physical else None,
-                resumes=text.count('==== Resume'), name=os.path.basename(os.path.normpath(folder)) or folder,
-                folder=folder)
+                resumes=text.count('==== Resume'), name=name, folder=folder)
 
 
 def relative_l2(phys):
@@ -263,21 +265,21 @@ def plot(run, path=None):
     return path
 
 
-def after_validation(log_dir):
-    """Called by the trainers after a validation: the picture, never an error."""
+def after_validation(log):
+    """Called by the trainers after a validation with their epoch log file: the picture, never an error."""
     try:
-        plot(log_dir)
+        plot(log)
     except Exception as e:
         print(f'loss_curve.png not written ({type(e).__name__}: {e})')
 
 
-def at_end(log_dir):
+def at_end(log):
     """Called by the trainers after the last epoch: picture, report on the console and in training_check.txt."""
     try:
-        after_validation(log_dir)
-        lines, _ = report(log_dir)
+        after_validation(log)
+        lines, _ = report(log)
         print('\n' + '\n'.join(lines))
-        with open(os.path.join(log_dir, 'training_check.txt'), 'w') as f:
+        with open(os.path.join(log_paths(log)[1], 'training_check.txt'), 'w') as f:
             f.write('\n'.join(lines) + '\n')
     except Exception as e:
         print(f'training check not written ({type(e).__name__}: {e})')

@@ -5,8 +5,9 @@
 %   token A (physics field now) + token B (coordinates + conditions) -> processor -> token A' -> frozen decoder.
 % Run from methods/UCAE (paths are relative to it). Only the processor is trained.
 % The three files config_train_{ab_upt,transolver,himgn}_ucae.txt differ only in the processor block, the nodes per
-% sample and the output paths, so the processors compare on the same frozen tokens and the same budget. Each
-% processor has the size of its own method; they are not matched in weights.
+% sample, the optimizer block (with warmup_epochs) and the output paths: the same frozen tokens, the same
+% budget (analyses seen, warmup + cosine schedule, 32-bit). Each processor has the size and the optimizer recipe of its own method;
+% they are not matched in weights.
 
 model                  ucae
 mode                   train_processor
@@ -45,18 +46,24 @@ physical_start_epoch   5
 
 % training: one epoch = steps_per_epoch optimizer steps, a step = batch_size x grad_accum_steps analyses
 training_epochs        100
-steps_per_epoch        1000
-warmup_epochs          1
-batch_size             2
+steps_per_epoch        2000
+warmup_epochs          5
+batch_size             1
 grad_accum_steps       1
-learningr              0.0005
-weight_decay           0.01
+% optimizer recipe = the Transolver-3 paper's for all its 3D cases (arXiv 2602.04940, A.4): AdamW, lr 1e-3, weight
+% decay 0.05, clipping at 1, batch 1, warmup over 5 % then cosine, 500 epochs x 400 samples = 200,000 updates, as
+% here; no EMA (none in the Transolver papers or codes). Transolver and Transolver++ also use lr 1e-3 and batch 1
+% on meshes of this size (ShapeNet-Car, 32,186 points). Not followed: float16 / bf16, end lr 1e-6 (here 0).
+optimizer              adamw
+learningr              0.001
+weight_decay           0.05
 max_grad_norm          1.0
+% no ema_decay line: no moving average of the weights (the key is only written when it is on)
 num_workers            12
 prefetch_factor        4
 num_threads            0       # 0 = torch default
 val_interval           5       # epochs
-val_batches            8       # x batch_size fixed analyses per dataset, all nodes
+val_batches            16      # x batch_size fixed analyses per dataset, all nodes
 infer_chunk_size       131072
 resume_training        True
 resume_interval_minutes 15

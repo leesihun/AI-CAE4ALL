@@ -4,8 +4,8 @@
 %   token A (physics field now) + token B (coordinates + conditions) -> processor -> token A' -> frozen decoder.
 % Run from methods/UCAE (paths are relative to it). Only the processor is trained.
 % The three files config_train_{ab_upt,transolver,himgn}_ucae.txt differ only in the processor block, the nodes per
-% sample, the optimizer block and the output paths: the same frozen tokens, the same budget (analyses seen,
-% warmup and cosine schedule, 32-bit). Each processor has the size and the optimizer recipe of its own method;
+% sample, the optimizer block (with warmup_epochs) and the output paths: the same frozen tokens, the same
+% budget (analyses seen, warmup + cosine schedule, 32-bit). Each processor has the size and the optimizer recipe of its own method;
 % they are not matched in weights.
 
 model                  ucae
@@ -43,10 +43,13 @@ physical_start_epoch   5
 % training: one epoch = steps_per_epoch optimizer steps, a step = batch_size x grad_accum_steps analyses
 training_epochs        100
 steps_per_epoch        2000
-warmup_epochs          5
+warmup_epochs          3       # the HI-MGN paper's (ab_upt and transolver: 5 % = 5)
 batch_size             1
 grad_accum_steps       1
-% optimizer recipe = configs/MeshGraphNets' (HI-MGN): AdamW, lr 1e-4, no weight decay, clipping at 3, EMA 0.99, batch 1
+% optimizer recipe = the HI-MGN paper's (training-settings table of its appendix) and configs/MeshGraphNets
+% config_train_himgn: AdamW, lr 1e-4 with linear warmup over 3 epochs and cosine annealing, gradient norm
+% clipping at 3, EMA 0.99, batch 1; weight decay 0 as in every HI-MGN config (the paper lists none).
+% Not followed: mixed precision (here 32-bit).
 optimizer              adamw
 learningr              0.0001
 weight_decay           0.0
