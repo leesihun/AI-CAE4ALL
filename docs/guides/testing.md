@@ -43,6 +43,7 @@ cd methods/MeshGraphNets             && python -m pytest -q tests/
 cd methods/MeshGraphNets_Variational && python -m pytest -q tests/
 cd methods/Neural_Operator           && python -m pytest -q tests/
 cd methods/Transolver                && python -m pytest -q tests/
+cd methods/AB_UPT                    && python -m pytest -q tests/
 cd methods/SDFFlow                   && python -m pytest -q tests/
 cd methods/SimulGenVAE               && python -m pytest -q tests/
 cd methods/MLP                       && python -m pytest -q tests/

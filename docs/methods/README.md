@@ -22,6 +22,8 @@ contract. When a doc and the code disagree, the code is right.
 | 10 | [10_Geometry_Ingest.md](10_Geometry_Ingest.md) | `geometry_ingest` | `methods/GeometryIngest/` | data prep (not ML) |
 | 11 | [11_MLP.md](11_MLP.md) | `mlp` | `methods/MLP/` | tabular surrogate |
 | 12 | [12_SimulGenVAE.md](12_SimulGenVAE.md) | `simulgenvae` | `methods/SimulGenVAE/` | fixed-geometry hierarchical VAE |
+| 13 | [13_UCAE.md](13_UCAE.md) | `ucae` | `methods/UCAE/` | universal encoder-decoder (stage 1) + processor between them (stage 2) |
+| 14 | [14_AB_UPT.md](14_AB_UPT.md) | `ab_upt` | `methods/AB_UPT/` | anchor-attention transformer (AB-UPT) |
 
 MGN, HI-MGN and BSMS-GNN are one codebase with different configuration. They
 share the building blocks described in

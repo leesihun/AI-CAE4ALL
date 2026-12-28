@@ -90,6 +90,9 @@ class MethodSpec:
     import_modules: tuple[str, ...] = ()
     dataset_kind: str | None = None
     native_probe: bool = True
+    # False for a method whose checkpoints carry no dataset normalization by design
+    # (UCAE normalizes every sample itself), so CHECKPOINT-NORM-001 does not fire.
+    checkpoint_normalization: bool = True
 
     def required_fields(self, model_id: str, mode: str | None) -> frozenset[str]:
         fields = set(self.required_common)

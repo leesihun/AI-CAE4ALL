@@ -197,6 +197,7 @@ STANDALONE_INFERENCE_MODELS = (
     "meshgraphnets",
     "meshgraphnets-v",
     "transolver",
+    "ab_upt",
     "fno",
     "deeponet",
     "point_deeponet",
@@ -216,6 +217,7 @@ _REPOSITORY_MODEL_HINTS = {
     "geometry_generation": "sdfflow",
     "simulgenvae": "simulgenvae",
     "transolver": "transolver",
+    "ab_upt": "ab_upt",
     "mlp": "mlp",
     "fno": "fno",
     "deeponet": "deeponet",
@@ -246,6 +248,8 @@ def _model_from_architecture(model_config: dict[str, Any]) -> str:
         return ""
     if {"slice_num", "attention_kernel"} & keys:
         return "transolver"
+    if {"anchor_nodes", "geometry_supernodes"} & keys:
+        return "ab_upt"
     if {"fno_modes", "fno_hidden_channels"} & keys:
         return "fno"
     if {"point_sensor_count", "point_feature_dim"} & keys:

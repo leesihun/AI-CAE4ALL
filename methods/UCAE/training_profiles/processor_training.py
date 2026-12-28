@@ -1,0 +1,291 @@
+"""Stage 2 (design note 6.2, model/stage2.py): train the processor; encoder and decoder of a stage-1 checkpoint
+(`encoder_modelpath`) stay frozen.
+
+A sample: a dataset drawn with P ~ (its number of analyses)^dataset_sampling_power, an analysis, a step n -> n+1
+(uniform over the stored steps; a static analysis has the one step 0 -> 1, unloaded to loaded):
+table A at n, table B of the step and table A at n+1, each normalized with the statistics of ALL its nodes.
+  processor without mesh (ab_upt, transolver): `max_nodes` random nodes per training sample (0 = all), a block of
+      the fixed random node order from a random start (with use_data_cache one short read per time);
+  processor with mesh (himgn): always all nodes in mesh order, plus what its `prepare` builds from the mesh edges.
+`loss_nodes` > 0: only that many random nodes of the sample enter the loss. Training samples may be seen in another
+frame (augment_rotation, augment_shift), the three tables turned together (augment.augment_step).
+
+One epoch = steps_per_epoch optimizer steps; a step = batch_size x grad_accum_steps samples, one analysis per forward
+pass (gradients added up). Sample number i is fixed by (seed, i), so a resumed run sees the same samples. Warmup then
+cosine to 0, per step; AdamW; 32-bit throughout (use_amp is not used here).
+
+Before the first step the mean and std of the frozen encoder's tokens are measured on TOKEN_STAT_SAMPLES fixed
+training samples and stored in the processor (model/processors: standardized token units).
+
+Every val_interval epochs and at the last epoch, per dataset: the stage-2 loss on val_batches x batch_size fixed
+samples of its <file>_infer.h5 (valid) and of its training file (train_fixed), with ALL nodes and the processor in
+inference mode, never augmented. `phys` in loss_parts.log is the mean over the channels of log(1 + e^2), e = the
+relative L2 of the predicted physics field with the decoded mean and scale. The latest processor is saved then; the
+checkpoint also holds the frozen encoder-decoder, so mode `predict` needs this one file.
+"""
+import os
+import time
+
+import numpy as np
+import torch
+
+from general_modules import data
+from general_modules.augment import augment_step
+from general_modules.batch import make_pack
+from general_modules.names import COORDINATE_INDEX, NAMES
+from general_modules.preprocess import normalize
+from general_modules.resume_state import TrainingResume
+from inference_profiles.reconstruction import load_model
+from model.processors import Processor
+from model.stage2 import StepSample, stage2_loss, token_statistics
+from training_profiles.setup import device_of, init_log_file, open_sets, set_threads
+from training_profiles.single_training import schedule
+
+TOKEN_STAT_SAMPLES = 32
+
+
+def positions(table_b):
+    """(N, 3) float32 from a Normalized table B: (x - mu) / s of the three coordinate channels = sinh(v)."""
+    cols = [int(np.flatnonzero(table_b.names == j)[0]) for j in COORDINATE_INDEX]
+    return np.sinh(table_b.v[:, cols]).astype(np.float32)
+
+
+class StepSampler:
+    """Random stage-2 samples for one processor (`prepare` = its mesh preparation, or None without mesh)."""
+    def __init__(self, sets, prepare=None, max_nodes=0, loss_nodes=0, power=0.0, rotate=False, shift=0.0):
+        self.keys = [k for k, a in sets.items() if a]
+        self.sets = [sets[k] for k in self.keys]
+        self.prepare, self.max_nodes, self.loss_nodes = prepare, max_nodes, loss_nodes
+        self.rotate, self.shift = rotate, shift
+        w = np.array([len(a) for a in self.sets], np.float64) ** power
+        self.p = w / w.sum() if len(w) else w
+
+    def sample(self, rng):
+        analyses = self.sets[rng.choice(len(self.sets), p=self.p)]
+        a = analyses[rng.integers(len(analyses))]
+        return self.build(a, int(rng.integers(a.steps)), rng)
+
+    def build(self, a, n, rng=None, with_target=False):
+        """The step n -> n+1 of analysis a. rng given: a training sample (node subset, frame, loss nodes);
+        rng None: all nodes in mesh order, original frame, every node in the loss (validation, inference).
+        with_target: -> (sample, the Normalized table A at n+1 the loss rows come from, the same table as read)."""
+        train = rng is not None
+        count = self.max_nodes if train and self.prepare is None else 0
+        start = int(rng.integers(a.n_nodes)) if 0 < count < a.n_nodes else 0
+        tables, stats, nodes = a.stage2_step(n, start, count)
+        if train and (self.rotate or self.shift):
+            tables, stats = augment_step(tables, stats, a.step_moments(n), rng, self.rotate, self.shift)
+        now, step, nxt = (normalize(t, nodes, s) for t, s in zip(tables, stats))
+        pos = positions(step)
+        mesh = self.prepare(pos, a.edges()) if self.prepare is not None else None
+        loss_rows = None
+        if train and 0 < self.loss_nodes < nxt.N:
+            loss_rows = np.sort(rng.choice(nxt.N, self.loss_nodes, replace=False))
+            nxt = nxt.select(loss_rows)
+            loss_rows = torch.from_numpy(loss_rows)
+        sample = StepSample(make_pack([now]), make_pack([step]), make_pack([nxt]), torch.from_numpy(pos), loss_rows,
+                            mesh)
+        return (sample, nxt, tables[2]) if with_target else sample
+
+    def fixed(self, seed, count):
+        """{dataset: [count samples with all nodes]}: analysis and step fixed by (seed, dataset number, i)."""
+        out = {}
+        for d, (key, analyses) in enumerate(zip(self.keys, self.sets)):
+            out[key] = []
+            for i in range(count):
+                rng = np.random.default_rng([seed, d, i])
+                a = analyses[rng.integers(len(analyses))]
+                out[key].append(self.build(a, int(rng.integers(a.steps))))
+        return out
+
+
+class Steps(torch.utils.data.Dataset):
+    """Sample number i is fixed by (seed, start + i)."""
+    def __init__(self, sampler, seed, start, stop):
+        self.sampler, self.seed, self.start, self.stop = sampler, seed, start, stop
+
+    def __len__(self):
+        return self.stop - self.start
+
+    def __getitem__(self, i):
+        return self.sampler.sample(np.random.default_rng([self.seed, self.start + i]))
+
+
+def make_loader(sampler, config, start, stop, pin=False):
+    """Samples start ... stop - 1 (sample numbers, not optimizer steps)."""
+    workers = config['num_workers']
+    return torch.utils.data.DataLoader(Steps(sampler, config['seed'], start, stop), batch_size=None, shuffle=False,
+                                       num_workers=workers, persistent_workers=False, pin_memory=pin,
+                                       prefetch_factor=config['prefetch_factor'] if workers else None)
+
+
+def load_frozen(path, device):
+    """The stage-1 model of `path`, in inference mode and without gradients."""
+    ucae = load_model(path, device).eval()
+    ucae.requires_grad_(False)
+    return ucae
+
+
+def save_checkpoint(path, processor, ucae, config, epoch, train_loss, valid_loss):
+    tmp = path + '.tmp'
+    torch.save(dict(stage='processor', processor=processor.state_dict(), settings=processor.settings,
+                    ucae=dict(model=ucae.state_dict(), settings=ucae.settings), names=NAMES, config=config,
+                    epoch=epoch, train_loss=train_loss, valid_loss=valid_loss), tmp)
+    os.replace(tmp, path)
+
+
+def processor_worker(config, config_filename):
+    set_threads(config)
+    device = device_of(config)
+    torch.manual_seed(config['seed'])
+    print(f'Device: {device}  (32-bit)')
+
+    ucae = load_frozen(config['encoder_modelpath'], device)
+    d = ucae.settings['d']
+    print(f"frozen encoder-decoder: {config['encoder_modelpath']}, settings {ucae.settings}")
+    train_sets, val_sets = open_sets(config, 'train'), open_sets(config, 'infer')
+    for k in train_sets:
+        print(f'  {k:5s} {len(train_sets[k]):5d} training, {len(val_sets[k]):4d} validation analyses')
+
+    processor = Processor.from_config(config, d).to(device)
+    print(f'processor {processor.name}: {sum(p.numel() for p in processor.parameters()):,} weights, '
+          f'settings {processor.settings}')
+    opt = torch.optim.AdamW(processor.parameters(), lr=float(config['learningr']),
+                            weight_decay=float(config['weight_decay']))
+    total_epochs, per_epoch = config['training_epochs'], config['steps_per_epoch']
+    per_step = config['batch_size'] * config['grad_accum_steps']          # analyses per optimizer step
+    total, warm = total_epochs * per_epoch, config['warmup_epochs'] * per_epoch
+    scheduler = torch.optim.lr_scheduler.LambdaLR(opt, lambda i: schedule(i, warm, total))
+    lam = dict(lambda_vbar=float(config['lambda_vbar']), lambda_ell=float(config['lambda_ell']),
+               chunk=config['infer_chunk_size'])
+    alpha, alpha_from = float(config['physical_weight']), int(config['physical_start_epoch'])
+    if alpha > 0:
+        print(f'physical-value loss: weight {alpha} from epoch {alpha_from}')
+
+    modelpath = config['modelpath']
+    if os.path.dirname(modelpath):
+        os.makedirs(os.path.dirname(modelpath), exist_ok=True)
+    train_loss = valid_loss = float('nan')
+    start_epoch, elapsed_before = 0, 0.0
+    resume = TrainingResume(config, modelpath, upstream=(config['encoder_modelpath'],))
+    state = resume.load()
+    if state is not None:
+        processor.load_state_dict(state['model'])
+        opt.load_state_dict(state['optimizer'])
+        scheduler.load_state_dict(state['scheduler'])
+        train_loss, valid_loss = state['train_loss'], state['valid_loss']
+        start_epoch, elapsed_before = state['epoch'] + 1, state['elapsed']
+        del state
+
+    log_file = init_log_file(config, config_filename, resumed_at=start_epoch or None)
+    parts_file = os.path.join(config['log_dir'], 'loss_parts.log') if log_file else None
+
+    rotate, shift = config['augment_rotation'], float(config['augment_shift'])
+    if rotate or shift:
+        data.ensure_moments([a for analyses in train_sets.values() for a in analyses])
+    prepare = processor.preparer()
+    max_nodes = 0 if processor.needs_mesh else config['max_nodes']
+    train_sampler = StepSampler(train_sets, prepare, max_nodes, config['loss_nodes'],
+                                config['dataset_sampling_power'], rotate, shift)
+    print(f"nodes per training sample: {max_nodes or 'all'} (loss on {config['loss_nodes'] or 'all of them'}); "
+          f'augmentation: rotation {rotate}, origin shift up to {shift} coordinate scales')
+    print('dataset shares: ' + ', '.join(f'{k} {p:.1%}' for k, p in zip(train_sampler.keys, train_sampler.p)))
+
+    if not start_epoch:                                           # a resumed run has them in its state
+        rng = np.random.default_rng([config['seed'] + 3, 0])
+        with torch.no_grad():
+            stats = token_statistics(ucae, (train_sampler.sample(rng).to(device) for _ in range(TOKEN_STAT_SAMPLES)),
+                                     config['infer_chunk_size'])
+        processor.set_token_statistics(*stats)
+        print(f'token statistics from {TOKEN_STAT_SAMPLES} training samples: std of token A '
+              f'{float(stats[1].mean()):.3g}, of token B {float(stats[3].mean()):.3g} (mean over the {d} numbers)')
+
+    n_fixed = config['val_batches'] * config['batch_size']
+    val_data = StepSampler(val_sets, prepare).fixed(config['seed'] + 1, n_fixed) if n_fixed else {}
+    train_check = StepSampler(train_sets, prepare).fixed(config['seed'] + 2, n_fixed) if val_data else {}
+    has_val = bool(val_data)
+    if not has_val:
+        print('no validation analyses: Valid skipped, checkpoint = latest epoch')
+
+    def mean_loss(samples):
+        out = [stage2_loss(ucae, processor, s.to(device), **lam) for s in samples]
+        return dict(loss=sum(float(v) for v, _ in out) / len(out),
+                    **{k: sum(float(p[k]) for _, p in out) / len(out) for k in out[0][1]})
+
+    def validate():
+        """-> (mean over datasets of the validation loss, {dataset: parts}, {dataset: parts of train_fixed})."""
+        processor.eval()
+        with torch.no_grad():
+            val = {k: mean_loss(s) for k, s in val_data.items()}
+            fit = {k: mean_loss(s) for k, s in train_check.items()}
+        processor.train()
+        return float(np.mean([v['loss'] for v in val.values()])), val, fit
+
+    def write_parts(epoch, kind, parts):
+        if parts_file:
+            with open(parts_file, 'a') as f:
+                f.write(f'Epoch {epoch} {kind} ' + ' '.join(f'{k} {v:.4e}' for k, v in parts.items()) + '\n')
+
+    print('\n' + '=' * 60 + '\nStarting training loop...\n' + '=' * 60 + '\n')
+    start_time = time.time() - elapsed_before
+    val_interval = config['val_interval']
+    processor.train()
+    samples = iter(make_loader(train_sampler, config, start_epoch * per_epoch * per_step, total * per_step,
+                               pin=device.type == 'cuda'))
+    resume.restore_rng()
+    epoch = start_epoch - 1
+    try:
+        for epoch in range(start_epoch, total_epochs):
+            sums, count = None, 0
+            current_lr = opt.param_groups[0]['lr']
+            physical = alpha if epoch >= alpha_from else 0.0
+            for _ in range(per_epoch):
+                opt.zero_grad(set_to_none=True)
+                for _ in range(per_step):                                # one analysis per forward pass
+                    sample = next(samples).to(device, non_blocking=True)
+                    loss, parts = stage2_loss(ucae, processor, sample, **lam, physical_weight=physical)
+                    (loss / per_step).backward()
+                    row = torch.stack([loss.detach()] + [p.detach() for p in parts.values()])
+                    sums = row if sums is None else sums + row
+                    count += 1
+                torch.nn.utils.clip_grad_norm_(processor.parameters(), float(config['max_grad_norm']))
+                opt.step()
+                scheduler.step()
+            means = (sums / count).tolist()
+            train_loss = means[0]
+            write_parts(epoch, 'train', dict(zip(parts, means[1:])))
+
+            last_epoch = epoch == total_epochs - 1
+            do_val = has_val and (epoch % val_interval == 0 or last_epoch)
+            if do_val:
+                valid_loss, val, fit = validate()
+                for k in val:
+                    write_parts(epoch, f'valid {k}', val[k])
+                    if k in fit:
+                        write_parts(epoch, f'train_fixed {k}', fit[k])
+                print(f'Epoch {epoch}/{total_epochs} TrainOpt: {train_loss:.2e} Valid: {valid_loss:.2e} '
+                      f'LR: {current_lr:.2e}')
+                print('  valid / train_fixed per dataset (loss, phys): ' + '  '.join(
+                    f"{k} {val[k]['loss']:.2e}, {val[k]['phys']:.2e} / {fit[k]['loss']:.2e}, {fit[k]['phys']:.2e}"
+                    for k in val))
+            else:
+                print(f'Epoch {epoch}/{total_epochs} TrainOpt: {train_loss:.2e} LR: {current_lr:.2e}')
+            if log_file:
+                with open(log_file, 'a') as f:
+                    val_str = f'Valid {valid_loss:.4e}' if do_val else 'Valid skipped'
+                    f.write(f'Elapsed: {time.time() - start_time:.2f}s Epoch {epoch} TrainOpt {train_loss:.4e} '
+                            f'{val_str} LR: {current_lr:.4e}\n')
+
+            if epoch % val_interval == 0 and not last_epoch:
+                save_checkpoint(modelpath, processor, ucae, config, epoch, train_loss, valid_loss)
+            if resume.due(epoch, total_epochs):
+                resume.save({'epoch': epoch, 'model': processor.state_dict(), 'optimizer': opt.state_dict(),
+                             'scheduler': scheduler.state_dict(), 'train_loss': train_loss,
+                             'valid_loss': valid_loss, 'elapsed': time.time() - start_time})
+
+        save_checkpoint(modelpath, processor, ucae, config, epoch, train_loss, valid_loss)
+        resume.finish()
+        print(f'\nTraining finished. Final processor saved at epoch {epoch} ({modelpath})')
+    except KeyboardInterrupt:
+        print('\nTraining interrupted by user. No final checkpoint written.'
+              + (f' Resume state: {resume.path}' if resume.enabled and os.path.exists(resume.path) else ''))

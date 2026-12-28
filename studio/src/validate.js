@@ -99,7 +99,7 @@ export function inferenceModel(node) {
 // not record (latent_dim_end, lc_filter, num_filter_enc, ...), so their
 // non-training modes still require the model block that owns those values.
 export const STANDALONE_INFERENCE_MODEL_IDS = [
-  "meshgraphnets", "meshgraphnets-v", "transolver", "fno", "deeponet", "point_deeponet", "mlp"
+  "meshgraphnets", "meshgraphnets-v", "transolver", "ab_upt", "fno", "deeponet", "point_deeponet", "mlp"
 ];
 const STANDALONE_INFERENCE_MODELS = new Set(STANDALONE_INFERENCE_MODEL_IDS);
 

@@ -536,7 +536,7 @@ function isStatementRow(node, key) {
  * family) only so a saved graph's leftover value surfaces to be cleared.
  */
 const INFERENCE_KEY_FAMILIES = {
-  infer_chunk_size: ["transolver"],
+  infer_chunk_size: ["transolver", "ab_upt"],
   infer_query_chunk_size: ["fno", "deeponet", "point_deeponet"],
   inference_samples: ["meshgraphnets-v"],
   inference_batch_size: ["meshgraphnets-v"],

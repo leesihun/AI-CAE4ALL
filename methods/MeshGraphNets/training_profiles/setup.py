@@ -6,6 +6,7 @@ avoid maintaining duplicate dataset/model/optimizer/checkpoint logic.
 """
 
 import os
+import random
 import time
 from pathlib import Path
 
@@ -17,6 +18,27 @@ from general_modules.grouped_split import split_ratios
 from model.MeshGraphNets import MeshGraphNets
 from training_profiles.amp import describe_amp, resolve_amp_dtype
 from training_profiles.training_loop import build_ema_model
+
+
+# ---------------------------------------------------------------------------
+# Random streams
+# ---------------------------------------------------------------------------
+
+def seed_training(config, rank: int = 0) -> int:
+    """Seed initial weights, batch order and noise; return the seed used.
+
+    `training_seed` defaults to `split_seed`. Runs that differ only in
+    `training_seed` share the train/val/test split, so they are repeats of one
+    experiment. `rank` shifts the stream so that DDP ranks draw different noise.
+    """
+    seed = int(config.get('training_seed', config.get('split_seed', 42)))
+    stream = seed + int(rank)
+    random.seed(stream)
+    np.random.seed(stream % 2**32)
+    torch.manual_seed(stream)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(stream)
+    return seed
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,62 @@
+% AB-UPT CPU smoke test, inference half: reads the checkpoint of config_train_ab_upt.txt (run that first).
+% Data: ex8 elasticity (972 nodes per sample, static, 1 output channel); 2 epochs x 20 batches.
+% Exercises anchors + queries, the geometry encoder, checkpoint writing and the periodic picture.
+% Run from methods/AB_UPT:  python AB_UPT_main.py --config ../../configs/AB_UPT/smoke/config_train_ab_upt.txt
+%   then the paired config_infer_ab_upt.txt.
+
+model                            ab_upt
+mode                             inference
+gpu_ids                          -1
+split_seed                       42
+dataset_dir                      ../../dataset/deterministic/ex8_elasticity.h5
+infer_dataset                    ../../dataset/deterministic/ex8_elasticity_infer.h5
+modelpath                        ../../output/ab_upt/smoke/model.pth
+log_file_dir                     ../../output/ab_upt/smoke/train.log
+inference_output_dir             ../../output/ab_upt/smoke/infer
+infer_timesteps                  1
+input_var                        1
+output_var                       1
+cond_var                         0
+feature_loss_weights             1
+use_node_types                   False
+positional_features              0
+time_integration                 ar_ot
+training_epochs                  2
+max_train_batches                20
+batch_size                       2
+learningr                        0.001
+weight_decay                     0.05
+warmup_epochs                    1
+num_workers                      0
+grad_accum_steps                 1
+std_noise                        0.0
+use_amp                          False
+use_checkpointing                False
+use_ema                          True
+ema_decay                        0.99
+use_parallel_stats               False
+val_interval                     1
+test_interval                    1
+test_batch_idx                   0
+plot_feature_idx                 0
+display_trainset                 True
+display_testset                  True
+write_preprocessing              False
+coordinate_normalization         centered_isotropic
+coordinate_scale                 1000
+latent_dim                       48
+num_heads                        4
+mlp_ratio                        2
+num_layers                       2
+decoder_norm                     False
+anchor_nodes                     256
+query_nodes                      128
+anchor_infer_nodes               256
+infer_chunk_size                 300
+geometry_supernodes              64
+geometry_neighbors               8
+geometry_radius                  0
+geometry_blocks                  1
+optimizer                        adamw
+write_test_predictions           False
+max_grad_norm                    1

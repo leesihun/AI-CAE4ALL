@@ -42,11 +42,22 @@ def json_safe(value: Any) -> Any:
     return str(value)
 
 
+def absolute(path: Path | str) -> Path:
+    """Absolute, `..`-free path that does NOT follow links.
+
+    `dataset/` and `output/` may be junctions to another drive (both point
+    into F: since 2026-12-23). `Path.resolve()` follows them, so a file
+    under `dataset/` looked like it was outside SUITE_ROOT and got
+    refused. Containment is judged on the path as the repository spells it.
+    """
+    return Path(os.path.abspath(path))
+
+
 def relative(path: Path) -> str:
     try:
-        return path.resolve().relative_to(SUITE_ROOT).as_posix()
+        return absolute(path).relative_to(SUITE_ROOT).as_posix()
     except ValueError:
-        return str(path.resolve())
+        return str(absolute(path))
 
 
 def slug(value: str, default: str = "studio") -> str:
@@ -58,9 +69,9 @@ def safe_repo_path(raw: str, roots: tuple[Path, ...] | None = None) -> Path:
     # Every caller hands over an already-decoded string (parse_qs values, JSON
     # bodies, catalog records). Unquoting again turned a real file named
     # `run%201.h5` into `run 1.h5` and made it unreachable.
-    path = (SUITE_ROOT / raw).resolve()
-    allowed = roots or (SUITE_ROOT,)
-    if not any(path == root.resolve() or root.resolve() in path.parents for root in allowed):
+    path = absolute(SUITE_ROOT / raw)
+    allowed = tuple(absolute(root) for root in (roots or (SUITE_ROOT,)))
+    if not any(path == root or root in path.parents for root in allowed):
         raise ValueError("Path is outside the allowed AI-CAE4ALL roots.")
     return path
 

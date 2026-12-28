@@ -22,6 +22,7 @@ from training_profiles.setup import (
     log_model_summary,
     release_hierarchy_cache,
     save_checkpoint,
+    seed_training,
 )
 from training_profiles.ar_rollout import ar_rt_enabled
 from training_profiles.training_loop import (
@@ -100,6 +101,12 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
     if rank == 0:
         print("\nLoading dataset...")
     split_seed = int(config.get('split_seed', 42))
+    # Without the key a DDP run keeps its former unseeded weights and sampler 0.
+    sampler_seed = 0
+    if 'training_seed' in config:
+        sampler_seed = seed_training(config, rank)
+        if rank == 0:
+            print(f'Training RNG seed: {sampler_seed} (+ rank)')
     train_dataset, val_dataset, test_dataset = build_dataset_splits(config, split_seed)
     if torch.cuda.is_available() and rank == 0:
         print(f'After dataset load: {torch.cuda.memory_allocated()/1e9:.2f}GB')
@@ -114,7 +121,8 @@ def _train_worker_inner(rank, world_size, config, gpu_ids, config_filename):
     # Create distributed samplers
     if rank == 0:
         print("\nCreating dataloaders (distributed train, rank-0 eval)...")
-    train_sampler = DistributedSampler(train_dataset, num_replicas=world_size, rank=rank, shuffle=True)
+    train_sampler = DistributedSampler(train_dataset, num_replicas=world_size, rank=rank, shuffle=True,
+                                       seed=sampler_seed)
 
     # Create dataloaders
     num_workers = int(config.get('num_workers', 0))

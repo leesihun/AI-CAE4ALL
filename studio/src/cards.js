@@ -165,6 +165,12 @@ function modelRows(node) {
     if (rows.length && value(node, "num_heads")) rows[rows.length - 1][1] += ` × ${value(node, "num_heads")}`;
     add("slices", "slice_num");
     add("latent width", "latent_dim");
+  } else if (id === "ab_upt") {
+    add("layers × heads", "num_layers");
+    if (rows.length && value(node, "num_heads")) rows[rows.length - 1][1] += ` × ${value(node, "num_heads")}`;
+    add("anchors", "anchor_nodes");
+    add("supernodes", "geometry_supernodes");
+    add("latent width", "latent_dim");
   } else if (id === "fno") {
     add("layers", "fno_layers"); add("modes", "fno_modes"); add("width", "fno_hidden_channels");
   } else if (id === "deeponet") {

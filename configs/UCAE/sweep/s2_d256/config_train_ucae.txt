@@ -1,0 +1,48 @@
+% sweep stage 2, run d256: {'learningr': 0.0005, 'latent_dim': 256} (written by methods/UCAE/misc/sweep.py)
+% structural - UCAE stage 1 (encoder + decoder, reconstruction of table A and table B).
+% Design: paper/methodology/encoder_decoder_design.md. Run from methods/UCAE (paths are relative to it).
+% dataset_dir is a FOLDER: <file>.h5 = training, <file>_infer.h5 = validation (datasets names the files).
+% latent_dim, encoder_blocks, decoder_blocks, head_size, lambda_ell are placeholders until the sweep
+% (configs/UCAE/sweep, written by methods/UCAE/misc/sweep.py).
+
+model                  ucae
+mode                   train
+gpu_ids                0
+seed                   0
+dataset_dir            ../../dataset/foundation_model/structural
+datasets               static                  # file stems: <name>.h5, <name>_infer.h5
+cache_dir              D:/ucae_cache/structural    # uncompressed copy, ~48 GB for static
+use_data_cache         True    # uncompressed copy + statistics in cache_dir, written once
+dataset_sampling_power 0.5     # P(dataset) ~ (number of analyses)^0.5; 0 = equal, 1 = proportional
+modelpath              ../../output/ucae/sweep/s2_d256/model.pth
+log_file_dir           ../../output/ucae/sweep/s2_d256/train.log
+max_nodes              512     # random nodes kept per sample (0 = all); statistics use all nodes
+time0_share            0.02    # share of samples at time 0 (unloaded)
+
+% network
+latent_dim             256    # d = token size
+encoder_blocks         2       # L
+decoder_blocks         2       # M
+head_size              16      # heads h = d / head_size
+
+% loss
+lambda_vbar            1.0
+lambda_ell             10.0
+
+% training: one epoch = steps_per_epoch optimizer steps
+training_epochs        100
+steps_per_epoch        1000
+warmup_epochs          1
+batch_size             8       # samples per batch (one table A + one table B each)
+grad_accum_steps       2       # one step = 2 x 8 = 16 samples
+learningr              0.0005
+weight_decay           0.01
+max_grad_norm          1.0
+use_amp                False   # True = bf16 inside the network (input and output layers stay 32-bit)
+num_workers            4
+prefetch_factor        4
+num_threads            0       # 0 = torch default
+val_interval           5       # epochs
+val_batches            8
+resume_training        True
+resume_interval_minutes 15

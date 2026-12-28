@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import tempfile
 import threading
 import types
@@ -454,7 +455,7 @@ class PreviewInputTests(unittest.TestCase):
                 hdf5_sample(path, "99", 3, 0)
 
     def test_safe_repo_path_does_not_decode_twice(self) -> None:
-        self.assertEqual(safe_repo_path("dataset/run%201.h5"), (SUITE_ROOT / "dataset" / "run%201.h5").resolve())
+        self.assertEqual(safe_repo_path("dataset/run%201.h5"), Path(os.path.abspath(SUITE_ROOT / "dataset" / "run%201.h5")))
 
     def test_directory_geometry_scan_is_capped(self) -> None:
         from studio_backend.geometry_preview import _geometry_paths

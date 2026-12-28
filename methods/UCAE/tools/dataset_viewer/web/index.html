@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>데이터셋 뷰어</title><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><h1>데이터셋 뷰어</h1><label>데이터셋 <select id="ds"></select></label><nav><button data-tab="one" class="on">3D</button><button data-tab="table">변수 표</button><button data-tab="tree">파일 구조</button><button data-tab="sum">요약</button></nav><span id="note"></span><button id="reload" title="새로 끝난 해석을 목록에 넣습니다">새로 고침</button><button id="theme" title="밝은 화면 / 어두운 화면">화면 색</button></header>
+<main id="main">
+ <aside id="left">
+  <div class="filters"><input id="find" type="search" placeholder="종류, 하중, 재료 검색" aria-label="검색"><select id="f-kind" aria-label="종류"></select><div class="two"><select id="f-split" aria-label="분할"></select><select id="f-mat" aria-label="재료"></select></div><div class="two"><select id="f-moved" aria-label="받침 이동"></select><select id="f-hist" aria-label="시간 이력"></select></div><div class="count"><span id="count"></span><button id="clear">필터 지우기</button></div></div>
+  <div id="list" tabindex="0" role="listbox" aria-label="표본 목록"><div id="pad"></div></div>
+ </aside>
+ <section id="mid">
+  <div class="bar"><label>색 <select id="mode"></select></label><label>단면 <select id="cut"><option value="">없음</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label><input id="cutat" type="range" min="0" max="1000" value="500" aria-label="단면 위치" hidden><button id="cutside" hidden>반대쪽</button><label id="slabl" hidden data-tip="단면 위치에서 한 겹만 보여줍니다"><input id="slab" type="checkbox"> 한 층만</label><label id="deforml" hidden data-tip="결과 변위만큼 형상을 옮겨서 보여줍니다">변형 <select id="deform"><option value="off">없음</option><option value="true">실제 크기 (×1)</option><option value="auto">확대</option><option value="more">더 확대</option></select></label><label id="apartl" hidden>파트 벌리기 <input id="apart" type="range" min="0" max="100" value="0"></label><span id="parts"></span><label id="edgesl"><input id="edges" type="checkbox" checked> 요소 선</label><label id="arrowsl"><input id="arrows" type="checkbox" checked> 화살표</label><label id="bcl" hidden><input id="bcs" type="checkbox" checked> 경계 조건</label><label id="clipl" hidden data-tip="양 끝 0.5 %의 값을 같은 색으로 묶어 색 범위를 좁힙니다"><input id="clip" type="checkbox"> 99% 색 범위</label><label id="psizel" hidden>점 크기 <input id="psize" type="range" min="0" max="100" value="50"></label><span class="views"><button data-v="iso">전체</button><button data-v="x">X</button><button data-v="y">Y</button><button data-v="z">Z</button></span></div>
+  <div id="stage"><canvas id="gl"></canvas><canvas id="triad" width="150" height="150"></canvas><div id="legend"></div><div id="tip" hidden></div><div id="wait" hidden>읽는 중</div></div>
+  <div id="time" hidden></div>
+ </section>
+ <aside id="right"></aside>
+ <section id="table" hidden></section>
+ <section id="tree" hidden></section>
+ <section id="sum" hidden></section>
+</main>
+<div id="hover" hidden></div>
+<script type="module" src="app.js"></script>
+</body></html>

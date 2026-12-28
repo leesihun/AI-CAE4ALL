@@ -839,8 +839,15 @@ or come within `band x` its diagonal of zero, dilates by one block, decodes the
 active blocks' dense points exactly and trilinearly interpolates the rest (sign
 preserved). For a 1-Lipschitz SDF the Marching Cubes surface is identical to the
 dense one; `tests/test_banded_decoding.py` pins that on spheres, thin walls and a
-1.3x-steep field. At 256 / stride 5 (255 = 5 x 51) the bracket-like test field
-evaluates ~22% of the grid; the real-decoder wall time is not yet measured.
+1.3x-steep field. **It only skips anything when `band x` block diagonal is
+below the VAE's `clamp_dist`** (0.1): the decoder is trained on SDF targets
+clamped to +-0.1, so far from the surface it saturates near 0.1 and every block
+whose threshold exceeds that stays active. Measured on trained decoders (RTX
+3090): ex1 brackets at 256 / stride 5 / band 1.5 (threshold 0.102) skipped no
+block and ran 0.88x of dense; at stride 3 (0.061) it evaluated 13.2% of the grid,
+2.5 s vs 11.0 s (4.4x), identical meshes on all 50 shapes -- use stride 3 at 256.
+DrivAerNet++ cars at 512 / stride 7 / band 1.5 (0.071) evaluated 9.4% of the
+grid, 5.7x faster than dense (15.6 s vs 89 s), identical meshes.
 `sdf_min`/`sdf_max` in the generation info become approximate, and
 `decode_fraction` is recorded. It applies to every `generate` call of the run,
 verify included.
@@ -896,7 +903,11 @@ model is kept; one printed line says so), `vae_best_modelpath` /
 reconstruction test draws training shapes, and the FM generation picture
 already falls back to training shapes. `mode optimize` reads no split.
 `scripts/gen_metrics.py --train_ratio` (default 1.0) rebuilds the split; at
-1.0 its `valtest` reference is skipped.
+1.0 its `valtest` reference is skipped. `--num_points` (default 2048) sets the
+surface points per shape -- raise it on fixed-frame sets whose shapes differ by
+less than the 2048-point resampling noise (DrivAerNet++ cars) -- and `--tag`
+suffixes the output files; `gen_metrics<tag>_per_sample.json` holds the
+per-sample and per-reference nearest distances for histograms.
 
 **Encoder point budget -- `num_encoder_points` 6144 of the stored 8192.** The
 per-shape draw is `rng.choice(stored, num_encoder_points, replace=False)`, so

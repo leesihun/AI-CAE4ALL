@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -36,9 +37,9 @@ run_rollout(config, str(config_path))
 
 def _relative(path: Path, suite_root: Path) -> str:
     try:
-        return path.resolve().relative_to(suite_root).as_posix()
+        return Path(os.path.abspath(path)).relative_to(suite_root).as_posix()
     except ValueError:
-        return str(path.resolve())
+        return str(Path(os.path.abspath(path)))
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -163,7 +164,9 @@ def analyze_geometry(
     rejection gates apply unchanged. This function performs no FEA.
     """
     started = time.perf_counter()
-    suite_root, stl_path, output_dir = (Path(item).resolve() for item in (suite_root, stl_path, output_dir))
+    # abspath, not resolve(): output/ is a junction to F: (2026-12-23), and
+    # resolve() would move these paths outside suite_root.
+    suite_root, stl_path, output_dir = (Path(os.path.abspath(item)) for item in (suite_root, stl_path, output_dir))
     graph_nodes = int(graph_nodes)
     if not 1500 <= graph_nodes <= 10000:
         raise ValueError("Surface graph node target must be between 1500 and 10000.")

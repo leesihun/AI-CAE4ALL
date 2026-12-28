@@ -1,0 +1,79 @@
+% deterministic/ex7 - ab_upt: the AB-UPT counterpart of configs/Transolver/deterministic/ex7/baseline/config_infer_transolver3.txt.
+% Same data, split, time scheme, budget and visualization keys; only the model block differs.
+% Field storage order (0-based): input -> output -> conditioner -> partNo.
+% input [0:3]: x_coord, y_coord, z_coord
+% output/state [3:]: velocity_x, velocity_y, pressure, nu_t
+% conditioner: u_inf_x, u_inf_y, sdf, normal_x, normal_y
+% partNo: partNo
+% Static state input is zero; temporal input is current state and target is next-state delta.
+% Reference: AB-UPT, https://arxiv.org/abs/2502.09692 (deviations: methods/AB_UPT/README.md).
+% Data and budget notes as in the Transolver file (configs/campaigns/dataset_matrix/README.md).
+% No source HDF5 writes. Checkpoints are created by the paired training config.
+
+model                            ab_upt
+mode                             inference
+gpu_ids                          3
+split_seed                       42
+dataset_dir                      ../../dataset/deterministic/ex7_airfrans.h5
+infer_dataset                    ../../dataset/deterministic/ex7_airfrans_infer.h5
+modelpath                        ../../output/ab_upt/deterministic/ex7/baseline/model.pth
+log_file_dir                     ../../output/ab_upt/deterministic/ex7/baseline/train.log
+inference_output_dir             ../../output/ab_upt/deterministic/ex7/baseline/infer
+infer_timesteps                  1
+input_var                        4
+output_var                       4
+cond_var                         5
+feature_loss_weights             1, 1, 1, 1
+use_node_types                   True
+positional_features              4
+time_integration                 ar_ot
+training_epochs                  500
+batch_size                       1
+learningr                        0.001
+weight_decay                     0.05
+warmup_epochs                    25
+num_workers                      2
+prefetch_factor                  2
+grad_accum_steps                 1
+augment_geometry                 False
+std_noise                        0.0
+use_amp                          False
+use_checkpointing                True
+use_ema                          True
+ema_decay                        0.99
+use_parallel_stats               False
+val_interval                     5
+test_interval                    50
+test_batch_idx                   0, 1
+plot_feature_idx                 0
+display_trainset                 True
+display_testset                  True
+write_preprocessing              False
+% AB-UPT model. Two branches as in the paper: node type 1 (the ~1k airfoil-surface nodes) is the surface
+%   branch, every other node the volume branch; the geometry encoder reads the surface nodes. Paper block
+%   (d 192, 3 heads, MLP x4); geometry block + 6 physics blocks per branch = (self, cross-branch) x 2 +
+%   2 self, the last one branch-specific (the paper: 12 blocks, the last 2-6 branch-specific); 4.31M
+%   parameters vs Transolver 3.87M. Surface: every node is an anchor (0) and a supernode (2048 >= ~1k);
+%   volume: 16384 anchors per step, the paper's count (9 % of a mesh); inference 16384 volume anchors,
+%   every node predicted. Loss on the anchors (query_nodes 0), the paper's choice.
+coordinate_normalization         centered_isotropic
+coordinate_scale                 1000
+latent_dim                       192
+num_heads                        3
+mlp_ratio                        4
+num_layers                       6
+surface_node_types               1
+cross_branch_blocks              2
+branch_specific_blocks           1
+decoder_norm                     False
+anchor_nodes                     0, 16384
+query_nodes                      0
+anchor_infer_nodes               0, 16384
+infer_chunk_size                 8192
+geometry_supernodes              2048
+geometry_neighbors               16
+geometry_radius                  0
+geometry_blocks                  1
+optimizer                        adamw
+write_test_predictions           True
+max_grad_norm                    1

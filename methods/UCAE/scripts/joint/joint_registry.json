@@ -1,0 +1,274 @@
+{
+ "datasets": {
+  "riemann2d": {
+   "type": "grid2d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "ieu2d_gauss": {
+   "type": "grid2d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "awa2d_layer": {
+   "type": "grid2d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "alc2d_sin": {
+   "type": "grid2d",
+   "role": "heldout",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "shear3d": {
+   "type": "grid3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "well_mhd64": {
+   "type": "grid3d",
+   "role": "heldout",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "awa2d_csin": {
+   "type": "mesh2d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "hea2d_lsin": {
+   "type": "mesh2d",
+   "role": "heldout",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "nasa_crm": {
+   "type": "surface3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "drivaernet": {
+   "type": "surface3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "superwing": {
+   "type": "surface3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "pdebench_cns2d": {
+   "type": "grid2d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "gencfd_tg3d": {
+   "type": "grid3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "gencfd_cloudshock3d": {
+   "type": "grid3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "well_tgc64": {
+   "type": "grid3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "gaot_naca2412": {
+   "type": "mesh2d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "olbc_sqh_linear": {
+   "type": "mesh2d",
+   "role": "train",
+   "sample_weight": 0.5,
+   "train_exclude": null
+  },
+  "olbc_sqh_rubber": {
+   "type": "mesh2d",
+   "role": "train",
+   "sample_weight": 0.5,
+   "train_exclude": {
+    "members": [
+     300018,
+     300039,
+     300214,
+     300311,
+     300321,
+     300343,
+     300542,
+     300597,
+     300612,
+     300712,
+     301160,
+     301193,
+     301206,
+     301350,
+     301354,
+     301700,
+     301790,
+     302045,
+     302080,
+     302207,
+     302257,
+     302276,
+     302312,
+     302349,
+     302578,
+     302621,
+     302826,
+     302911,
+     302920,
+     302975,
+     303010,
+     303051,
+     303114,
+     303154,
+     303174,
+     303193,
+     303195,
+     303273,
+     303300,
+     303430,
+     303554,
+     303586,
+     303718,
+     303836,
+     303843,
+     303853,
+     303922,
+     304088,
+     304113,
+     304245,
+     304256,
+     304318,
+     304437,
+     304454,
+     304479,
+     304502,
+     304506,
+     304659,
+     304737,
+     305026,
+     305119,
+     305160,
+     305241,
+     305285,
+     305339,
+     305457,
+     305489,
+     305645,
+     305697,
+     305742,
+     305792,
+     305913,
+     305951,
+     306061,
+     306068,
+     306107,
+     306161,
+     306254,
+     306399,
+     306414,
+     306424,
+     306531,
+     306571,
+     306572,
+     306596,
+     306629,
+     306773,
+     306930,
+     307051,
+     307072,
+     307315,
+     307318,
+     307335,
+     307531,
+     307621,
+     307893,
+     307926,
+     308102,
+     308107
+    ]
+   }
+  },
+  "airfrans": {
+   "type": "mesh2d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "emmi_wing_surf": {
+   "type": "surface3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "emmi_wing_vol": {
+   "type": "volume3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "hiliftaeroml_surf": {
+   "type": "surface3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "hiliftaeroml_vol": {
+   "type": "volume3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "superwing_vol": {
+   "type": "volume3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "drivaerml_surf": {
+   "type": "surface3d",
+   "role": "heldout",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "drivaerml_vol": {
+   "type": "volume3d",
+   "role": "heldout",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "shift_crash": {
+   "type": "surface3d",
+   "role": "train",
+   "sample_weight": null,
+   "train_exclude": null
+  },
+  "shift_pump": {
+   "type": "surface3d",
+   "role": "heldout",
+   "sample_weight": null,
+   "train_exclude": null
+  }
+ }
+}

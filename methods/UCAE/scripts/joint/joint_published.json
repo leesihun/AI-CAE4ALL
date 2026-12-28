@@ -1,0 +1,226 @@
+{
+ "riemann2d": {
+  "label": "RiemannCurved",
+  "heldout": false,
+  "bits": 1.44,
+  "ariadne": 4.06,
+  "continuous": 3.33,
+  "fields_only": 4.0
+ },
+ "ieu2d_gauss": {
+  "label": "IEU Gauss",
+  "heldout": false,
+  "bits": 1.44,
+  "ariadne": 0.446,
+  "continuous": 0.288,
+  "fields_only": 0.441
+ },
+ "awa2d_layer": {
+  "label": "Acoustic, layered",
+  "heldout": false,
+  "bits": 1.44,
+  "ariadne": 0.486,
+  "continuous": 0.413,
+  "fields_only": 0.487
+ },
+ "pdebench_cns2d": {
+  "label": "PDEBench CNS",
+  "heldout": false,
+  "bits": 1.44,
+  "ariadne": 0.399,
+  "continuous": 0.319,
+  "fields_only": 0.388
+ },
+ "alc2d_sin": {
+  "label": "Allen--Cahn",
+  "heldout": true,
+  "bits": 1.44,
+  "ariadne": 0.56,
+  "continuous": 0.397,
+  "fields_only": 0.532
+ },
+ "shear3d": {
+  "label": "Cylindrical shear",
+  "heldout": false,
+  "bits": 2.88,
+  "ariadne": 5.32,
+  "continuous": 4.04,
+  "fields_only": 5.11
+ },
+ "gencfd_tg3d": {
+  "label": "Taylor--Green (GenCFD)",
+  "heldout": false,
+  "bits": 2.88,
+  "ariadne": 5.49,
+  "continuous": 4.1,
+  "fields_only": 5.5
+ },
+ "gencfd_cloudshock3d": {
+  "label": "Cloud--shock",
+  "heldout": false,
+  "bits": 2.88,
+  "ariadne": 2.13,
+  "continuous": 1.74,
+  "fields_only": 1.98
+ },
+ "well_tgc64": {
+  "label": "The Well, gravity cooling",
+  "heldout": false,
+  "bits": 2.88,
+  "ariadne": 2.0,
+  "continuous": 1.59,
+  "fields_only": 1.97
+ },
+ "well_mhd64": {
+  "label": "The Well MHD",
+  "heldout": true,
+  "bits": 2.88,
+  "ariadne": 4.76,
+  "continuous": 3.53,
+  "fields_only": 4.75
+ },
+ "awa2d_csin": {
+  "label": "Acoustic, disk",
+  "heldout": false,
+  "bits": 1.19,
+  "ariadne": 3.4,
+  "continuous": 3.01,
+  "fields_only": 3.29
+ },
+ "gaot_naca2412": {
+  "label": "NACA 2412 (GAOT)",
+  "heldout": false,
+  "bits": 1.63,
+  "ariadne": 0.235,
+  "continuous": 0.21,
+  "fields_only": 0.229
+ },
+ "olbc_sqh_linear": {
+  "label": "Elasticity, linear",
+  "heldout": false,
+  "bits": 1.75,
+  "ariadne": 1.24,
+  "continuous": 1.07,
+  "fields_only": 1.18
+ },
+ "olbc_sqh_rubber": {
+  "label": "Elasticity, rubber",
+  "heldout": false,
+  "bits": 1.75,
+  "ariadne": 3.82,
+  "continuous": 3.66,
+  "fields_only": 3.55
+ },
+ "airfrans": {
+  "label": "AirfRANS",
+  "heldout": false,
+  "bits": 1.54,
+  "ariadne": 0.976,
+  "continuous": 0.982,
+  "fields_only": 0.943
+ },
+ "hea2d_lsin": {
+  "label": "Heat, L-domain",
+  "heldout": true,
+  "bits": 1.26,
+  "ariadne": 0.851,
+  "continuous": 0.627,
+  "fields_only": 0.835
+ },
+ "nasa_crm": {
+  "label": "NASA CRM",
+  "heldout": false,
+  "bits": 1.95,
+  "ariadne": 4.64,
+  "continuous": 4.25,
+  "fields_only": 4.35
+ },
+ "drivaernet": {
+  "label": "DrivAerNet++",
+  "heldout": false,
+  "bits": 1.62,
+  "ariadne": 3.69,
+  "continuous": 3.34,
+  "fields_only": 3.7
+ },
+ "superwing": {
+  "label": "SuperWing",
+  "heldout": false,
+  "bits": 1.91,
+  "ariadne": 3.64,
+  "continuous": 3.19,
+  "fields_only": 3.4
+ },
+ "emmi_wing_surf": {
+  "label": "Emmi-Wing surface",
+  "heldout": false,
+  "bits": 1.42,
+  "ariadne": 1.28,
+  "continuous": 1.19,
+  "fields_only": 1.25
+ },
+ "hiliftaeroml_surf": {
+  "label": "HiLiftAeroML surface",
+  "heldout": false,
+  "bits": 1.96,
+  "ariadne": 6.59,
+  "continuous": 6.18,
+  "fields_only": 6.43
+ },
+ "shift_crash": {
+  "label": "SHIFT crash",
+  "heldout": false,
+  "bits": 2.29,
+  "ariadne": 13.5,
+  "continuous": 13.1,
+  "fields_only": 13.7
+ },
+ "shift_pump": {
+  "label": "SHIFT pump",
+  "heldout": true,
+  "bits": 2.09,
+  "ariadne": 11.0,
+  "continuous": 10.1,
+  "fields_only": 11.5
+ },
+ "drivaerml_surf": {
+  "label": "DrivAerML surface",
+  "heldout": true,
+  "bits": 2.23,
+  "ariadne": 12.9,
+  "continuous": 12.2,
+  "fields_only": 13.0
+ },
+ "emmi_wing_vol": {
+  "label": "Emmi-Wing volume",
+  "heldout": false,
+  "bits": 2.51,
+  "ariadne": 1.94,
+  "continuous": 1.8,
+  "fields_only": 1.89
+ },
+ "hiliftaeroml_vol": {
+  "label": "HiLiftAeroML volume",
+  "heldout": false,
+  "bits": 2.52,
+  "ariadne": 3.7,
+  "continuous": 3.52,
+  "fields_only": 3.63
+ },
+ "superwing_vol": {
+  "label": "SuperWing volume",
+  "heldout": false,
+  "bits": 2.39,
+  "ariadne": 6.71,
+  "continuous": 6.33,
+  "fields_only": 6.52
+ },
+ "drivaerml_vol": {
+  "label": "DrivAerML volume",
+  "heldout": true,
+  "bits": 2.77,
+  "ariadne": 9.9,
+  "continuous": 9.4,
+  "fields_only": 10.1
+ }
+}

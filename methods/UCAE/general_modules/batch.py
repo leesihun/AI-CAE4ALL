@@ -1,0 +1,135 @@
+"""Batching: all tables of one kind (A or B) of a batch, flattened to node rows for the channel attention.
+
+Nodes are the batch dimension of the channel attention: one row = one node of one table, its channels on a padded
+channel axis with a mask (row_mask = Boolean B). Nodes without any value in a table are skipped for that table.
+Every channel of every table gets one global channel index (ch_*), used for the channel vector c_k, for the decoder's
+channel mean over I_k and for the loss.
+"""
+from dataclasses import dataclass, fields
+
+import numpy as np
+import torch
+
+
+@dataclass
+class Pack:
+    ch_name: torch.Tensor       # (C,) long  closed-name index j(k) of every channel
+    ch_vbar: torch.Tensor       # (C,) float mean input vbar_k
+    ch_ell: torch.Tensor        # (C,) float scale input ell_k
+    ch_table: torch.Tensor      # (C,) long  table of the channel (0 ... T-1)
+    table_sample: torch.Tensor   # (T,) long  sample of the table
+    row_ch: torch.Tensor        # (R, Kmax) long  global channel index of every slot (padding: 0, masked)
+    row_v: torch.Tensor          # (R, Kmax) float normalized values v_ik (0 where masked)
+    row_mask: torch.Tensor       # (R, Kmax) bool  B_ik (False = no value or padding)
+    row_table: torch.Tensor      # (R,) long  table of the row
+    row_node: torch.Tensor       # (R,) long  node index of the row within its table
+
+    @property
+    def n_tables(self):
+        return len(self.table_sample)
+
+    @property
+    def n_rows(self):
+        return self.row_v.shape[0]
+
+    def to(self, device, non_blocking=False):
+        return Pack(**{f.name: getattr(self, f.name).to(device, non_blocking=non_blocking) for f in fields(self)})
+
+    def pin_memory(self):
+        """Called by the DataLoader with pin_memory=True (faster, asynchronous copies to the GPU)."""
+        return Pack(**{f.name: getattr(self, f.name).pin_memory() for f in fields(self)})
+
+    def rows(self, start, stop):
+        """The rows start ... stop-1 (channel tensors unchanged); used to run the encoder in chunks."""
+        out = {f.name: getattr(self, f.name) for f in fields(self)}
+        for name in ("row_ch", "row_v", "row_mask", "row_table", "row_node"):
+            out[name] = out[name][start:stop]
+        return Pack(**out)
+
+
+def make_pack(tables, table_sample=None):
+    """tables: list of Normalized (one kind, A or B). table_sample: sample index of every table (default 0, 1, ...)."""
+    T = len(tables)
+    table_sample = np.arange(T) if table_sample is None else np.asarray(table_sample)
+    kmax = max(t.K for t in tables)
+    keeps = [t.B.any(1) for t in tables]
+    R = int(sum(k.sum() for k in keeps))
+    row_ch = np.zeros((R, kmax), np.int64)
+    row_v = np.zeros((R, kmax), np.float32)
+    row_mask = np.zeros((R, kmax), bool)
+    row_table = np.zeros(R, np.int64)
+    row_node = np.zeros(R, np.int64)
+    names, vbar, ell, ch_table = [], [], [], []
+    r = c = 0
+    for t, (tab, keep) in enumerate(zip(tables, keeps)):
+        n, K = int(keep.sum()), tab.K
+        nodes = np.flatnonzero(keep)
+        row_ch[r:r + n, :K] = c + np.arange(K)
+        row_v[r:r + n, :K] = np.where(tab.B[nodes], tab.v[nodes], 0.0)
+        row_mask[r:r + n, :K] = tab.B[nodes]
+        row_table[r:r + n] = t
+        row_node[r:r + n] = nodes
+        names.append(tab.names)
+        vbar.append(tab.vbar)
+        ell.append(tab.ell)
+        ch_table.append(np.full(K, t))
+        r += n
+        c += K
+    cat = np.concatenate
+    return Pack(torch.from_numpy(cat(names).astype(np.int64)), torch.from_numpy(cat(vbar).astype(np.float32)),
+                torch.from_numpy(cat(ell).astype(np.float32)), torch.from_numpy(cat(ch_table).astype(np.int64)),
+                torch.from_numpy(table_sample.astype(np.int64)), torch.from_numpy(row_ch), torch.from_numpy(row_v),
+                torch.from_numpy(row_mask), torch.from_numpy(row_table), torch.from_numpy(row_node))
+
+
+@dataclass
+class Batch:
+    """S samples: pack_a holds their tables A, pack_b their tables B. With subset_pair also pack_s, a subset view of
+    every table A (same nodes, fewer channels), and pair_slot (R_s, Kmax_s): for every slot of pack_s the flat index
+    into pack_a's (R, Kmax) arrays of the same node and channel (0 at padding)."""
+    pack_a: Pack
+    pack_b: Pack
+    n_samples: int
+    pack_s: Pack = None
+    pair_slot: torch.Tensor = None
+
+    def to(self, device, non_blocking=False):
+        return Batch(self.pack_a.to(device, non_blocking), self.pack_b.to(device, non_blocking), self.n_samples,
+                     None if self.pack_s is None else self.pack_s.to(device, non_blocking),
+                     None if self.pair_slot is None else self.pair_slot.to(device, non_blocking=non_blocking))
+
+    def pin_memory(self):
+        return Batch(self.pack_a.pin_memory(), self.pack_b.pin_memory(), self.n_samples,
+                     None if self.pack_s is None else self.pack_s.pin_memory(),
+                     None if self.pair_slot is None else self.pair_slot.pin_memory())
+
+
+def pair_slots(full_tables, sub_tables, pack_full, pack_sub):
+    """(R_s, Kmax_s) long: flat index into pack_full's (R, Kmax) of the same node and channel as every slot of pack_sub.
+    Every subset table has a subset of the channels of its full table (same nodes, same statistics)."""
+    kmax = pack_full.row_v.shape[1]
+    out = np.zeros(tuple(pack_sub.row_v.shape), np.int64)
+    rt_f, rn_f = pack_full.row_table.numpy(), pack_full.row_node.numpy()
+    rt_s, rn_s = pack_sub.row_table.numpy(), pack_sub.row_node.numpy()
+    for t, (full, sub) in enumerate(zip(full_tables, sub_tables)):
+        row_of = np.full(full.N, -1, np.int64)
+        mine = rt_f == t
+        row_of[rn_f[mine]] = np.flatnonzero(mine)
+        position = {int(j): k for k, j in enumerate(full.names)}
+        slot = np.array([position[int(j)] for j in sub.names], np.int64)
+        rows_s = np.flatnonzero(rt_s == t)
+        rows_f = row_of[rn_s[rows_s]]
+        assert (rows_f >= 0).all(), "a node of the subset view is missing in the full view"
+        out[rows_s, :sub.K] = rows_f[:, None] * kmax + slot[None, :]
+    return torch.from_numpy(out)
+
+
+def make_batch(samples):
+    """samples: list of (Normalized table A, Normalized table B) or, with subset_pair, of
+    (table A, table B, subset view of table A)."""
+    pack_a, pack_b = make_pack([s[0] for s in samples]), make_pack([s[1] for s in samples])
+    if len(samples[0]) == 2:
+        return Batch(pack_a, pack_b, len(samples))
+    full, subs = [s[0] for s in samples], [s[2] for s in samples]
+    pack_s = make_pack(subs)
+    return Batch(pack_a, pack_b, len(samples), pack_s, pair_slots(full, subs, pack_a, pack_s))

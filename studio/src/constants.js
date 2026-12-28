@@ -30,12 +30,14 @@ export const TYPE_META = {
 
 export const KEY_CATALOGS = {
   mlp: keys(`activation batch_size checkpoint_interval dataset_dir dropout ema_decay gpu_ids hidden_layers infer_dataset inference_output_dir input_normalization input_var learningr log_file_dir loss max_grad_norm mode model modelpath norm num_workers output_activation output_normalization output_var prefetch_factor split_seed training_epochs use_amp use_compile use_ema val_interval warmup_epochs weight_decay`),
-  meshgraphnets: keys(`alpha_recon augment_geometry batch_size beta_aux coarse_cache_per_worker coarse_world_edges coarsening_type cond_var dataset_dir display_testset display_trainset edge_var ema_decay eval_dataset feature_loss_weights fit_latent_gmm free_bits gmm_components gmm_covariance_type gmm_reg_covar gpu_ids grad_accum_steps hierarchy_cache_build_workers hierarchy_cache_dir hierarchy_cache_keep hierarchy_cache_wait_timeout histogram_bins histogram_clip_quantile infer_dataset infer_timesteps inference_output_dir init_modelpath input_var lambda_det lambda_kl lambda_mmd latent_dim learned_interpolation learningr log_file_dir make_histogram message_passing_num mmd_bandwidth mode model modelpath mp_per_level multiscale_levels noise_gamma noise_std_ratio num_vae_samples inference_samples num_workers num_z output_var parallel_mode pin_memory pipeline_microbatches plot_feature_idx pool_heads pool_type positional_features posterior_min_std prefetch_factor prior_batch_size prior_cov_rank prior_diagnose_interval prior_epochs prior_family prior_fm_steps prior_hidden_dim prior_kl_reg_weight prior_learningr prior_loss_type prior_mc_samples prior_min_std prior_mixture_components prior_mp_layers prior_nll_weight prior_num_workers prior_temperature prior_type prior_val_interval profile_batches recon_loss resume_prior show_histogram split_seed static_cache_per_worker std_noise test_batch_idx test_interval test_max_batches time_integration train_conditional_prior train_eval_subset_size training_epochs unpool_type use_amp use_checkpointing use_compile use_conditional_prior use_ema use_multiscale use_node_types use_parallel_stats use_vae use_world_edges inference_batch_size inference_batch_size_max inference_batch_size_min inference_batch_vram_fraction vae_graph_aware vae_latent_dim vae_mp_layers vae_encoder_mp_layers vae_valid_prior_samples val_interval voronoi_branches voronoi_clusters warmup_epochs weight_decay world_edge_backend world_max_num_neighbors world_radius_multiplier`),
+  meshgraphnets: keys(`alpha_recon augment_geometry batch_size beta_aux coarse_cache_per_worker coarse_world_edges coarsening_type cond_var dataset_dir display_testset display_trainset edge_var ema_decay eval_dataset feature_loss_weights fit_latent_gmm free_bits gmm_components gmm_covariance_type gmm_reg_covar gpu_ids grad_accum_steps hierarchy_cache_build_workers hierarchy_cache_dir hierarchy_cache_keep hierarchy_cache_wait_timeout histogram_bins histogram_clip_quantile infer_dataset infer_timesteps inference_output_dir init_modelpath input_var lambda_det lambda_kl lambda_mmd latent_dim learned_interpolation learningr log_file_dir make_histogram message_passing_num mmd_bandwidth mode model modelpath mp_per_level multiscale_levels noise_gamma noise_std_ratio num_vae_samples inference_samples num_workers num_z output_var parallel_mode pin_memory pipeline_microbatches plot_feature_idx pool_heads pool_type positional_features posterior_min_std prefetch_factor prior_batch_size prior_cov_rank prior_diagnose_interval prior_epochs prior_family prior_fm_steps prior_hidden_dim prior_kl_reg_weight prior_learningr prior_loss_type prior_mc_samples prior_min_std prior_mixture_components prior_mp_layers prior_nll_weight prior_num_workers prior_temperature prior_type prior_val_interval profile_batches recon_loss resume_prior show_histogram split_seed static_cache_per_worker std_noise test_batch_idx test_interval test_max_batches time_integration train_conditional_prior train_eval_subset_size training_epochs training_seed unpool_type use_amp use_checkpointing use_compile use_conditional_prior use_ema use_multiscale use_node_types use_parallel_stats use_vae use_world_edges inference_batch_size inference_batch_size_max inference_batch_size_min inference_batch_vram_fraction vae_graph_aware vae_latent_dim vae_mp_layers vae_encoder_mp_layers vae_valid_prior_samples val_interval voronoi_branches voronoi_clusters warmup_epochs weight_decay world_edge_backend world_max_num_neighbors world_radius_multiplier`),
   meshgraphnetsV: keys(`alpha_prior_max alpha_recon augment_geometry batch_size best_by beta_aux bipartite_unpool coarse_world_edges coarsening_type cond_var dataset_dir display_testset display_trainset edge_var ema_decay eval_dataset feature_loss_weights fit_latent_gmm free_bits gmm_components gmm_covariance_type gmm_reg_covar gpu_ids grad_accum_steps hierarchy_cache_build_workers hierarchy_cache_dir hierarchy_cache_keep hierarchy_cache_wait_timeout hierarchy_seed hierarchy_variants histogram_bins histogram_clip_quantile infer_dataset infer_timesteps inference_output_dir input_var lambda_det lambda_kl lambda_mmd latent_dim latent_inflation learningr log_file_dir make_histogram message_passing_num mmd_bandwidth mmd_gather_ranks mode model modelpath mp_per_level multiscale_levels noise_gamma noise_std_ratio inference_samples num_workers num_z output_var parallel_mode pin_memory pipeline_microbatches plot_feature_idx positional_encoding positional_features posterior_min_std prefetch_factor prior_cov_rank prior_family prior_fm_solver prior_fm_steps prior_freeze_epoch prior_grad_to_encoder prior_hidden_dim prior_kl_reg_weight prior_min_std prior_mixture_components prior_mp_layers prior_nll_weight prior_temperature prior_type pv_channel recon_loss residual_scale save_rollouts show_histogram split_seed static_cache_per_worker std_noise test_batch_idx test_interval test_max_batches time_integration training_epochs use_amp use_checkpointing use_compile use_conditional_prior use_ema use_multiscale use_node_types use_parallel_stats use_vae use_world_edges val_batch_size inference_batch_size inference_batch_size_max inference_batch_size_min inference_batch_vram_fraction vae_graph_aware vae_latent_dim vae_encoder_mp_layers vae_valid_prior_samples val_interval voronoi_clusters warmup_epochs weight_decay world_edge_backend world_max_num_neighbors world_radius_multiplier z_conditioning`),
   operator: keys(`_ddp_port _pin_memory augment_geometry batch_size checkpoint_interval coarse_cache_per_worker coarse_world_edges coarsening_type cond_var coordinate_normalization dataset_dir deeponet_activation deeponet_basis_dim deeponet_branch_depth deeponet_branch_source deeponet_hidden_channels deeponet_max_branch_params deeponet_multi_output deeponet_sensor_resolution deeponet_trunk_depth dimension_tolerance display_testset display_trainset edge_var ema_decay feature_loss_weights fno_grid_resolution fno_hidden_channels fno_layers fno_modes fno_norm fno_use_channel_mlp fno_variant free_bits global_condition_features gpu_ids grad_accum_steps grid_padding infer_dataset infer_query_chunk_size infer_timesteps inference_output_dir input_var integration_weight_source lambda_det lambda_kl lambda_mmd latent_dim learningr log_dir log_file_dir max_grad_norm message_passing_num mode model modelpath mp_per_level multiscale_levels noise_gamma noise_std_ratio num_node_types num_timesteps num_workers operator_dim out_of_bounds_policy output_var parallel_mode pipeline_microbatches plot_feature_idx point_branch_merge point_condition_depth point_feature_dim point_hidden_channels point_output_activation point_refiner_depth point_resample_each_epoch point_sampling point_sensor_count point_siren_omega0 point_trunk_depth point_variant pointnet_activation pointnet_depth pointnet_norm positional_features posterior_min_std prefetch_factor profile_batches sdf_sidecar sdf_source split_seed std_noise test_batch_idx test_interval test_max_batches time_integration train_eval_subset_size train_query_chunk_size training_epochs use_amp use_checkpointing use_compile use_ema use_multiscale use_node_types use_parallel_stats use_vae use_world_edges vae_graph_aware vae_latent_dim vae_mp_layers vae_encoder_mp_layers val_interval voronoi_clusters warmup_epochs weight_decay world_edge_backend world_max_num_neighbors world_radius_multiplier write_preprocessing`),
   transolver: keys(`amortized_cache_nodes amortized_query_nodes amortized_training attention_kernel augment_geometry batch_size chunk_size coarse_world_edges coarsening_type cond_var coordinate_normalization dataset_dir display_trainset dropout edge_var ema_decay feature_loss_weights gpu_ids grad_accum_steps infer_chunk_size infer_dataset infer_mode infer_timesteps inference_output_dir input_var latent_dim learningr log_file_dir max_grad_norm max_train_batches max_val_batches message_passing_num mlp_ratio mode model modelpath mp_per_level multiscale_levels noise_gamma num_heads num_layers num_workers output_var parallel_mode positional_features prefetch_factor slice_num small_output_init split_seed std_noise temperature_init temperature_max temperature_min test_batch_idx test_interval test_max_batches time_integration training_epochs use_amp use_checkpointing use_compile use_ema use_multiscale use_node_types use_parallel_stats use_world_edges val_interval voronoi_clusters warmup_epochs weight_decay world_edge_backend world_max_num_neighbors world_radius_multiplier write_preprocessing write_test_predictions`),
   sdfflow: keys(`alpha batch_size candidate_multiplier cfg_scale clamp_dist cond_dropout cond_values condition_clip condition_names condition_ood_policy dataset_dir decoder_heads decoder_hidden decoder_layers decoder_type deterministic_warmup_epochs eikonal_weight ema_decay encode_batch_size encoder_blocks encoder_dim encoder_heads encoder_self_attention fm_arch fm_batch_size fm_blocks fm_cond_hidden fm_ema_decay fm_heads fm_hidden fm_latent_draws fm_learningr fm_log_file_dir fm_mc_resolution_test fm_modelpath fm_num_test_shapes fm_num_workers fm_test_interval fm_time_logit_mean fm_time_logit_std fm_time_sampling fm_training_epochs fm_use_amp fm_use_ema fm_val_interval fm_warmup_epochs fm_weight_decay fourier_bands fsdp_min_params gpu_ids hybrid_grad_points init_vae_modelpath input_mesh kl_warmup_epochs kl_weight latent_clip latent_dim latent_tokens learningr log_file_dir max_condition_z mc_resolution mc_resolution_test min_condition_std mode model normal_weight num_encoder_points num_query_points num_samples num_test_shapes num_workers ode_steps output_dir overfit_all_shapes overfit_num_shapes parallel_mode pipeline_log_file plot_dpi plot_max_faces posterior_noise_max_scale posterior_noise_warmup_epochs sample_index_a sample_index_b seed skip_completed_stages source_num_samples split_seed surface_weight test_interval training_epochs use_amp use_conditions use_ema vae_batch_size vae_ema_decay vae_learningr vae_log_file_dir vae_mc_resolution_test vae_modelpath vae_num_test_shapes vae_num_workers vae_test_interval vae_training_epochs vae_use_amp vae_use_ema vae_val_interval vae_warmup_epochs vae_weight_decay val_interval warmup_epochs weight_decay opt_subspace_dim opt_subspace_seed opt_condition_dims opt_latent_range opt_shell_scale opt_budget opt_popsize opt_sigma0 opt_baseline_size opt_screen_batch opt_load_cases opt_length_scale opt_stress_percentile opt_mesh_size_max opt_target_faces opt_material_e opt_material_nu opt_material_rho opt_yield_stress opt_stress_margin opt_disp_margin opt_stress_weight opt_disp_weight opt_vertical_disp_max opt_verify_resolution opt_verify_target_faces opt_verify_mesh_size_max opt_analysis opt_surrogate_checkpoint opt_surrogate_config opt_surrogate_python opt_surrogate_target_nodes opt_fea_verify`),
   simulgenvae: keys(`alpha batch_size beta_target cond_var dataset_dir ema_decay field_start_row gpu_ids init_beta_divisor init_vae_modelpath kl_warmup_epochs kl_warmup_start_frac latent_dim latent_dim_end lc_batch_size lc_data_type lc_dropout lc_ema_decay lc_filter lc_learningr lc_log_file_dir lc_modelpath lc_num_workers lc_training_epochs lc_use_amp lc_use_ema lc_warmup_epochs lc_weight_decay learningr load_all log_file_dir loss_type mode model network_size node_end node_start num_filter_enc num_var num_workers output_dir parallel_mode param_data_type param_dir pipeline_log_file plot_mode recon_iter skip_completed_stages split_seed timesteps_reduced training_epochs use_amp use_ema use_spatial_attention vae_batch_size vae_ema_decay vae_learningr vae_log_file_dir vae_modelpath vae_num_workers vae_training_epochs vae_use_amp vae_use_ema vae_warmup_epochs vae_weight_decay val_interval warmup_epochs weight_decay`),
+  // ai_cae4all/specs/ab_upt.py known_keys (incl. the foreign keys it rejects, marked by AB_UPT_REJECTED).
+  ab_upt: keys(`amortized_cache_nodes amortized_query_nodes amortized_training anchor_infer_nodes anchor_nodes attention_kernel augment_geometry batch_size branch_specific_blocks chunk_size coarse_world_edges coarsening_type cond_var coordinate_normalization coordinate_scale cross_branch_blocks dataset_dir decoder_norm display_testset display_trainset dropout edge_var ema_decay feature_loss_weights geometry_blocks geometry_neighbor_selection geometry_neighbors geometry_radius geometry_supernodes gpu_ids grad_accum_steps infer_chunk_size infer_dataset infer_mode infer_timesteps inference_output_dir input_var latent_dim learningr log_file_dir max_grad_norm max_train_batches max_val_batches message_passing_num min_learningr mlp_ratio mode model modelpath mp_per_level multiscale_levels noise_gamma num_heads num_layers num_workers optimizer output_var parallel_mode plot_feature_idx positional_features prefetch_factor query_nodes resume_interval_minutes resume_training slice_num small_output_init split_group_attr split_seed std_noise surface_node_types temperature_init temperature_max temperature_min test_batch_idx test_interval test_max_batches time_integration train_ratio training_epochs use_amp use_checkpointing use_compile use_ema use_multiscale use_node_types use_parallel_stats use_world_edges val_interval voronoi_clusters warmup_epochs weight_decay world_edge_backend world_max_num_neighbors world_radius_multiplier write_preprocessing write_test_predictions`),
   // ai_cae4all/specs/sar.py SAR_KEYS + RESUME_KEYS.
   sar: keys(`cond_var dataset_dir dense_attention display_testset display_trainset draws_per_epoch edge_attr_r eval_dataset gpu_ids grad_clip histogram_bins histogram_clip_quantile infer_dataset inference_output_dir log_file_dir make_histogram mode model modelpath num_samples num_workers output_var resume_interval_minutes resume_training sample_batch_size sample_scope sample_seed sample_steps sar_batch_size sar_d_model sar_dropout sar_grad_accum sar_learningr sar_log_file_dir sar_lr_factor sar_lr_patience sar_lr_threshold sar_noise_std sar_num_ar_layers sar_num_cond_layers sar_num_heads sar_num_iters sar_num_sampler_layers sar_num_slices sar_sampler_batch_size sar_training_epochs save_rollouts show_histogram split_group_attr split_seed spread_channel spread_label spread_stat target_scaling test_interval training_seed use_checkpointing use_node_types vae_batch_size vae_d_model vae_dropout vae_grad_accum vae_kl_weight vae_latent_features vae_learningr vae_log_file_dir vae_lr_factor vae_lr_patience vae_lr_threshold vae_modelpath vae_noise_std vae_num_layers vae_training_epochs val_draws_per_geometry val_interval viz_num_samples`),
   // ai_cae4all/specs/ldgn.py LDGN_KEYS + RESUME_KEYS.
@@ -173,6 +175,12 @@ export const MODEL_CATALOG = {
     description: "Physics-Attention with slice-space and node-sharded execution controls.", dataset: "mesh HDF5",
     // Mirrors configs/Transolver/deterministic/ex9/baseline/config_train_transolver3.txt.
     defaults: { model: "transolver", mode: "train", gpu_ids: "0", modelpath: "../../output/transolver/studio/transolver.pth", coordinate_normalization: "centered_isotropic", latent_dim: "256", num_layers: "8", num_heads: "8", slice_num: "64", mlp_ratio: "2", attention_kernel: "slice_space", chunk_size: "4096", use_checkpointing: "True", training_epochs: "500", batch_size: "1", learningr: "0.001", weight_decay: "0.05", warmup_epochs: "25", max_grad_norm: "1" }
+  },
+  ab_upt: {
+    label: "AB-UPT", short: "ABUPT", accent: "#4f7d8c", modes: ["train", "inference"], keys: KEY_CATALOGS.ab_upt,
+    description: "Anchored-branched universal physics transformer: anchor attention with 3D RoPE, optional supernode geometry encoder and surface/volume branches.", dataset: "mesh HDF5",
+    // Mirrors configs/AB_UPT/deterministic/ex9/baseline/config_train_ab_upt.txt.
+    defaults: { model: "ab_upt", mode: "train", gpu_ids: "0", modelpath: "../../output/ab_upt/studio/ab_upt.pth", coordinate_normalization: "centered_isotropic", latent_dim: "192", num_layers: "7", num_heads: "3", mlp_ratio: "4", anchor_nodes: "4096", query_nodes: "0", anchor_infer_nodes: "0", geometry_supernodes: "1024", geometry_neighbors: "16", geometry_radius: "0", geometry_blocks: "1", optimizer: "adamw", use_checkpointing: "True", training_epochs: "500", batch_size: "1", learningr: "0.001", weight_decay: "0.05", warmup_epochs: "25", max_grad_norm: "1" }
   },
   sdfflow: {
     label: "SDFFlow", short: "SDF", accent: "#8b7837", modes: ["train", "train_vae", "train_fm", "sample", "reconstruct", "interpolate", "optimize", "evaluate"], keys: KEY_CATALOGS.sdfflow,
@@ -352,6 +360,10 @@ export const PRESET_SOURCES = {
     high: { path: "configs/Transolver/deterministic/ex3_full/baseline/config_train_transolver3.txt", note: "ex3_full, 24 layers" },
     low: { path: "configs/Transolver/deterministic/ex9/baseline/config_train_transolver3.txt", note: "ex9, 8 layers" }
   },
+  ab_upt: {
+    high: { path: "configs/AB_UPT/deterministic/ex3_full/baseline/config_train_ab_upt.txt", note: "ex3_full, 23 layers" },
+    low: { path: "configs/AB_UPT/deterministic/ex9/baseline/config_train_ab_upt.txt", note: "ex9, 7 layers" }
+  },
   fno: {
     high: { path: "configs/Neural_Operator/deterministic/ex9/baseline/config_train_fno.txt", note: "ex9" },
     low: { path: "configs/Neural_Operator/deterministic/ex10/baseline/config_train_fno.txt", note: "ex10" }
@@ -422,6 +434,10 @@ export const REQUIRED = {
   },
   transolver: {
     train: keys(`batch_size coordinate_normalization dataset_dir gpu_ids input_var learningr mode model modelpath output_var training_epochs`),
+    inference: keys(`gpu_ids infer_dataset input_var mode model modelpath output_var`)
+  },
+  ab_upt: {
+    train: keys(`batch_size dataset_dir gpu_ids input_var latent_dim learningr mode model modelpath num_heads num_layers output_var training_epochs`),
     inference: keys(`gpu_ids infer_dataset input_var mode model modelpath output_var`)
   }
 };
@@ -515,7 +531,14 @@ export const CHOICES = {
 };
 
 // Per-route narrowing of a shared key's choices ({ "<model>": { key: [...] } }).
-export const MODEL_CHOICES = Object.freeze({});
+export const MODEL_CHOICES = Object.freeze({
+  // ai_cae4all/specs/ab_upt.py: COORD_NORMALIZATIONS (ABUPT-COORD-001), OPTIMIZERS (ABUPT-OPTIM-001) and
+  // the neighbour rule (ABUPT-GEOM-002).
+  ab_upt: {
+    coordinate_normalization: ["centered_isotropic", "bbox"], optimizer: ["adamw", "lion"],
+    geometry_neighbor_selection: ["nearest", "index"]
+  }
+});
 
 export const PARALLEL_MODE_CHOICES = Object.freeze({
   simulgenvae: ["single", "ddp", "fsdp"],
@@ -527,8 +550,12 @@ export const PARALLEL_MODE_CHOICES = Object.freeze({
 });
 
 export const BOOLEAN_KEYS = new Set(keys(`use_deformed_edge augment_geometry bipartite_unpool coarse_world_edges dense_attention display_testset display_trainset encoder_self_attention fit_latent_gmm fm_use_amp fm_use_ema guidance_enabled load_all make_histogram opt_fea_verify overfit_all_shapes point_resample_each_epoch resume_prior resume_training save_rollouts show_histogram skip_completed_stages small_output_init split_by_parent train_conditional_prior use_amp use_checkpointing use_compile use_conditional_prior use_ema use_multiscale use_node_types use_parallel_stats use_vae use_world_edges vae_graph_aware vae_norm_latents ldgn_learnable_variance vae_use_amp vae_use_ema lc_use_amp lc_use_ema write_preprocessing write_test_predictions`));
+// AB-UPT switches (ai_cae4all/specs/ab_upt.py ABUPT-BOOL).
+["decoder_norm", "small_output_init"].forEach(key => BOOLEAN_KEYS.add(key));
 BOOLEAN_KEYS.delete("load_all");
 export const OPERATOR_REMOVED = new Set(keys(`message_passing_num latent_dim edge_var world_radius_multiplier world_max_num_neighbors world_edge_backend coarse_world_edges multiscale_levels mp_per_level coarsening_type voronoi_clusters coarse_cache_per_worker use_vae vae_latent_dim vae_mp_layers vae_encoder_mp_layers vae_graph_aware free_bits posterior_min_std lambda_mmd lambda_kl lambda_det`));
+// ai_cae4all/specs/ab_upt.py lists Transolver / MeshGraphNets keys only to reject them (ABUPT-FOREIGN-KEY).
+export const AB_UPT_REJECTED = new Set(keys(`amortized_cache_nodes amortized_query_nodes amortized_training attention_kernel chunk_size coarse_world_edges coarsening_type dropout edge_var infer_mode message_passing_num mp_per_level multiscale_levels parallel_mode slice_num temperature_init temperature_max temperature_min use_multiscale use_world_edges voronoi_clusters world_edge_backend world_max_num_neighbors world_radius_multiplier`));
 export const TRANSOLVER_REJECTED = new Set(keys(`edge_var message_passing_num mp_per_level coarsening_type voronoi_clusters multiscale_levels world_radius_multiplier world_max_num_neighbors world_edge_backend coarse_world_edges`));
 // Exact mirrors of ai_cae4all/specs/meshgraphnets.py. The deterministic runtime
 // RAISES on the first set (removed_feature_guard) and silently ignores the
@@ -899,6 +926,9 @@ const EX9_OPERATOR = {
 };
 
 function meshPipeline(name, modelType, trainerConfig = {}, inferenceConfig = {}) {
+  // A trainerConfig key set to undefined drops a shared EX9_MESH key the route rejects.
+  const trainer = Object.fromEntries(
+    Object.entries({ ...EX9_MESH, ...trainerConfig }).filter(([, value]) => value !== undefined));
   return {
     name,
     nodes: [
@@ -910,7 +940,7 @@ function meshPipeline(name, modelType, trainerConfig = {}, inferenceConfig = {})
       // ex9_plasticity_infer.h5 with ex9_plasticity.h5 on every run. Two blocks keep the held-out
       // split visible on the canvas, which is where the user can see it.
       ["infer_dataset_src", "source.hdf5", 35, 300, { path: "dataset/deterministic/ex9_plasticity_infer.h5" }],
-      ["trainer", modelType, 330, 70, { ...EX9_MESH, ...trainerConfig }],
+      ["trainer", modelType, 330, 70, trainer],
       ["train_metrics", "evaluate.training_metrics", 625, 390],
       // inferenceConfig: run-time readout choices that belong to the Inference
       // block, not the trainer.
@@ -1042,6 +1072,17 @@ export const TEMPLATES = {
     amortized_training: "False", amortized_cache_nodes: "0", amortized_query_nodes: "0",
     infer_mode: "direct", infer_chunk_size: "8192", write_test_predictions: "True",
     max_grad_norm: "1"
+  }),
+  // Mirrors configs/AB_UPT/deterministic/ex9/baseline/config_train_ab_upt.txt (the Transolver ex9 recipe with
+  // the AB-UPT model block). use_world_edges is dropped: the AB-UPT spec rejects it (ABUPT-FOREIGN-KEY).
+  ab_upt: meshPipeline("AB-UPT (ex9 plasticity)", "model.ab_upt", {
+    batch_size: "1", learningr: "0.001", weight_decay: "0.05", warmup_epochs: "25",
+    std_noise: "0.01", use_amp: "True", use_world_edges: undefined,
+    coordinate_normalization: "centered_isotropic", coordinate_scale: "1000",
+    latent_dim: "192", num_layers: "7", num_heads: "3", mlp_ratio: "4", decoder_norm: "False",
+    anchor_nodes: "4096", query_nodes: "0", anchor_infer_nodes: "0", infer_chunk_size: "8192",
+    geometry_supernodes: "1024", geometry_neighbors: "16", geometry_radius: "0", geometry_blocks: "1",
+    optimizer: "adamw", write_test_predictions: "True", max_grad_norm: "1"
   }),
   // Grid/mode axes below are 2 entries, not 3: ex9 is a 2-D forging domain
   // (Geo-FNO plasticity, 987 cases x 20 states x 3131 nodes). A 3-entry
@@ -1531,7 +1572,7 @@ export const HELP = {
   vae_encoder_mp_layers: "Message-passing depth of the MeshGraphNets-V posterior graph encoder.",
   inference_samples: "Number of stochastic field trajectories. Used by MeshGraphNets-V inference.",
   inference_batch_size: "How many stochastic trajectories are evaluated together; lower it to reduce inference memory.",
-  infer_chunk_size: "Transolver inference chunk size. Leave blank to use the checkpoint/model configuration.",
+  infer_chunk_size: "Transolver / AB-UPT inference chunk size (AB-UPT: query nodes per chunk, 0 = 16384). Leave blank to use the checkpoint/model configuration.",
   infer_query_chunk_size: "Neural-operator query decode chunk size. Leave blank for the checkpoint/model default.",
   best_by: "Checkpoint selection metric: reconstruction, CRPS, or deterministic validation error.",
   opt_subspace_dim: "Number of flow-noise design coordinates the optimizer searches. Each one tilts the base noise draw toward its own Gaussian direction; every point stays an exact N(0, I) noise, so fewer coordinates make the search cheaper without leaving the learned distribution.",
@@ -1582,6 +1623,7 @@ export const HELP = {
   infer_timesteps: "Rollout length in steps. For a dataset with T timesteps the paired training config uses T-1: the first frame is the initial condition.",
   time_integration: "ar_ot: one-step, teacher-forced training. ar_rt: full-trajectory autoregressive rollout training, slower per epoch but trained against its own compounding error.",
   split_seed: "Seed of the deterministic train / validation / test split.",
+  training_seed: "Seed of the initial weights, batch order and noise. Runs that differ only here share one split, so they are repeats of one experiment.",
   warmup_epochs: "Epochs of linear learning-rate warm-up before the schedule takes over.",
   weight_decay: "Optimizer L2 weight decay.",
   use_amp: "Mixed-precision training: bfloat16 where the GPU supports it, else float16.",
@@ -1605,10 +1647,28 @@ export const HELP = {
   vae_latent_dim: "MeshGraphNets-V: width of the per-graph stochastic latent sampled at every rollout step.",
 
   // --- Transolver -----------------------------------------------------------
-  num_layers: "Transolver blocks.",
-  num_heads: "Attention heads. latent_dim must be divisible by it (TRANS-HEADS-001).",
+  num_layers: "Transolver: blocks. AB-UPT: blocks after the geometry block.",
+  num_heads: "Attention heads. latent_dim must be divisible by it (TRANS-HEADS-001, ABUPT-HEADS-001); AB-UPT also needs latent_dim / num_heads >= 6 for the 3D RoPE.",
   slice_num: "Physics-Attention slices per head. Attention memory scales with heads x nodes x slice_num per layer, so this, not latent_dim, drives VRAM.",
   attention_kernel: "naive materializes the full attention; slice_space streams it and is required by chunk_size, amortized_training and node_shard.",
+
+  // --- AB-UPT (methods/AB_UPT/README.md) --------------------------------------
+  anchor_nodes: "AB-UPT: anchors per training sample (random nodes; they attend to each other). One number, or surface, volume with two branches. 0 or at least the node count = every node. UCAE stage 2: anchors of the ab_upt processor.",
+  query_nodes: "AB-UPT: further random nodes per training sample that only read from the anchors (0 = none). Must be 0 under ar_rt.",
+  anchor_infer_nodes: "AB-UPT: anchors at inference (0 = every node). Every node is predicted; queries run in chunks of infer_chunk_size.",
+  geometry_supernodes: "AB-UPT: supernodes of the geometry encoder (pooled from their neighbours, then self-attention); every block of the first layer cross-attends to them. 0 turns the encoder off.",
+  geometry_neighbors: "AB-UPT: neighbours pooled into each supernode.",
+  geometry_radius: "AB-UPT: neighbourhood radius in model coordinates (after coordinate_normalization x coordinate_scale); a point at exactly the radius is outside. 0 = the plain k nearest.",
+  geometry_neighbor_selection: "AB-UPT: which geometry_neighbors points inside geometry_radius each supernode pools: nearest, or index (the first ones in point order, as the official code's CUDA radius search; needs geometry_radius > 0).",
+  geometry_blocks: "AB-UPT: self-attention blocks over the supernodes.",
+  surface_node_types: "AB-UPT: node-type values whose nodes form the surface branch (the rest is the volume branch). Unset = one branch. Needs use_node_types True.",
+  cross_branch_blocks: "AB-UPT: (self-attention, cross-branch attention) pairs after the geometry block; needs two branches.",
+  branch_specific_blocks: "AB-UPT: last self-attention blocks whose weights are NOT shared between the two branches.",
+  coordinate_scale: "AB-UPT: factor on the normalized coordinates (the paper scales positions to [0, 1000]).",
+  decoder_norm: "AB-UPT: LayerNorm before each linear output head. Off by default: the paper's and the official heads are linear only.",
+  small_output_init: "AB-UPT: start the output heads with small weights (default on for T > 1, so a rollout starts near the identity).",
+  optimizer: "AB-UPT: adamw, or lion (the paper's optimizer; use a smaller learningr, the paper used 0.00005).",
+  min_learningr: "AB-UPT: floor of the cosine learning-rate schedule.",
 
   // --- MLP -------------------------------------------------------------------
   hidden_layers: "Comma-separated hidden layer widths, e.g. 256,256,128.",

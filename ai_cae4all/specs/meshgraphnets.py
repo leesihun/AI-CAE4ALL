@@ -29,6 +29,11 @@ MGN_KEYS = frozenset(
         "init_modelpath",
         "dataset_dir", "infer_dataset", "inference_output_dir", "infer_timesteps",
         "split_seed", "input_var", "output_var", "cond_var", "feature_loss_weights", "edge_var",
+        # split_seed decides data-split MEMBERSHIP; training_seed (default:
+        # split_seed) seeds initial weights, batch order and noise, so runs that
+        # differ only in training_seed are repeats on one split. model_split
+        # does not read it.
+        "training_seed",
         "positional_features", "message_passing_num", "training_epochs", "batch_size",
         "learningr", "latent_dim", "num_workers", "prefetch_factor", "pin_memory", "std_noise",
         "noise_gamma", "noise_std_ratio", "weight_decay", "warmup_epochs",

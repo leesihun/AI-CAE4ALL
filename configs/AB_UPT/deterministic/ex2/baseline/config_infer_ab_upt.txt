@@ -1,0 +1,75 @@
+% deterministic/ex2 - ab_upt: the AB-UPT counterpart of configs/Transolver/deterministic/ex2/baseline/config_infer_transolver3.txt.
+% Same data, split, time scheme, budget and visualization keys; only the model block differs.
+% Field storage order (0-based): input -> output -> conditioner -> partNo.
+% input [0:3]: x_coord, y_coord, z_coord
+% output/state [3:]: ux, uy, uz, stress
+% conditioner: none
+% partNo: partNo
+% Static state input is zero; temporal input is current state and target is next-state delta.
+% Reference: AB-UPT, https://arxiv.org/abs/2502.09692 (deviations: methods/AB_UPT/README.md).
+% Data and budget notes as in the Transolver file (configs/campaigns/dataset_matrix/README.md).
+% No source HDF5 writes. Checkpoints are created by the paired training config.
+
+model                            ab_upt
+mode                             inference
+gpu_ids                          3
+split_seed                       42
+dataset_dir                      ../../dataset/deterministic/ex2_dynamic_contact.h5
+infer_dataset                    ../../dataset/deterministic/ex2_dynamic_contact_infer.h5
+modelpath                        ../../output/ab_upt/deterministic/ex2/baseline/model.pth
+log_file_dir                     ../../output/ab_upt/deterministic/ex2/baseline/train.log
+inference_output_dir             ../../output/ab_upt/deterministic/ex2/baseline/infer
+infer_timesteps                  49
+input_var                        4
+output_var                       4
+cond_var                         0
+feature_loss_weights             1, 1, 1, 1
+use_node_types                   True
+positional_features              4
+time_integration                 ar_ot
+training_epochs                  500
+batch_size                       1
+learningr                        0.001
+weight_decay                     0.05
+warmup_epochs                    25
+num_workers                      2
+prefetch_factor                  2
+grad_accum_steps                 1
+augment_geometry                 False
+std_noise                        0.01
+use_amp                          True
+use_checkpointing                True
+use_ema                          True
+ema_decay                        0.99
+use_parallel_stats               False
+val_interval                     5
+test_interval                    50
+test_batch_idx                   0, 1
+plot_feature_idx                 0
+display_trainset                 True
+display_testset                  True
+write_preprocessing              False
+% AB-UPT model (N = 185k-200k, T = 50). One branch (no surface/volume split in this data). Paper block (d 192,
+%   3 heads, MLP x4); geometry block + 7 self-attention blocks = 8 attention blocks like
+%   Transolver's 8: 4.23M parameters vs Transolver 3.87M. 8192 anchors per step (4 %): 2450 one-step pairs per epoch, so the step cost is kept low; inference 16384 anchors.
+%   Geometry: 4096 supernodes over all nodes, 16 nearest neighbours each. Loss on the anchors
+%   (query_nodes 0), the paper's choice. optimizer lion + learningr 5e-5 + ema_decay 0.9999 is the paper's
+%   recipe; this file keeps Transolver's budget (AdamW 1e-3) so the two compare directly.
+coordinate_normalization         centered_isotropic
+coordinate_scale                 1000
+latent_dim                       192
+num_heads                        3
+mlp_ratio                        4
+num_layers                       7
+decoder_norm                     False
+anchor_nodes                     8192
+query_nodes                      0
+anchor_infer_nodes               16384
+infer_chunk_size                 8192
+geometry_supernodes              4096
+geometry_neighbors               16
+geometry_radius                  0
+geometry_blocks                  1
+optimizer                        adamw
+write_test_predictions           True
+max_grad_norm                    1

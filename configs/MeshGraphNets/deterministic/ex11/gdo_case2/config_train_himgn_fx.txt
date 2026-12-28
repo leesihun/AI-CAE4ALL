@@ -1,0 +1,72 @@
+% gdo case 2 (DrivAerNet++ drag) surrogate trained with fixed-surface re-meshes, seeds only: gdo_C2fx.
+% Data: ex11_drivaernetpp_fx.h5 = ex11_drivaernetpp.h5 plus THREE re-meshes of every training vehicle:
+%   the same MC512 surface with vertex noise (sd 0.01 mm) before the decimation to 50,000 nodes
+%   (dnpp_remesh.py batch_fixed), labelled by the same P1 L2 projection of the dataset p and tau.
+% Identical to config_train_himgn.txt (gdo_C2) except the data, the epoch count and the cache folder.
+% Split: split_group_attr parent keeps a vehicle and its re-meshes on the same side (80 % train); only the
+%   3,624 training vehicles have re-meshes, the 907 validation/test vehicles keep one mesh.
+% Epochs: 15 x 14,496 samples (3,624 vehicles x 4 meshes) = 217,440 gradient steps = gdo_C2.
+% The multiscale cache is ~8 MB per sample (~120 GB), hence its own hierarchy_cache_dir (on /data of aarl):
+%   train one of the two re-meshed vehicle surrogates at a time and delete its cache afterwards.
+
+model                            meshgraphnets
+mode                             train
+gpu_ids                          0
+parallel_mode                    ddp
+split_seed                       42
+train_ratio                      0.8
+split_group_attr                 parent
+dataset_dir                      ../../dataset/deterministic/ex11_drivaernetpp_fx.h5
+infer_dataset                    ../../dataset/deterministic/ex11_drivaernetpp_infer.h5
+modelpath                        ../../output/gdo_C2fx/model.pth
+log_file_dir                     ../../output/gdo_C2fx/train.log
+inference_output_dir             ../../output/gdo_C2fx/infer
+infer_timesteps                  1
+input_var                        4
+output_var                       4
+cond_var                         3
+feature_loss_weights             1, 1, 1, 1
+use_node_types                   True
+positional_features              4
+time_integration                 ar_ot
+training_epochs                  15
+batch_size                       1
+learningr                        0.0001
+weight_decay                     0.0
+warmup_epochs                    1
+num_workers                      2
+prefetch_factor                  2
+grad_accum_steps                 1
+augment_geometry                 False
+std_noise                        0.0
+use_amp                          True
+use_checkpointing                True
+use_ema                          True
+ema_decay                        0.99
+use_parallel_stats               False
+val_interval                     1
+test_interval                    5
+test_batch_idx                   0, 1
+plot_feature_idx                 0
+display_trainset                 True
+display_testset                  True
+write_preprocessing              False
+use_world_edges                  False
+use_multiscale                   True
+edge_var                         8
+latent_dim                       128
+message_passing_num              28
+use_deformed_edge                False
+coarsening_type                  voronoi_seedmean
+multiscale_levels                2
+voronoi_clusters                 4096, 256
+mp_per_level                     4, 6, 8, 6, 4
+pool_type                        mean
+unpool_type                      sum
+learned_interpolation            True
+voronoi_branches                 1, 1
+coarse_world_edges               False
+hierarchy_cache_dir              /data/Lee/lee_scratch/gdo_mscache
+hierarchy_cache_build_workers    8
+resume_training                  true
+resume_interval_minutes          30

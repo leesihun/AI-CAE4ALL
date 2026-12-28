@@ -3,7 +3,7 @@ import { keys } from "./text.js";
 import { state, snapshot } from "./state.js";
 import {
   ICONS, BLOCK_SPECS, MODEL_CATALOG, REQUIRED, CHOICES, BOOLEAN_KEYS,
-  OPERATOR_REMOVED, TRANSOLVER_REJECTED, VARIATIONAL_REMOVED,
+  OPERATOR_REMOVED, TRANSOLVER_REJECTED, AB_UPT_REJECTED, VARIATIONAL_REMOVED,
   SIMULGEN_REMOVED_NOOPS, PARALLEL_MODE_CHOICES, MODEL_CHOICES,
   MGN_NATIVE_REMOVED, MGN_VARIATIONAL_IGNORED,
   CONFIG_SECTIONS, HELP, PRESET_SOURCES, SDFFLOW_STRUCTURAL_KEYS
@@ -112,6 +112,7 @@ export function keyDisposition(modelId, key, config = null) {
     if (MGN_VARIATIONAL_IGNORED.has(key)) return "inactive";
   }
   if (modelId === "transolver" && TRANSOLVER_REJECTED.has(key)) return "removed";
+  if (modelId === "ab_upt" && AB_UPT_REJECTED.has(key)) return "removed";
   if (modelId === "meshgraphnets-v" && VARIATIONAL_REMOVED.has(key)) return "removed";
   if (modelId === "meshgraphnets-v" && mgnvLatentInactive(key, config)) return "inactive";
   if (modelId === "simulgenvae" && SIMULGEN_REMOVED_NOOPS.has(key)) return "removed";

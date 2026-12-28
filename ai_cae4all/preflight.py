@@ -457,7 +457,7 @@ def _probe_checkpoints(result: PreflightResult, suite_root: Path) -> None:
     for field_name, path in checkpoint_fields:
         # Training output paths are not inputs. A present old output is reported by
         # path validation, but it should not define the new run's architecture.
-        if result.mode == "train" and field_name == "modelpath":
+        if result.mode in {"train", "train_processor"} and field_name == "modelpath":
             continue
         if result.mode == "train_vae" and field_name == "vae_modelpath":
             continue
@@ -515,7 +515,8 @@ def _probe_checkpoints(result: PreflightResult, suite_root: Path) -> None:
                 field_name=field_name,
                 location=result.parsed.location(field_name),
             )
-        if field_name == "modelpath" and not payload.get("has_normalization", False):
+        if (field_name == "modelpath" and result.resolved.spec.checkpoint_normalization
+                and not payload.get("has_normalization", False)):
             result.report.add(
                 "CHECKPOINT-NORM-001",
                 Severity.WARNING,

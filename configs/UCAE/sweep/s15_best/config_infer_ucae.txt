@@ -1,0 +1,16 @@
+% sweep stage 15, run best: {'latent_dim': 128, 'learningr': 0.001, 'input_layer': 'linear', 'augment_rotation': True, 'augment_shift': 2.0, 'kl_weight': '0.000001', 'training_epochs': 200, 'physical_weight': '1.0', 'physical_start_epoch': 20, 'subset_pair': True, 'consistency_weight': 1.0, 'encoder_blocks': 8, 'decoder_blocks': 8} (written by methods/UCAE/misc/sweep.py)
+% structural - UCAE inference: relative L2 per channel with the DECODED mean and scale on every <file>_infer.h5.
+% Needs the checkpoint of config_train_ucae.txt. Writes results.json and summary.txt to inference_output_dir.
+
+model                  ucae
+mode                   inference
+gpu_ids                0
+dataset_dir            ../../dataset/foundation_model/structural
+datasets               static                  # file stems: <name>.h5, <name>_infer.h5
+cache_dir              D:/ucae_cache/structural    # uncompressed copy, ~48 GB for static
+use_data_cache         True    # the same cache as training
+modelpath              ../../output/ucae/sweep/s15_best/model.pth
+inference_output_dir   ../../output/ucae/sweep/s15_best/infer
+infer_max_analyses     0       # 0 = all validation analyses
+infer_max_times        10      # evenly spaced stored times per analysis
+infer_chunk_size       65536   # node rows per encoder call

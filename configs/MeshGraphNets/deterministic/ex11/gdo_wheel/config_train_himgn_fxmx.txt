@@ -1,0 +1,78 @@
+% gdo case 2 (DeepWheel) surrogate, job fxmx_s42: Remesh-nodes: base + 3 fixed-surface re-meshes, shifted seeds and nodes log-uniform 14k-28k. Seed 42.
+% Same architecture and optimizer as gdo case 1 (hyperparameter_sweep/gdo/config_train_orig_s42.txt); only the
+%   dataset, the feature rows and the Voronoi cluster counts change (2048, 256 for 20,000-node graphs; case 1 used
+%   512, 64 at 5,000 nodes, the vehicle 4096, 256 at 50,000).
+% Data (built on aarl by wheel_graphs.py, paper/generative_design_optimization/reports/DeepWheel FEA 20261228/):
+%   our tet4 L3 linear static FEA of each DeepWheel main body (A356-T6; hub mounting face fixed; LC_R 13.5 kN
+%   radial on the bead seats; LC_C 2.5 kN*m cornering on the inboard rim end), fields carried to the
+%   marching-cubes surface of the FEA surface (grid 2.09 mm = the search grid) and clustering-decimated.
+%   Split = ex4_deepwheel(_infer).h5 membership (lineage groups, seed 42): 722 train / 182 held-out wheels.
+% Rows: 0:3 xyz [mm, rim frame] | 3:11 uR_xyz, uC_xyz [mm], vm_R, vm_C [MPa] (state, T=1: predicted) |
+%   11 node type (0 free, 1 hub face fixed, 2 radial-load bead seat, 3 cornering rim end).
+% Budget: the case 1 step count (218,400): 722 x 4 meshes x 0.8 = ~2,310 samples; 94 epochs = ~217,000 steps.
+% Objectives from the predicted fields (wheel_graphs.graph_metrics): radial deflection delta_R (cosine-weighted
+%   mean u_y over the bottom rim arc; mesh-independent to 0.1 %), cornering compliance, surface vm p99.
+
+model                            meshgraphnets
+mode                             train
+gpu_ids                          0
+parallel_mode                    ddp
+split_seed                       42
+training_seed                    42
+train_ratio                      0.8
+split_group_attr                 parent
+dataset_dir                      ../../dataset/deterministic/ex11_deepwheel_fxmx.h5
+infer_dataset                    ../../dataset/deterministic/ex11_deepwheel_infer.h5
+modelpath                        ../../output/gdo_wheel/fxmx_s42/model.pth
+log_file_dir                     ../../output/gdo_wheel/fxmx_s42/train.log
+inference_output_dir             ../../output/gdo_wheel/fxmx_s42/infer
+infer_timesteps                  1
+input_var                        8
+output_var                       8
+cond_var                         0
+feature_loss_weights             1, 1, 1, 1, 1, 1, 1, 1
+use_node_types                   True
+positional_features              4
+time_integration                 ar_ot
+training_epochs                  94
+batch_size                       1
+learningr                        0.0001
+weight_decay                     0.0
+warmup_epochs                    4
+num_workers                      2
+prefetch_factor                  2
+grad_accum_steps                 1
+augment_geometry                 False
+std_noise                        0.0
+use_amp                          True
+use_checkpointing                False
+use_ema                          True
+ema_decay                        0.99
+use_parallel_stats               False
+val_interval                     4
+test_interval                    20
+test_batch_idx                   0, 1
+plot_feature_idx                 1
+display_trainset                 False
+display_testset                  False
+write_preprocessing              False
+use_world_edges                  False
+use_multiscale                   True
+edge_var                         8
+latent_dim                       128
+message_passing_num              28
+use_deformed_edge                False
+coarsening_type                  voronoi_seedmean
+multiscale_levels                2
+voronoi_clusters                 2048, 256
+mp_per_level                     4, 6, 8, 6, 4
+pool_type                        mean
+unpool_type                      sum
+learned_interpolation            True
+voronoi_branches                 1, 1
+coarse_world_edges               False
+hierarchy_cache_dir              ../../output/gdo_wheel/mscache/ex11_deepwheel
+hierarchy_cache_keep             True
+hierarchy_cache_build_workers    16
+resume_training                  True
+resume_interval_minutes          30

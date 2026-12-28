@@ -45,7 +45,8 @@ foundations:
 | [06 Point-DeepONet](methods/06_Point-DeepONet.md) | [07 FNO](methods/07_FNO.md) |
 | [08 Transolver](methods/08_Transolver.md) | [09 SDFFlow](methods/09_SDFFlow.md) |
 | [10 Geometry Ingest](methods/10_Geometry_Ingest.md) | [11 MLP](methods/11_MLP.md) |
-| [12 SimulGenVAE](methods/12_SimulGenVAE.md) | |
+| [12 SimulGenVAE](methods/12_SimulGenVAE.md) | [13 UCAE](methods/13_UCAE.md) |
+| [14 AB-UPT](methods/14_AB_UPT.md) | |
 
 ## Research notes
 
@@ -82,4 +83,6 @@ Authoritative for that method's internals:
 - [methods/SimulGenVAE/CLAUDE.md](../methods/SimulGenVAE/CLAUDE.md), [README.md](../methods/SimulGenVAE/README.md)
 - [methods/MLP/CLAUDE.md](../methods/MLP/CLAUDE.md)
 - [methods/GeometryIngest/README.md](../methods/GeometryIngest/README.md)
+- [methods/UCAE/README.md](../methods/UCAE/README.md)
+- [methods/AB_UPT/README.md](../methods/AB_UPT/README.md)
 - `methods/SAR/README.md`, `methods/LDGN/README.md`: optional upstream-port routes

@@ -29,6 +29,8 @@ model-to-directory mapping.
 | `simulgenvae` | `methods/SimulGenVAE/` | `SimulGenVAE_main.py` | [CLAUDE.md](methods/SimulGenVAE/CLAUDE.md) |
 | `mlp` | `methods/MLP/` | `MLP_main.py` | [CLAUDE.md](methods/MLP/CLAUDE.md) |
 | `geometry_ingest` | `methods/GeometryIngest/` | `main.py` | [README.md](methods/GeometryIngest/README.md) |
+| `ucae` | `methods/UCAE/` | `UCAE_main.py` | [README.md](methods/UCAE/README.md) |
+| `ab_upt` | `methods/AB_UPT/` | `AB_UPT_main.py` | [README.md](methods/AB_UPT/README.md) |
 | `sar` *(optional)* | `methods/SAR/` | `SAR_main.py` | its README.md |
 | `ldgn` *(optional)* | `methods/LDGN/` | `LDGN_main.py` | its README.md |
 
@@ -60,6 +62,13 @@ started before the rename.
   it, and the sweep plotter loads it directly.
 - **Neural_Operator** — DeepONet, Point-DeepONet, FNO.
 - **Transolver** — physics-attention transformer (`transolver3` configs).
+- **AB-UPT** (since 2026-12-28) — anchored-branched universal physics transformer
+  (Alkin et al. 2025): anchor attention with 3D RoPE, optional supernode geometry
+  encoder and surface/volume branches (`surface_node_types`). Same data contract,
+  pipeline and per-case budget as Transolver (`configs/AB_UPT/` mirrors
+  `configs/Transolver/`); only the model block differs. Written from the paper;
+  the official Emmi AI code is non-production licensed: it may be run outside the
+  repo to compare outputs, but none of it is copied in.
 - **SDFFlow** — SDF VAE + flow matching for geometry. Also the suite's only
   closed-loop mode: `mode optimize` chains generation → gmsh tet meshing →
   linear-static solve → CMA-ES over the trained generator (needs `gmsh`,
@@ -74,6 +83,23 @@ started before the rename.
   (`dataset_kind=table_hdf5`, `native_probe=False`), no GPU, not the mesh contract.
 - **GeometryIngest** — non-ML data prep: CAD (STEP/IGES/STL) → shared mesh HDF5.
   `native_probe=False`, `dataset_kind=None`, modes `ingest`/`inspect`.
+- **UCAE** — universal CAE encoder-decoder (stage 1 of a structural foundation
+  model): one encoder/decoder for any set of named channels per node, trained by
+  reconstruction. `dataset_dir` is a **folder** + `datasets` (file stems: `<name>.h5`
+  trains, `<name>_infer.h5` validates), files are mesh HDF5 with
+  `metadata/feature_names` and `unit_system SI`; `train_ratio` must stay 1.0.
+  Stage 2 (since 2026-12-28, modes `train_processor`/`predict`): a processor
+  between the **frozen** encoder and decoder of `encoder_modelpath` predicts one
+  step n → n+1, loss on the decoded values; `processor` picks the core
+  (`ab_upt` | `transolver` | `himgn`, in `methods/UCAE/model/processors/`; the
+  last two are ports, nothing is imported from the other methods), configs in
+  `configs/UCAE/stage2/`.
+  Ported 2026-12-28 from the separate `Foundation_model` folder: results, reports
+  and the earlier model live in `output/ucae/` (incl. `archive/`), the paper in
+  `paper/UCAE/`, Ariadne joint-data scripts in `methods/UCAE/scripts/joint/`
+  (Ariadne's code read from `dataset/foundation_model/_ariadne_repo`), the dataset
+  viewer in `methods/UCAE/tools/dataset_viewer/`. No Studio template yet (the
+  Studio shows it as a generic live block).
 
 ### Optional routes: SAR and LDGN
 
@@ -268,7 +294,7 @@ its own `eval_dataset`.
 ### Mid-training resume (`resume_training`)
 
 `general_modules/resume_state.py` is **copied byte-for-byte** into every
-training repo except MLP (six tracked, plus the local SAR/LDGN copies); the
+training repo except MLP (eight tracked incl. UCAE and AB-UPT, plus the SAR/LDGN copies); the
 repos share no imports, so an edit to one goes to all. With `resume_training
 true` the trainer:
 
@@ -301,12 +327,13 @@ adds a few training samples under `train/` (underfitting vs generalization gap).
 
 | method | picture |
 | --- | --- |
-| MeshGraphNets, MGN-V, Neural_Operator, Transolver | mesh HDF5 + 2×2 PNG (pred vs truth × normalized vs denormalized), coloured by `plot_feature_idx` |
+| MeshGraphNets, MGN-V, Neural_Operator, Transolver, AB-UPT | mesh HDF5 + 2×2 PNG (pred vs truth × normalized vs denormalized), coloured by `plot_feature_idx` |
 | MLP | parity plot per output column |
 | SimulGenVAE | truth / reconstruction / \|error\| images (VAE), latent parity (LC) |
 | SDFFlow | strip of reconstructed or generated shapes beside the STLs |
 | SAR, LDGN | VAE parity per channel; spread histogram for one system |
 | GeometryIngest | `preview` of the first samples (the only output of `inspect`) |
+| UCAE | none (no `test_interval`); per-table losses in `loss_parts.log`, `inference` and `predict` write `results.json` + `summary.txt` |
 
 **The renderer needs triangles**: `edges_to_triangles_*` rebuilds the surface
 from `edge_index`; on quad/hex meshes `quads_to_triangles` splits 4-cycles; with
@@ -341,7 +368,9 @@ Load-bearing rules:
   `StudioState()` runs job recovery and can rewrite a live server's records.
 - **Templates are default profiles, not demos.** Every live route has one in
   `TEMPLATES`, mirroring a checked-in config and passing Validate on a fresh
-  checkout. A new route needs a template.
+  checkout. A new route needs a template. (Open exception: `ucae`, whose
+  folder-style `dataset_dir` and metrics-only inference need a folder source
+  block first; until then `registerLiveModel` gives it a generic block.)
 - **The held-out split is its own source block.** Wiring the training dataset
   into Inference means "predict what you trained on", and the graph wins over
   the trainer's `infer_dataset`.
@@ -367,8 +396,8 @@ directories keep only their own `CLAUDE.md`/`README.md`.
 - [CONFIGURATION.md](docs/CONFIGURATION.md) — config workflow, routes, where each
   contract lives.
 - [GUI.md](docs/GUI.md) — Studio manual and how to extend it.
-- [methods/](docs/methods/) — one numbered doc per method (`00`–`12`; `12` is
-  SimulGenVAE).
+- [methods/](docs/methods/) — one numbered doc per method (`00`–`14`; `12` is
+  SimulGenVAE, `13` is UCAE, `14` is AB-UPT).
 - [reference/](docs/reference/) — dataset format, dataset provenance (with the
   commit holding the removed public-dataset converters), per-method config key
   references.

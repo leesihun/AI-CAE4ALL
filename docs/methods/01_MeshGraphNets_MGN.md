@@ -62,6 +62,7 @@ explains the grammar.
 | --- | --- |
 | Routing | `model`, `mode`, `gpu_ids` (`-1` = CPU), `parallel_mode` (`ddp` default, or `model_split` with `pipeline_microbatches`) |
 | Data | `dataset_dir`, `infer_dataset`, `infer_timesteps`, `split_seed`, `split_group_attr`, `write_preprocessing` |
+| Seeds | `split_seed` decides which samples train; `training_seed` (default: `split_seed`) seeds weights, batch order and noise. Runs that differ only in `training_seed` share one split. DDP seeds each rank only when the key is present; `model_split` ignores it |
 | Shape | `input_var`, `output_var`, `cond_var`, `edge_var` (= 8), `positional_features`, `use_node_types`, `latent_dim`, `message_passing_num` (required when flat) |
 | Edges | `use_deformed_edge`, `displacement_indices`, `use_world_edges`, `world_radius_multiplier`, `world_max_num_neighbors`, `world_edge_backend` |
 | Training | `training_epochs`, `batch_size`, `learningr`, `weight_decay`, `warmup_epochs`, `std_noise`, `noise_gamma`, `feature_loss_weights`, `time_integration`, `augment_geometry`, `grad_accum_steps`, `use_amp`, `use_checkpointing`, `use_compile`, `use_ema`, `ema_decay`, `init_modelpath` (initial weights), `resume_training`, `resume_interval_minutes` |

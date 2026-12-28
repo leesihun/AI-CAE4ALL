@@ -7,6 +7,7 @@ from pathlib import Path
 from .diagnostics import DiagnosticReport, Severity
 from .specs import (
     MethodSpec,
+    build_ab_upt_spec,
     build_geometry_ingest_spec,
     build_ldgn_spec,
     build_meshgraphnets_spec,
@@ -16,6 +17,7 @@ from .specs import (
     build_sdfflow_spec,
     build_simulgenvae_spec,
     build_transolver_spec,
+    build_ucae_spec,
     build_variational_spec,
 )
 
@@ -44,6 +46,8 @@ def default_specs(suite_root: Path) -> tuple[MethodSpec, ...]:
         build_simulgenvae_spec(),
         build_geometry_ingest_spec(),
         build_mlp_spec(),
+        build_ucae_spec(),
+        build_ab_upt_spec(),
     ]
     for builder in OPTIONAL_SPEC_BUILDERS:
         spec = builder()

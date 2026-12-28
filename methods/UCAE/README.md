@@ -1,0 +1,220 @@
+# UCAE: universal CAE encoder-decoder (stage 1) and processor (stage 2)
+
+Implements `paper/UCAE/methodology/encoder_decoder_design.md` (`paper/` is local-only). Stage 1 (sections 1-6.1): one
+encoder and one decoder, used for table A (physics field) and table B (coordinates + conditions) of every node.
+Stage 2 (section 6.2, [below](#stage-2-the-processor)): a processor between the frozen encoder and decoder that turns
+the tokens of time n into the token of the physics field at n+1. Developed in the separate folder `Foundation_model`
+and ported into AI-CAE4ALL on 2026-12-28 (route `model ucae`); its former contents are in `output/ucae/` (results,
+reports, `archive/` with the earlier model and the old repository's `.git`). Stage 2 was written here on 2026-12-28.
+
+## Run
+
+From this folder (cwd = `methods/UCAE`, like every AI-CAE4ALL method; Python 3.10, torch, numpy, h5py, pytest):
+
+```
+python -m pytest -q tests/                                                    # no data or GPU needed
+python UCAE_main.py --config ../../configs/UCAE/smoke/config_train_ucae.txt       # CPU, checks that training runs
+python UCAE_main.py --config ../../configs/UCAE/structural/config_train_ucae.txt  # stage-1 training
+python UCAE_main.py --config ../../configs/UCAE/structural/config_infer_ucae.txt  # relative L2, decoded scale
+python UCAE_main.py --config ../../configs/UCAE/stage2/config_train_ab_upt_ucae.txt    # stage 2: train a processor
+python UCAE_main.py --config ../../configs/UCAE/stage2/config_predict_ab_upt_ucae.txt  # stage 2: prediction error
+python misc/check_data.py ../../dataset/foundation_model/structural/<name>.h5   # checks a new .h5 file (reads only)
+python misc/sweep.py --stage 1                                                 # writes sweep configs, runs nothing
+```
+
+`mode` (train | inference | train_processor | predict) is inside the config. Paths are `../../dataset/...` and
+`../../output/...` like every AI-CAE4ALL method (`dataset` links to `F:/CAE_datasets`, `output/ucae` to
+`F:/AI-CAE4ALL_output/ucae`). Through the launcher:
+`python AI_CAE4ALL_main.py --config configs/UCAE/smoke/config_train_ucae.txt --check` from the repo root.
+
+## Files
+
+| File | Content |
+|---|---|
+| `UCAE_main.py` | Entrypoint: `--config`, banner, dispatch on `mode` |
+| `general_modules/load_config.py` | Native AI-CAE4ALL parser (verbatim, plus the path keys `cache_dir`, `encoder_modelpath`) |
+| `general_modules/config_validation.py` | Defaults and checks (unknown keys, types, required keys per mode) |
+| `general_modules/resume_state.py` | Byte-for-byte copy of AI-CAE4ALL's (md5 `92b7ca881266b048d8dbe0032370290f`); never edit here |
+| `general_modules/names.py` | Closed name table (48 names: 3 coordinates, 23 physics field, 22 conditions; append only) |
+| `general_modules/data.py` | Reads the structural `.h5` files (SI only, rows named by the name table); table A at time n, table B of the step n -> n+1; the three tables of a stage-2 step and the mesh edges; data cache |
+| `general_modules/preprocess.py` | mu, s, v = asinh((y - mu)/s), vbar, ell and the inverse |
+| `general_modules/batch.py` | Nodes as the batch dimension of the channel attention (padded channel axis + mask) |
+| `general_modules/augment.py` | `augment_rotation` / `augment_shift`: the same analysis in another frame (vectors and tensors turned exactly); `augment_step` turns the three tables of a stage-2 step together |
+| `general_modules/channel_subset.py` | `channel_subset` / `subset_pair`: training samples that keep only some channels of table A |
+| `model/ucae.py` | Encoder, decoder, channel mean over I_k, stage-1 loss |
+| `training_profiles/single_training.py` | Stage 1; epochs of `steps_per_epoch` steps; fused AdamW, warmup + cosine; 32-bit or bf16 (`use_amp`), optionally compiled (`use_compile`); resume |
+| `training_profiles/setup.py` | Device, datasets, epoch log file |
+| `inference_profiles/reconstruction.py` | Relative L2 per channel with the DECODED mean and scale -> `results.json`, `summary.txt`; diagnostics per table: `true_scale` (relative L2 with the true scale), `peak` (99.9th percentile), `top1` (relative L2 at the 1 % of nodes with the largest values) |
+| `model/stage2.py` | Stage 2: frozen encoder -> processor -> frozen decoder, and its loss on the decoded values |
+| `model/processors/__init__.py` | `Processor` (token standardization + input and output layers around a core) and the table `CORES` of the exchangeable cores |
+| `model/processors/ab_upt.py` | Core `ab_upt`: the anchor attention of AB-UPT (arXiv 2502.09692, written new from the paper) with 3D rotary position embedding; no geometry encoder and no branches (the standalone method `methods/AB_UPT` has the encoder) |
+| `model/processors/transolver.py` | Core `transolver`: Transolver-3 slice attention (ported from `methods/Transolver`) |
+| `model/processors/himgn.py`, `himgn_hierarchy.py` | Core `himgn`: hierarchical MeshGraphNets (ported from `methods/MeshGraphNets`, `use_multiscale`); the coarse levels are built per analysis on the CPU |
+| `training_profiles/processor_training.py` | Stage 2 training: samples (one step of one analysis), token statistics, AdamW, warmup + cosine, validation with all nodes, resume |
+| `inference_profiles/prediction.py` | Stage 2 inference: relative L2 of the predicted table A (same metrics as above) beside the encoder-decoder floor |
+| `misc/check_data.py` | Checks new `.h5` files against the storage rules below (reads only) |
+| `misc/sweep.py` | Hyperparameter sweep configs (below) |
+| `scripts/joint/` | Ariadne joint datasets: download, convert with Ariadne's own code (`dataset/foundation_model/_ariadne_repo`, read only) and export to `F:/CAE_datasets/foundation_model/<set>.h5` + `_infer.h5` (`joint_*.py`; `.sh` drivers name local and aarl paths). Formerly `experiments/ucae_v1/` |
+| `tools/dataset_viewer/` | Viewer for `F:/CAE_datasets/foundation_model` (3D, variable tables, file tree); own README. The built `DatasetViewer.exe` lives in `output/ucae/tools/` |
+| `tests/` | config + sweep, model, file format + data cache + channel selection + data check, training + inference end to end, stage 2 (step tables, each core, train -> train_processor -> predict for every processor); all synthetic, no data needed |
+
+## Config keys
+
+| Group | Keys |
+|---|---|
+| Common | `model ucae`, `mode`, `gpu_ids` (one id, -1 = CPU), `seed` |
+| Data | `dataset_dir` (folder), `datasets` (file stems: `<name>.h5` + `<name>_infer.h5`), `channels` (only these + x, y, z; leave out = all), `cache_dir`, `use_data_cache`, `dataset_sampling_power`, `max_analyses`, `max_nodes`, `time0_share`, `augment_rotation`, `augment_shift`, `channel_subset`, `subset_pair` |
+| Network | `latent_dim` (d), `encoder_blocks` (L), `decoder_blocks` (M), `head_size` (h = d / head_size), `input_layer` (`layernorm` \| `linear`) |
+| Loss | `lambda_vbar`, `lambda_ell`, `kl_weight`, `physical_weight`, `physical_start_epoch`, `consistency_weight` (needs `subset_pair`), `presence_weight` |
+| Training | `training_epochs`, `steps_per_epoch`, `warmup_epochs`, `batch_size`, `grad_accum_steps` (one step = `grad_accum_steps` × `batch_size` samples), `learningr`, `weight_decay`, `max_grad_norm`, `use_amp`, `use_compile`, `num_workers`, `prefetch_factor`, `num_threads`, `val_interval`, `val_batches`, `resume_training`, `resume_interval_minutes` |
+| Inference | `inference_output_dir`, `infer_max_analyses`, `infer_max_times`, `infer_chunk_size` |
+| Stage 2 | `encoder_modelpath` (frozen stage-1 checkpoint), `processor` (`anchor` \| `transolver` \| `himgn`), `processor_width`, `loss_nodes`; anchor and transolver: `processor_layers`, `processor_heads`, `processor_mlp_ratio`; anchor: `anchor_nodes`, `anchor_infer_nodes`; transolver: `transolver_slices`; himgn: `himgn_mp_per_level`, `himgn_clusters`, `processor_checkpointing`. Stage 2 also reads the Common, Data, Training and Inference keys, `augment_rotation`, `augment_shift`, `lambda_vbar`, `lambda_ell`, `physical_weight`, `physical_start_epoch` |
+
+Outputs: `modelpath` (latest model at every `val_interval` epoch and at the end), `log_file_dir` (AI-CAE4ALL epoch
+log: `Elapsed: ...s Epoch k TrainOpt ... Valid ... LR: ...`), `loss_parts.log` beside it (loss terms per table).
+Write `0.0005`, not `5e-4`: the native parser keeps `5e-4` as text and the check rejects it.
+
+## Data format
+
+Every file in `dataset_dir` (AI-CAE4ALL mesh HDF5):
+
+- root attribute `unit_system = "SI"` (other files are refused);
+- `metadata/feature_names`: one name per row, from `names.py`, plus the label rows `node_type`, `part_id` (stored,
+  not read); row order x, y, z -> physics field -> conditions -> labels;
+- `data/{id}/nodal_data`: float32, rows x times x nodes; NaN = no value at that node, 0 is a value;
+- time 0 is stored (static: unloaded, results 0; transient: initial condition), at least 2 times;
+- every row holds the value AT time n: table A at n = physics field at n, table B of step n -> n+1 = coordinates
+  (time 0) + condition rows at n+1.
+
+Scope of the name table (2026-12-24): 3D solids, isotropic materials, static and transient, linear and nonlinear
+(plasticity, Neo-Hookean rubber, large deformation, contact). Cauchy stress, logarithmic strain, tensor shear strain;
+loads as traction (Pa) on the loaded surface only, never nodal forces; constraints as prescribed_displacement (fixed
+nodes 0, others NaN); friction_coefficient only on contact surfaces; part_id required for assemblies.
+
+## Data loading
+
+1. Start: per dataset the list of analyses (no values read); training analyses identical to a validation analysis or
+   an earlier training one are dropped (list cached in `cache_dir`).
+2. Batch i is fixed by (seed, i). A sample: dataset d with P ~ (number of analyses)^`dataset_sampling_power`, an
+   analysis, a time n (n = 0 with probability `time0_share`, else uniform over 1 ... times-1); table A at n and table B of the step leading to n; statistics over all nodes; then
+   `max_nodes` random nodes: a block of a fixed random order of the nodes, from a random start.
+3. `num_workers` processes build batches ahead (`prefetch_factor`), pinned memory on CUDA.
+4. With `use_data_cache true` the h5 values are written once, uncompressed (float32, bit-identical), to `cache_dir`,
+   together with mu, s of every (analysis, time). Layout: times x nodes x rows with the nodes in the fixed random
+   order, so a sample is one contiguous read (512 nodes x 35 rows = 72 KB) and a hard disk is fast enough; rows
+   without any value are left out. The cache holds every channel, so changing `channels` does not rebuild it.
+5. Validation every `val_interval` epochs, per dataset: `val_batches` fixed batches of the `_infer.h5` file and the
+   same number from the training file (`train_fixed`); per-dataset losses in `loss_parts.log`.
+
+## Training speed
+
+Measured 2026-12-28 on a 3090 with the s16_best batches (d 128, 8 + 8 blocks, 2 x 8 samples a step), ms per step:
+32-bit 1018; `use_amp true` 816; `use_amp true` + `use_compile true` 268 (3.8x), d 32: 352 -> ~118. Data loading is
+~30-60 ms per batch of 8 and never the limit. What the fast path does (tests/test_speedups.py checks the numbers):
+
+- `use_compile` compiles the whole stage-1 loss with the model (`torch.compile(stage1_loss, dynamic=True)`): fuses
+  the LayerNorm/GELU/residual chains and removes the CPU launch time of the many small loss ops (the main cost at
+  d 32). Checkpoints are unchanged. The first steps, the first validation and epoch `physical_start_epoch` recompile.
+- With `use_amp` the channel attention runs in bf16: the masked attention falls back to the math kernel, which since
+  torch 2.5 turns bf16 into 32 bit unless `allow_fp16_bf16_reduction_math_sdp` is set (27 % of a step).
+- Input layers, the decoder output layer and the channel means stay 32/64-bit on purpose: ell (log10 of the scale,
+  -12 ... 11) rounded to bf16 moves the scale by up to 7 %.
+- `pick_rows` (gather) instead of advanced indexing and the physical-value loss from per-channel node sums avoid
+  the sorting / 64-bit index_put backward; fused AdamW. TF32 on top of bf16 was slower.
+
+## Stage 2: the processor
+
+Encoder and decoder of a stage-1 checkpoint (`encoder_modelpath`) stay frozen; only the processor is trained. One
+sample is one step n -> n+1 of one analysis (a static file has the one step 0 -> 1, unloaded to loaded; a transient
+file every stored step, drawn uniformly). The files say whether a step is static or how long it is through the
+`time_step` channel of table B.
+
+```
+a_i  = Enc(table A at n)_i            physics field of now                  frozen
+b_i  = Enc(table B of the step)_i     coordinates + conditions of the step  frozen
+a'_i = Processor(a, b, pos, mesh)_i   the trained part; the only place where a node sees other nodes
+O_i  = Dec(a'_i)                      frozen weights, the gradient passes through to a'
+loss = stage-1 table loss between O and table A at n+1
+```
+
+The loss is the stage-1 loss on what the decoder gives (`lambda_vbar`, `lambda_ell`, and `physical_weight` x
+log(1 + relative L2^2) with the decoded mean and scale from epoch `physical_start_epoch`), never a loss on tokens.
+`Processor` standardizes the tokens (mean and std per token number, measured on 32 fixed training samples before
+the first step and saved with the weights), feeds token A and token B through separate linear layers into a core of
+width `processor_width`, and maps the core's output back to a token. The three cores are exchangeable
+(`processor`); a new one is a module with `needs_mesh`, `settings_from_config`, `prepare`, `forward` and one line in
+`CORES` (`model/processors/__init__.py`).
+
+| `processor` | Core | Nodes of a training sample | Own keys |
+|---|---|---|---|
+| `ab_upt` | AB-UPT's anchor attention: a Transformer over `anchor_nodes` anchors; every other node of the sample only reads from the anchors, so its result does not depend on the other such nodes. Relative positions by a 3D rotary embedding | `max_nodes` random nodes (0 = all) | `processor_layers`, `processor_heads`, `processor_mlp_ratio`, `anchor_nodes`, `anchor_infer_nodes` (anchors at inference, 0 = every node) |
+| `transolver` | Transolver-3: nodes are softly assigned to `transolver_slices` slices per head, attention runs between the slices | `max_nodes` random nodes (0 = all) | `processor_layers`, `processor_heads`, `processor_mlp_ratio`, `transolver_slices` |
+| `himgn` | Hierarchical MeshGraphNets: message passing along the mesh edges on the mesh and on coarse levels built per analysis (farthest point sampling from node 0, clusters by hops) | always all nodes in mesh order (`max_nodes` is not read) | `himgn_mp_per_level` (2 L + 1 block counts), `himgn_clusters` (nodes per coarse level: below 1 a share of the mesh nodes, else a count), `processor_checkpointing` |
+
+- Node statistics (mu, s of every channel) are taken over ALL nodes of the analysis, also when a sample holds
+  `max_nodes` of them. `loss_nodes` > 0 lets only that many random nodes of the sample enter the loss.
+- `augment_rotation` / `augment_shift` turn the three tables of a step (A at n, B, A at n+1) with one rotation and
+  one shift. Use the setting of the stage-1 run, since the frozen encoder saw exactly these frames.
+- A step = `batch_size` x `grad_accum_steps` analyses, one analysis per forward pass (gradients added up). The
+  encoder runs `infer_chunk_size` node rows per call in training too; 16384 keeps an 8 GB card from running out of
+  memory on 37,000-node analyses (65536 there took 5.4 s instead of 0.44 s).
+- Validation (every `val_interval` epochs and at the end): the same loss on `val_batches` x `batch_size` fixed
+  analyses of each `<name>_infer.h5` and of each training file, ALL nodes in mesh order, never augmented. `phys` in
+  `loss_parts.log` is the mean over the channels of log(1 + e^2), e = relative L2 of the predicted field.
+- Checkpoint (`modelpath`): `stage 'processor'`, the processor's weights and settings, and a copy of the frozen
+  model (`ucae`: weights + settings), so `predict` needs this one file. `mode inference` refuses it.
+- `mode predict` writes `results.json` and `summary.txt` like stage-1 inference, with two tables per dataset:
+  `A` (table A at n+1 predicted from time n) and `A_floor` (the same table only encoded and decoded: the error the
+  frozen encoder-decoder alone leaves, which no processor can go below).
+- Configs: `configs/UCAE/stage2/config_{train,predict}_{ab_upt,transolver,himgn}_ucae.txt`. The three training
+  configs differ only in the processor block, the nodes per sample and the output paths (a test checks this), so the
+  processors compare on the same frozen tokens and the same budget.
+
+Measured on 2026-12-28 with the frozen model `s13_ep200_phys1` (d = 128) on `static`, RTX 2080 SUPER, 32-bit, the
+smallest and the largest validation analysis (15,727 and 36,870 nodes); the encoder adds 0.19 s / 0.44 s per analysis
+with all nodes and 0.08 s for 6,144 nodes:
+
+| | `ab_upt` (width 256) | `transolver` (width 256) | `himgn` (width 128) |
+|---|---|---|---|
+| Weights | 4.32 M | 3.96 M | 4.65 M |
+| Training sample: processor + decoder + backward | 0.36 s, 0.8 GB (6,144 nodes) | 0.06 s, 0.7 GB (6,144 nodes) | 0.34 s, 1.1 GB / 0.44 s, 2.3 GB (all nodes) |
+| Training sample: built on the CPU | 0.02 s | 0.03 s | 0.26 s / 0.82 s (with the coarse levels) |
+| Inference, all nodes | 0.66 s / 3.5 s | 0.04 s / 0.07 s | 0.07 s / 0.13 s |
+
+Limits (2026-12-28):
+
+- One step is predicted from the true state at n. Nothing feeds a prediction back in, so there is no rollout over
+  several steps yet, and no training for it.
+- `ab_upt`: the anchors are random nodes, so a condition given only on a few nodes (a load patch, a fixed face)
+  reaches the other nodes only when some of those nodes are anchors. Inference with `anchor_infer_nodes 0` uses every
+  node as an anchor, more than in training.
+- `transolver`: the slices are built from the nodes of the call, so training on `max_nodes` nodes and inference on
+  all nodes differ slightly.
+- `himgn`: the coarse levels start from node 0, so they depend on the numbering of the nodes; a mesh in several parts
+  gets one extra coarse node per part without a seed.
+- The budget in the checked-in configs (100 epochs x 1000 steps x 2 analyses, learning rate 0.0005,
+  `physical_start_epoch 5`) is a first choice, not tuned. No long run has been made.
+
+## Hyperparameter sweep
+
+Stages 1-6 below were the first plan; `misc/sweep.py` has since grown to stage 17 (rotation frames, physical-value
+loss, channel subsets, 200 epochs, token size of the best setting; stages 16-17 = stage 15 with bf16 + compile). Configs are in `configs/UCAE/sweep/`, finished
+runs (model, logs, inference) in `output/ucae/sweep/<run>/`, and the result table of every run up to 2026-12-28 in
+`output/ucae/docs/handoff_20261228_ad7d85.md`.
+
+Every run keeps the training budget of the base config, so runs compare at equal steps. Selection: median over
+validation analyses of the table-A relative L2 with the decoded mean and scale; a smaller model wins when the
+difference is below the seed spread of stage 7.
+
+| Stage | What | Values | Runs |
+|---|---|---|---|
+| 1 | learning rate | `learningr` 0.0002, 0.0005, 0.001 | 3 |
+| 2 | token size | `latent_dim` 32, 64, 128, 256 (L of the base) | 4 |
+| 3 | encoder depth | `encoder_blocks` 1, 2, 4, 8 at the best d (one of them already run in stage 2) | 3 |
+| 4 | head size | `head_size` 8, 16, 32 (only if d is a multiple) | <= 3 |
+| 5 | decoder depth | `decoder_blocks` 1, 2, 4 | 3 |
+| 6 | scale-loss weight | `lambda_ell` 1, 10, 100, 1000 | 4 |
+| 7 | seeds | best and runner-up of stages 2-3, seeds 1 and 2 | 4 |
+
+`python misc/sweep.py --stage 2 --best lr=0.0005` writes `configs/UCAE/sweep/s2_<run>/config_{train,infer}_ucae.txt`
+with outputs in `output/ucae/sweep/s2_<run>/`.

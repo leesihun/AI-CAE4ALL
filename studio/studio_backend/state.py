@@ -43,6 +43,7 @@ from studio_backend.paths import (
     JOB_RUNTIME,
     MAX_BODY,
     SUITE_ROOT,
+    absolute,
     json_safe,
     relative,
     slug,
@@ -1068,8 +1069,8 @@ class StudioState:
             if roots and found:
                 mine = [
                     entry for entry in found
-                    if any(root == (SUITE_ROOT / entry["path"]).resolve()
-                           or root in (SUITE_ROOT / entry["path"]).resolve().parents
+                    if any(root == absolute(SUITE_ROOT / entry["path"])
+                           or root in absolute(SUITE_ROOT / entry["path"]).parents
                            for root in roots)
                 ]
                 if not mine:
@@ -1126,7 +1127,7 @@ class StudioState:
                         SUITE_ROOT / repository / "output", SUITE_ROOT / repository / "outputs"]
         roots: list[Path] = []
         for value in values:
-            path = value.resolve()
+            path = absolute(value)
             directory = path.parent if path.suffix else path
             if any(directory == root or root in directory.parents for root in output_roots):
                 if directory not in roots:

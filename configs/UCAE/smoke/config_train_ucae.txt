@@ -1,0 +1,36 @@
+% smoke - checks that UCAE training runs on CPU (tiny network, two small datasets, a few analyses).
+
+model                  ucae
+mode                   train
+gpu_ids                -1      # CPU
+seed                   0
+dataset_dir            ../../dataset/foundation_model/structural
+datasets               static               # file stems: <name>.h5, <name>_infer.h5 (max_analyses keeps it to ~1.5 min on CPU)
+max_analyses           4
+cache_dir              ../../output/ucae/cache
+use_data_cache         False
+dataset_sampling_power 0.5
+modelpath              ../../output/ucae/smoke/model.pth
+log_file_dir           ../../output/ucae/smoke/train.log
+max_nodes              256
+time0_share            0.02    # share of samples at time 0 (unloaded)
+
+latent_dim             16
+encoder_blocks         1
+decoder_blocks         1
+head_size              16
+lambda_vbar            1.0
+lambda_ell             10.0
+
+training_epochs        3
+steps_per_epoch        20
+warmup_epochs          1
+batch_size             4
+learningr              0.001
+weight_decay           0.01
+max_grad_norm          1.0
+use_amp                False
+num_workers            0
+num_threads            8
+val_interval           1
+val_batches            2

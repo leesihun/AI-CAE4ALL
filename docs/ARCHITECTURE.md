@@ -75,7 +75,7 @@ AI-CAE4ALL/
 │   └── specs/                    # one MethodSpec per method: validation truth
 ├── methods/                      # the native runtimes, each standalone
 │   ├── MeshGraphNets/  MeshGraphNets_Variational/  Neural_Operator/  Transolver/
-│   ├── SDFFlow/  SimulGenVAE/  MLP/  GeometryIngest/
+│   ├── SDFFlow/  SimulGenVAE/  MLP/  GeometryIngest/  UCAE/  AB_UPT/
 │   └── SAR/  LDGN/               # optional upstream-port baselines
 ├── configs/                      # mirrors methods/, plus campaigns/
 │   ├── <Method>/deterministic|probabilistic|geometry_generation/exN/...
@@ -435,6 +435,8 @@ contract, architecture and validation. The documents below explain each one.
 | `geometry_ingest` | `methods/GeometryIngest/` | `main.py` | ingest, inspect | [10](methods/10_Geometry_Ingest.md) |
 | `mlp` | `methods/MLP/` | `MLP_main.py` | train, inference | [11](methods/11_MLP.md) |
 | `simulgenvae` | `methods/SimulGenVAE/` | `SimulGenVAE_main.py` | train, train_vae, train_lc, reconstruct | [12](methods/12_SimulGenVAE.md) |
+| `ucae` | `methods/UCAE/` | `UCAE_main.py` | train, inference, train_processor, predict | [13](methods/13_UCAE.md) |
+| `ab_upt` | `methods/AB_UPT/` | `AB_UPT_main.py` | train, inference | [14](methods/14_AB_UPT.md) |
 
 [methods/00_shared_foundations.md](methods/00_shared_foundations.md) covers the
 ideas the mesh methods share.
