@@ -6,7 +6,7 @@
 
 Options (after either command):
     --check          only the checks, start nothing
-    --gpus 0,1,2     cards to use (default: all)
+    --gpus 0,1,2     cards to use (default: every card on which CUDA starts; cards in use by others are shared)
     --slots N        jobs per card
     --jobs a,b       only these jobs (names as in jobs.json, e.g. seed_s42)
     --stop           start nothing new; the running jobs finish
@@ -102,8 +102,8 @@ def environment(gpu=None):
     return e
 
 
-def tools(py, *args, **kw):
-    return subprocess.run([py, '-B', str(HERE / 'tools.py'), *map(str, args)], env=environment(),
+def tools(py, *args, gpu=None, **kw):
+    return subprocess.run([py, '-B', str(HERE / 'tools.py'), *map(str, args)], env=environment(gpu),
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, **kw)
 
 
@@ -346,17 +346,34 @@ def checks(py, lane, jobs):
         die(f'too little free disk under {OUT} (--force to go on anyway)')
     print('4. cards (the first CUDA start on a node can take minutes)')
     try:
-        r = tools(py, 'probe', timeout=900)
+        r = tools(py, 'count', timeout=900)
     except subprocess.TimeoutExpired:
         die('CUDA did not answer within 15 min on this node')
-    lines = r.stdout.strip().splitlines()
-    n = next((int(x) for x in lines if x.strip().isdigit()), 0)
-    if r.returncode or n == 0:
-        die(f'no usable GPU: {r.stdout[-600:]}')
-    print('  ' + '\n  '.join(x for x in lines if ' free ' in x))
-    gpus = [int(g) for g in ARGS.gpus.split(',')] if ARGS.gpus else list(range(n))
-    if any(g >= n for g in gpus):
+    n = next((int(x) for x in r.stdout.split() if x.isdigit()), 0) if r.returncode == 0 else 0
+    if n == 0:
+        die(f'no GPU visible: {r.stdout[-600:]}')
+    asked = [int(g) for g in ARGS.gpus.split(',')] if ARGS.gpus else list(range(n))
+    if any(g >= n for g in asked):
         die(f'--gpus {ARGS.gpus}: this node has cards 0-{n - 1}')
+    # Each card in its own process. Cards that other programs use are shared: a card is left out only when no
+    # CUDA context can be made on it at all (memory full, exclusive compute mode).
+    seen = {}
+
+    def look(g):
+        try:
+            out = tools(py, 'probe', gpu=g, timeout=900).stdout.strip().splitlines()
+            seen[g] = next((x for x in reversed(out) if x.startswith(('ok ', 'unusable '))),
+                           'unusable: ' + (out[-1][:200] if out else 'no answer'))
+        except subprocess.TimeoutExpired:
+            seen[g] = 'unusable: no answer within 15 min'
+    ts = [threading.Thread(target=look, args=(g,)) for g in asked]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    gpus = [g for g in asked if seen[g].startswith('ok ')]
+    for g in asked:
+        print(f'  card {g}: ' + (seen[g][3:] if g in gpus else f'LEFT OUT, {seen[g]}'))
+    if not gpus:
+        die('no card can start CUDA (reasons above)')
     for d in ('status', 'logs'):
         (OUT / d).mkdir(exist_ok=True)
     print('5. scoring parts and derived files')

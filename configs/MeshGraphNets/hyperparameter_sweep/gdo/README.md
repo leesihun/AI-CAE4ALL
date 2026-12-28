@@ -38,6 +38,10 @@ The run command checks presence and size of every file, free disk, the cards and
 `--check` of every setting before it starts anything; `--check` does only that. Then it leaves
 the terminal (you can log out).
 
+Cards that other programs use are shared. The check lists each card's free memory and leaves out
+only a card on which CUDA cannot start at all (memory full, exclusive compute mode). If a card has
+little free memory, `--slots 1` runs one job per card, or `--gpus` picks the cards.
+
 ## While it runs, and what to type back
 
 ```bash

@@ -45,7 +45,7 @@ UCAE_KEYS = frozenset(
         "infer_max_analyses", "infer_max_times", "infer_chunk_size",
         # stage 2: processor
         "encoder_modelpath", "processor", "processor_width", "processor_layers", "processor_heads",
-        "processor_mlp_ratio", "processor_checkpointing", "loss_nodes",
+        "processor_mlp_ratio", "processor_checkpointing", "loss_nodes", "optimizer", "ema_decay",
         "anchor_nodes", "anchor_infer_nodes", "geometry_supernodes", "geometry_neighbors",
         "transolver_slices", "himgn_mp_per_level", "himgn_clusters",
     }
@@ -53,6 +53,7 @@ UCAE_KEYS = frozenset(
 
 UCAE_INPUT_LAYERS = ("layernorm", "linear")
 UCAE_PROCESSORS = ("ab_upt", "transolver", "himgn")     # PROCESSORS in the native config_validation.py
+UCAE_OPTIMIZERS = ("adamw", "lion")                     # OPTIMIZERS there (read by train_processor only)
 UCAE_TRAIN_MODES = frozenset({"train", "train_processor"})
 UCAE_INFER_MODES = frozenset({"inference", "predict"})
 
@@ -85,6 +86,10 @@ def validate_ucae(ctx: SpecValidationContext) -> None:
         ctx.add("UCAE-PROC-001", Severity.ERROR,
                 f"processor must be one of {', '.join(UCAE_PROCESSORS)}; got {values['processor']!r}.",
                 field_name="processor")
+    if "optimizer" in values and values["optimizer"] not in UCAE_OPTIMIZERS:
+        ctx.add("UCAE-PROC-003", Severity.ERROR,
+                f"optimizer must be one of {', '.join(UCAE_OPTIMIZERS)}; got {values['optimizer']!r}.",
+                field_name="optimizer")
     width, heads = values.get("processor_width", 256), values.get("processor_heads", 8)
     if isinstance(width, int) and isinstance(heads, int) and heads > 0 and width % heads:
         ctx.add("UCAE-PROC-002", Severity.ERROR,

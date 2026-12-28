@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """HDF5 helpers of the gdo sweep; run.py calls them with the MeshGraphNets interpreter (numpy, h5py).
 
+    tools.py count
+        Number of GPUs (no CUDA context is made).
     tools.py probe
-        GPU count and free memory.
+        The one card run.py makes visible (CUDA_VISIBLE_DEVICES): "ok NAME free F of T GiB", or "unusable WHY"
+        when no CUDA context can be made on it (memory taken by another process, exclusive compute mode).
     tools.py subset SRC.h5 DST.h5 ATTR VALUE
         Training file with one re-mesh per sample: the originals of SRC (no ATTR in data/<id>/metadata) plus
         the re-meshes with ATTR == VALUE, renumbered 1..n in the source order.
@@ -23,13 +26,21 @@ def text(v):
     return v.decode() if isinstance(v, bytes) else str(v)
 
 
-def probe():
+def count():
     import torch
-    n = torch.cuda.device_count()
-    print(n)
-    for g in range(n):
-        free, total = torch.cuda.mem_get_info(g)
-        print(f'{g} {torch.cuda.get_device_name(g)} free {free / 2**30:.0f} of {total / 2**30:.0f} GiB')
+    print(torch.cuda.device_count())
+
+
+def probe():
+    # One card per process (run.py sets CUDA_VISIBLE_DEVICES): a failed context on one card cannot spoil the
+    # check of the others, and the card is seen exactly as a training on it will see it.
+    import torch
+    try:
+        free, total = torch.cuda.mem_get_info(0)
+        print(f'ok {torch.cuda.get_device_name(0)} free {free / 2**30:.0f} of {total / 2**30:.0f} GiB')
+    except Exception as e:   # noqa: BLE001 - any CUDA failure means: do not use this card
+        why = (str(e).strip().splitlines() or [''])[0][:200]
+        print(f'unusable {type(e).__name__}: {why}')
 
 
 def subset(src, dst, attr, value):
@@ -132,7 +143,9 @@ def rows(lane, part, rollouts, out):
 
 if __name__ == '__main__':
     c, a = sys.argv[1], sys.argv[2:]
-    if c == 'probe':
+    if c == 'count':
+        count()
+    elif c == 'probe':
         probe()
     elif c == 'subset':
         subset(*a)

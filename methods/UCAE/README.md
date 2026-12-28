@@ -68,7 +68,7 @@ python misc/sweep.py --stage 1                                                 #
 | Loss | `lambda_vbar`, `lambda_ell`, `kl_weight`, `physical_weight`, `physical_start_epoch`, `consistency_weight` (needs `subset_pair`), `presence_weight` |
 | Training | `training_epochs`, `steps_per_epoch`, `warmup_epochs`, `batch_size`, `grad_accum_steps` (one step = `grad_accum_steps` × `batch_size` samples), `learningr`, `weight_decay`, `max_grad_norm`, `use_amp`, `use_compile`, `num_workers`, `prefetch_factor`, `num_threads`, `val_interval`, `val_batches`, `resume_training`, `resume_interval_minutes` |
 | Inference | `inference_output_dir`, `infer_max_analyses`, `infer_max_times`, `infer_chunk_size` |
-| Stage 2 | `encoder_modelpath` (frozen stage-1 checkpoint), `processor` (`anchor` \| `transolver` \| `himgn`), `processor_width`, `loss_nodes`; anchor and transolver: `processor_layers`, `processor_heads`, `processor_mlp_ratio`; anchor: `anchor_nodes`, `anchor_infer_nodes`; transolver: `transolver_slices`; himgn: `himgn_mp_per_level`, `himgn_clusters`, `processor_checkpointing`. Stage 2 also reads the Common, Data, Training and Inference keys, `augment_rotation`, `augment_shift`, `lambda_vbar`, `lambda_ell`, `physical_weight`, `physical_start_epoch` |
+| Stage 2 | `encoder_modelpath` (frozen stage-1 checkpoint), `processor` (`ab_upt` \| `transolver` \| `himgn`), `processor_width`, `loss_nodes`; ab_upt and transolver: `processor_layers`, `processor_heads`, `processor_mlp_ratio`; ab_upt: `anchor_nodes`, `anchor_infer_nodes`, `geometry_supernodes`, `geometry_neighbors`; transolver: `transolver_slices`; himgn: `himgn_mp_per_level`, `himgn_clusters`, `processor_checkpointing`. Stage 2 also reads the Common, Data, Training and Inference keys, `augment_rotation`, `augment_shift`, `lambda_vbar`, `lambda_ell`, `physical_weight`, `physical_start_epoch` |
 
 Outputs: `modelpath` (latest model at every `val_interval` epoch and at the end), `log_file_dir` (AI-CAE4ALL epoch
 log: `Elapsed: ...s Epoch k TrainOpt ... Valid ... LR: ...`), `loss_parts.log` beside it (loss terms per table).
@@ -145,9 +145,19 @@ width `processor_width`, and maps the core's output back to a token. The three c
 (`processor`); a new one is a module with `needs_mesh`, `settings_from_config`, `prepare`, `forward` and one line in
 `CORES` (`model/processors/__init__.py`).
 
+Every core is its method WITHOUT that method's own encoder and decoder: the frozen UCAE encoder and decoder stand
+in their place, joined to the core by the wrapper's linear layers. Each core has the size of its own method; the
+three are not matched in weights.
+
+| `processor` | Kept from the method | Replaced by the UCAE encoder / decoder | Left out |
+|---|---|---|---|
+| `ab_upt` | geometry encoder (supernode pooling + Transformer block), geometry cross-attention block, anchor attention blocks, RoPE on coordinates x 1000, no LayerNorm before the output layer | point encoder MLP(sincos(position)), linear decoders | surface / volume branches with their cross-branch and branch-specific blocks: an analysis is one node set without a surface label |
+| `transolver` | the Physics-Attention block stack (Transolver-3, `slice_space` kernel) | embedding MLP, placeholder, output head (its LayerNorm is the wrapper's) | kept besides the blocks: `MLP_p`, the position columns of the original embedding MLP, because the blocks see positions nowhere else. Token B holds the coordinates too |
+| `himgn` | edge encoders, GnBlocks on the mesh and the coarse levels, pool and learned unpool (the V-cycle) | node encoder, decoder head | world edges, the other pool / unpool variants; edge inputs are 4 numbers per edge (relative position, length) scaled per analysis instead of 8 with dataset statistics |
+
 | `processor` | Core | Nodes of a training sample | Own keys |
 |---|---|---|---|
-| `ab_upt` | AB-UPT's anchor attention: a Transformer over `anchor_nodes` anchors; every other node of the sample only reads from the anchors, so its result does not depend on the other such nodes. Relative positions by a 3D rotary embedding | `max_nodes` random nodes (0 = all) | `processor_layers`, `processor_heads`, `processor_mlp_ratio`, `anchor_nodes`, `anchor_infer_nodes` (anchors at inference, 0 = every node) |
+| `ab_upt` | The body of AB-UPT with the code of `methods/AB_UPT` (compared there with the reference implementation). `anchor_nodes` anchors attend to each other; every other node of the sample only reads from the anchors, so its result does not depend on the other such nodes. The anchors are a new random draw in every training pass, whatever the order of the nodes. The geometry encoder pools `geometry_supernodes` supernodes from the anchors, and every node reads these geometry tokens once before the attention blocks | `max_nodes` random nodes (0 = all). The reference trains on anchors only: `max_nodes` = `anchor_nodes` | `processor_layers` (blocks after the geometry block), `processor_heads`, `processor_mlp_ratio`, `anchor_nodes`, `anchor_infer_nodes` (anchors at inference, 0 = every node; the reference uses the training number), `geometry_supernodes` (0 = no geometry encoder), `geometry_neighbors` |
 | `transolver` | Transolver-3: nodes are softly assigned to `transolver_slices` slices per head, attention runs between the slices | `max_nodes` random nodes (0 = all) | `processor_layers`, `processor_heads`, `processor_mlp_ratio`, `transolver_slices` |
 | `himgn` | Hierarchical MeshGraphNets: message passing along the mesh edges on the mesh and on coarse levels built per analysis (farthest point sampling from node 0, clusters by hops) | always all nodes in mesh order (`max_nodes` is not read) | `himgn_mp_per_level` (2 L + 1 block counts), `himgn_clusters` (nodes per coarse level: below 1 a share of the mesh nodes, else a count), `processor_checkpointing` |
 
@@ -168,26 +178,36 @@ width `processor_width`, and maps the core's output back to a token. The three c
   frozen encoder-decoder alone leaves, which no processor can go below).
 - Configs: `configs/UCAE/stage2/config_{train,predict}_{ab_upt,transolver,himgn}_ucae.txt`. The three training
   configs differ only in the processor block, the nodes per sample and the output paths (a test checks this), so the
-  processors compare on the same frozen tokens and the same budget.
+  processors compare on the same frozen tokens and the same budget. The `ab_upt` block is the reference layout
+  (192 wide, 3 heads, MLP ratio 4, geometry block + 11 blocks, 16,384 anchors in training and at inference).
 
 Measured on 2026-12-28 with the frozen model `s13_ep200_phys1` (d = 128) on `static`, RTX 2080 SUPER, 32-bit, the
 smallest and the largest validation analysis (15,727 and 36,870 nodes); the encoder adds 0.19 s / 0.44 s per analysis
 with all nodes and 0.08 s for 6,144 nodes:
 
-| | `ab_upt` (width 256) | `transolver` (width 256) | `himgn` (width 128) |
-|---|---|---|---|
-| Weights | 4.32 M | 3.96 M | 4.65 M |
-| Training sample: processor + decoder + backward | 0.36 s, 0.8 GB (6,144 nodes) | 0.06 s, 0.7 GB (6,144 nodes) | 0.34 s, 1.1 GB / 0.44 s, 2.3 GB (all nodes) |
-| Training sample: built on the CPU | 0.02 s | 0.03 s | 0.26 s / 0.82 s (with the coarse levels) |
-| Inference, all nodes | 0.66 s / 3.5 s | 0.04 s / 0.07 s | 0.07 s / 0.13 s |
+| | `transolver` (width 256) | `himgn` (width 128) |
+|---|---|---|
+| Weights | 3.96 M | 4.65 M |
+| Training sample: processor + decoder + backward | 0.06 s, 0.7 GB (6,144 nodes) | 0.34 s, 1.1 GB / 0.44 s, 2.3 GB (all nodes) |
+| Training sample: built on the CPU | 0.03 s | 0.26 s / 0.82 s (with the coarse levels) |
+| Inference, all nodes | 0.04 s / 0.07 s | 0.07 s / 0.13 s |
+
+`ab_upt` in the reference layout (width 192, 3 heads, geometry block + 11 blocks, 4,096 supernodes; 6.01 M weights),
+processor alone on random tokens, same card: a training pass with backward on 16,384 nodes (all anchors) 2.9 s and
+2.9 GB, on 12,681 nodes 1.7 s; inference with 16,384 anchors on 25,683 nodes 0.8 s, on 86,333 nodes 2.5 s (below
+1 GB). The time grows with the square of the anchors.
 
 Limits (2026-12-28):
 
 - One step is predicted from the true state at n. Nothing feeds a prediction back in, so there is no rollout over
   several steps yet, and no training for it.
 - `ab_upt`: the anchors are random nodes, so a condition given only on a few nodes (a load patch, a fixed face)
-  reaches the other nodes only when some of those nodes are anchors. Inference with `anchor_infer_nodes 0` uses every
-  node as an anchor, more than in training.
+  reaches the other nodes only when some of those nodes are anchors. With the checked-in setting (16,384 anchors)
+  every node of an analysis up to that size is an anchor; a larger analysis is seen through 16,384 of its nodes, in
+  training (a new draw each pass) and at inference (one fixed draw). `anchor_infer_nodes 0` would use every node as an
+  anchor, more than in training. There is one branch: the reference model's separate surface and volume branches need
+  a surface label, which the files do not have. The geometry points are the anchors, not a separate denser sample as
+  in the reference. The training recipe is the shared one below, not the reference's (Lion, EMA).
 - `transolver`: the slices are built from the nodes of the call, so training on `max_nodes` nodes and inference on
   all nodes differ slightly.
 - `himgn`: the coarse levels start from node 0, so they depend on the numbering of the nodes; a mesh in several parts

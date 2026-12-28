@@ -12,7 +12,12 @@ frame (augment_rotation, augment_shift), the three tables turned together (augme
 
 One epoch = steps_per_epoch optimizer steps; a step = batch_size x grad_accum_steps samples, one analysis per forward
 pass (gradients added up). Sample number i is fixed by (seed, i), so a resumed run sees the same samples. Warmup then
-cosine to 0, per step; AdamW; 32-bit throughout (use_amp is not used here).
+cosine to 0, per step; 32-bit throughout (use_amp is not used here).
+
+The recipe is the processor's own method's (configs/UCAE/stage2): `optimizer` adamw | lion (training_profiles/lion.py),
+learningr, weight_decay, max_grad_norm, and `ema_decay` > 0 for an exponential moving average of the weights
+(WeightAverage): validation, the checkpoint and so mode `predict` then use the averaged weights, the optimizer goes
+on with the plain ones. Budget, schedule and precision are the same for every processor.
 
 Before the first step the mean and std of the frozen encoder's tokens are measured on TOKEN_STAT_SAMPLES fixed
 training samples and stored in the processor (model/processors: standardized token units).
@@ -22,14 +27,20 @@ samples of its <file>_infer.h5 (valid) and of its training file (train_fixed), w
 inference mode, never augmented. `phys` in loss_parts.log is the mean over the channels of log(1 + e^2), e = the
 relative L2 of the predicted physics field with the decoded mean and scale. The latest processor is saved then; the
 checkpoint also holds the frozen encoder-decoder, so mode `predict` needs this one file.
+
+Was the training any good? loss_parts.log also gets, per epoch, `optim`: the mean gradient norm before clipping and
+the share of the steps that were clipped. After every validation loss_curve.png is drawn beside the log, and the
+run ends with the report of general_modules/training_check.py (also in training_check.txt): how far every loss term
+fell, jumps, validation against its best epoch and against train_fixed.
 """
+import copy
 import os
 import time
 
 import numpy as np
 import torch
 
-from general_modules import data
+from general_modules import data, training_check
 from general_modules.augment import augment_step
 from general_modules.batch import make_pack
 from general_modules.names import COORDINATE_INDEX, NAMES
@@ -38,6 +49,7 @@ from general_modules.resume_state import TrainingResume
 from inference_profiles.reconstruction import load_model
 from model.processors import Processor
 from model.stage2 import StepSample, stage2_loss, token_statistics
+from training_profiles.lion import Lion
 from training_profiles.setup import device_of, init_log_file, open_sets, set_threads
 from training_profiles.single_training import schedule
 
@@ -126,6 +138,38 @@ def load_frozen(path, device):
     return ucae
 
 
+def build_optimizer(config, params):
+    """`optimizer adamw` or `optimizer lion` (the AB-UPT paper's; betas 0.9, 0.99) with learningr and weight_decay."""
+    lr, wd = float(config['learningr']), float(config['weight_decay'])
+    if config['optimizer'] == 'lion':
+        return Lion(params, lr=lr, weight_decay=wd)
+    return torch.optim.AdamW(params, lr=lr, weight_decay=wd)
+
+
+class WeightAverage:
+    """Exponential moving average of the processor's weights. After optimizer step t:
+    w_avg <- g w_avg + (1 - g) w,  g = min(ema_decay, (1 + t) / (10 + t)),
+    so the average is not held at the random start during the first steps. `model` is a copy of the processor in
+    inference mode: validation and the checkpoint use it."""
+    def __init__(self, processor, decay):
+        self.decay, self.updates = float(decay), 0
+        self.model = copy.deepcopy(processor).eval().requires_grad_(False)
+
+    @torch.no_grad()
+    def update(self, processor):
+        self.updates += 1
+        g = min(self.decay, (1 + self.updates) / (10 + self.updates))
+        for avg, p in zip(self.model.parameters(), processor.parameters()):
+            avg.lerp_(p, 1 - g)
+
+    def state(self):
+        return {'model': self.model.state_dict(), 'updates': self.updates}
+
+    def load(self, state):
+        self.model.load_state_dict(state['model'])
+        self.updates = state['updates']
+
+
 def save_checkpoint(path, processor, ucae, config, epoch, train_loss, valid_loss):
     tmp = path + '.tmp'
     torch.save(dict(stage='processor', processor=processor.state_dict(), settings=processor.settings,
@@ -150,8 +194,11 @@ def processor_worker(config, config_filename):
     processor = Processor.from_config(config, d).to(device)
     print(f'processor {processor.name}: {sum(p.numel() for p in processor.parameters()):,} weights, '
           f'settings {processor.settings}')
-    opt = torch.optim.AdamW(processor.parameters(), lr=float(config['learningr']),
-                            weight_decay=float(config['weight_decay']))
+    opt = build_optimizer(config, processor.parameters())
+    print(f"optimizer {config['optimizer']}: learningr {float(config['learningr']):g}, weight_decay "
+          f"{float(config['weight_decay']):g}, max_grad_norm {float(config['max_grad_norm']):g}, weight average "
+          + (f"{float(config['ema_decay']):g} (validation and checkpoint use it)" if float(config['ema_decay']) > 0
+             else 'off'))
     total_epochs, per_epoch = config['training_epochs'], config['steps_per_epoch']
     per_step = config['batch_size'] * config['grad_accum_steps']          # analyses per optimizer step
     total, warm = total_epochs * per_epoch, config['warmup_epochs'] * per_epoch
@@ -169,7 +216,9 @@ def processor_worker(config, config_filename):
     start_epoch, elapsed_before = 0, 0.0
     resume = TrainingResume(config, modelpath, upstream=(config['encoder_modelpath'],))
     state = resume.load()
+    average_state = None
     if state is not None:
+        average_state = state.get('average')
         processor.load_state_dict(state['model'])
         opt.load_state_dict(state['optimizer'])
         scheduler.load_state_dict(state['scheduler'])
@@ -200,6 +249,13 @@ def processor_worker(config, config_filename):
         print(f'token statistics from {TOKEN_STAT_SAMPLES} training samples: std of token A '
               f'{float(stats[1].mean()):.3g}, of token B {float(stats[3].mean()):.3g} (mean over the {d} numbers)')
 
+    # the average starts from the processor with its token statistics (a resumed run: from its state)
+    average = WeightAverage(processor, config['ema_decay']) if float(config['ema_decay']) > 0 else None
+    if average is not None and average_state is not None:
+        average.load(average_state)
+    del average_state
+    final = average.model if average is not None else processor      # what is validated and saved
+
     n_fixed = config['val_batches'] * config['batch_size']
     val_data = StepSampler(val_sets, prepare).fixed(config['seed'] + 1, n_fixed) if n_fixed else {}
     train_check = StepSampler(train_sets, prepare).fixed(config['seed'] + 2, n_fixed) if val_data else {}
@@ -208,7 +264,7 @@ def processor_worker(config, config_filename):
         print('no validation analyses: Valid skipped, checkpoint = latest epoch')
 
     def mean_loss(samples):
-        out = [stage2_loss(ucae, processor, s.to(device), **lam) for s in samples]
+        out = [stage2_loss(ucae, final, s.to(device), **lam) for s in samples]
         return dict(loss=sum(float(v) for v, _ in out) / len(out),
                     **{k: sum(float(p[k]) for _, p in out) / len(out) for k in out[0][1]})
 
@@ -237,6 +293,8 @@ def processor_worker(config, config_filename):
     try:
         for epoch in range(start_epoch, total_epochs):
             sums, count = None, 0
+            grad_sum, clipped = 0.0, 0
+            max_norm = float(config['max_grad_norm'])
             current_lr = opt.param_groups[0]['lr']
             physical = alpha if epoch >= alpha_from else 0.0
             for _ in range(per_epoch):
@@ -248,12 +306,16 @@ def processor_worker(config, config_filename):
                     row = torch.stack([loss.detach()] + [p.detach() for p in parts.values()])
                     sums = row if sums is None else sums + row
                     count += 1
-                torch.nn.utils.clip_grad_norm_(processor.parameters(), float(config['max_grad_norm']))
+                norm = float(torch.nn.utils.clip_grad_norm_(processor.parameters(), max_norm))
+                grad_sum, clipped = grad_sum + norm, clipped + (norm > max_norm)
                 opt.step()
                 scheduler.step()
+                if average is not None:
+                    average.update(processor)
             means = (sums / count).tolist()
             train_loss = means[0]
             write_parts(epoch, 'train', dict(zip(parts, means[1:])))
+            write_parts(epoch, 'optim', dict(grad=grad_sum / per_epoch, clipped=clipped / per_epoch))
 
             last_epoch = epoch == total_epochs - 1
             do_val = has_val and (epoch % val_interval == 0 or last_epoch)
@@ -275,16 +337,21 @@ def processor_worker(config, config_filename):
                     val_str = f'Valid {valid_loss:.4e}' if do_val else 'Valid skipped'
                     f.write(f'Elapsed: {time.time() - start_time:.2f}s Epoch {epoch} TrainOpt {train_loss:.4e} '
                             f'{val_str} LR: {current_lr:.4e}\n')
+                if do_val and not last_epoch:
+                    training_check.after_validation(config['log_dir'])
 
             if epoch % val_interval == 0 and not last_epoch:
-                save_checkpoint(modelpath, processor, ucae, config, epoch, train_loss, valid_loss)
+                save_checkpoint(modelpath, final, ucae, config, epoch, train_loss, valid_loss)
             if resume.due(epoch, total_epochs):
                 resume.save({'epoch': epoch, 'model': processor.state_dict(), 'optimizer': opt.state_dict(),
                              'scheduler': scheduler.state_dict(), 'train_loss': train_loss,
-                             'valid_loss': valid_loss, 'elapsed': time.time() - start_time})
+                             'valid_loss': valid_loss, 'elapsed': time.time() - start_time,
+                             'average': average.state() if average is not None else None})
 
-        save_checkpoint(modelpath, processor, ucae, config, epoch, train_loss, valid_loss)
+        save_checkpoint(modelpath, final, ucae, config, epoch, train_loss, valid_loss)
         resume.finish()
+        if log_file:
+            training_check.at_end(config['log_dir'])
         print(f'\nTraining finished. Final processor saved at epoch {epoch} ({modelpath})')
     except KeyboardInterrupt:
         print('\nTraining interrupted by user. No final checkpoint written.'

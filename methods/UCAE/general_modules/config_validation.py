@@ -59,6 +59,9 @@ DEFAULTS = {
     'processor_mlp_ratio': 2,       # hidden size of a block's MLP = ratio x width (ab_upt, transolver)
     'processor_checkpointing': False,   # recompute activations in the backward pass: less memory, slower (himgn)
     'loss_nodes': 0,                # random nodes of a training sample that enter the loss (0 = all of them)
+    'optimizer': 'adamw',           # train_processor: adamw | lion (training_profiles/lion.py)
+    'ema_decay': 0.0,               # train_processor: > 0 = exponential moving average of the processor's weights
+                                    # per optimizer step; validation and the checkpoint use the average (0 = off)
     'anchor_nodes': 4096,           # ab_upt: anchors per training sample (the other nodes of the sample only read)
     'anchor_infer_nodes': 0,        # ab_upt: anchors at inference (0 = every node is an anchor)
     'geometry_supernodes': 4096,    # ab_upt: supernodes of the geometry encoder, drawn among the anchors (0 = no
@@ -87,10 +90,11 @@ NONNEGATIVE_INT = ('seed', 'max_analyses', 'max_nodes', 'warmup_epochs', 'num_wo
                    'loss_nodes', 'anchor_infer_nodes', 'geometry_supernodes')
 NUMBER = ('time0_share', 'dataset_sampling_power', 'lambda_vbar', 'lambda_ell', 'learningr', 'weight_decay',
           'max_grad_norm', 'resume_interval_minutes', 'train_ratio', 'augment_shift', 'kl_weight', 'physical_weight',
-          'consistency_weight', 'presence_weight')
+          'consistency_weight', 'presence_weight', 'ema_decay')
 BOOL = ('use_amp', 'use_compile', 'resume_training', 'use_data_cache', 'augment_rotation', 'channel_subset',
         'subset_pair', 'processor_checkpointing')
 INPUT_LAYERS = ('layernorm', 'linear')
+OPTIMIZERS = ('adamw', 'lion')
 
 
 def _as_list(value):
@@ -118,6 +122,15 @@ def _stage2_errors(config):
     name = config.get('processor', DEFAULTS['processor'])
     if name not in PROCESSORS:
         errors.append(f"processor must be one of {', '.join(PROCESSORS)}, got {name!r}")
+    if config.get('optimizer', 'adamw') not in OPTIMIZERS:
+        errors.append(f"optimizer must be one of {', '.join(OPTIMIZERS)}, got {config['optimizer']!r}")
+    ema = config.get('ema_decay', 0)
+    if isinstance(ema, (int, float)) and not isinstance(ema, bool) and not 0 <= ema < 1:
+        errors.append(f"ema_decay must be in [0, 1), got {ema!r}")
+    if config.get('mode') == 'train':
+        for key in ('optimizer', 'ema_decay'):
+            if key in config and config[key] != DEFAULTS[key]:
+                errors.append(f"{key} is read by mode train_processor only (stage 1 trains with AdamW, no average)")
     width, heads = (config.get(k, DEFAULTS[k]) for k in ('processor_width', 'processor_heads'))
     if _is_int(width) and _is_int(heads) and heads > 0:
         if width % heads:

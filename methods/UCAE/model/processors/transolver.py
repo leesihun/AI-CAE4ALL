@@ -3,7 +3,6 @@ model/physics_attention.py, kernel `slice_space`, the one of every transolver3 c
 call. Parameter names are the original's: the state_dict of its `blocks` (without ln_3 and head of the last block,
 which are the wrapper's LN and output layer) loads into `TransolverCore.blocks` as it is.
 
-  h_n <- h_n + MLP_p(p_n)                                                  positions enter once, before the blocks
   every block (pre-LN; x_n = LN(h_n), C = width, H heads of size D = C / H, M slices per head):
     w_nhm = softmax_m([S (X_h x_n + b_h) + c]_m / T_h)                     node n -> slice m of head h     (N, H, M)
     z_hm  = (F_h sum_n w_nhm x_n + f_h sum_n w_nhm) / (sum_n w_nhm + 1e-5) slice tokens                    (H, M, D)
@@ -24,8 +23,9 @@ of all nodes (a ratio estimator: close for many nodes, not exact), so training o
 inference on all nodes is the original's amortized training with the same nodes as cache and as query stream.
 Unlike the AB-UPT core, the output of a node does depend on which other nodes are in the call.
 
-MLP_p = Linear(3, 2C) - GELU - Linear(2C, C). The blocks of the original do not see positions: they enter only its
-embedding MLP([p | features]), which the wrapper replaces; MLP_p is that MLP for the position columns alone.
+The blocks of the original do not see positions: they enter only its embedding MLP([p | features]), which is the
+method's encoder. Here the frozen UCAE encoder stands in its place, so the positions reach the blocks through
+token B alone and `pos` is not read (until 2026-12-28 a position MLP of this core added them a second time).
 Not ported: embedding MLP, placeholder and output head (the wrapper has them), the `naive` kernel, tiles
 (chunk_size), gradient checkpointing, the two-stream forwards (amortized training, decoupled inference), node
 shards, several graphs per call, dropout (0 in every config).
@@ -101,7 +101,6 @@ class TransolverCore(nn.Module):
             raise ValueError(f"processor_width {width} is not divisible by processor_heads {heads}")
         if slices < 1:
             raise ValueError(f"transolver_slices must be at least 1, got {slices}")
-        self.pos = nn.Sequential(nn.Linear(3, 2 * width), nn.GELU(), nn.Linear(2 * width, width))
         self.blocks = nn.ModuleList(TransolverBlock(width, heads, slices, mlp_ratio) for _ in range(layers))
         for m in self.modules():                                        # the start of the original
             if isinstance(m, nn.Linear):
@@ -121,7 +120,6 @@ class TransolverCore(nn.Module):
         return None
 
     def forward(self, h, pos, mesh=None):
-        h = h + self.pos(pos)
         for block in self.blocks:
             h = block(h)
         return h

@@ -25,7 +25,7 @@ import time
 import numpy as np
 import torch
 
-from general_modules import data
+from general_modules import data, training_check
 from general_modules.augment import augment_pair, group_moments
 from general_modules.batch import make_batch
 from general_modules.channel_subset import partial_a, subset_a
@@ -272,6 +272,8 @@ def single_worker(config, config_filename):
                     val_str = f'Valid {valid_loss:.4e}' if do_val else 'Valid skipped'
                     f.write(f'Elapsed: {time.time() - start_time:.2f}s Epoch {epoch} TrainOpt {train_loss:.4e} '
                             f'{val_str} LR: {current_lr:.4e}\n')
+                if do_val and not last_epoch:
+                    training_check.after_validation(config['log_dir'])       # loss_curve.png beside the log
 
             if epoch % val_interval == 0 and not last_epoch:
                 save_checkpoint(modelpath, model, config, epoch, train_loss, valid_loss)
@@ -282,6 +284,8 @@ def single_worker(config, config_filename):
 
         save_checkpoint(modelpath, model, config, epoch, train_loss, valid_loss)
         resume.finish()
+        if log_file:
+            training_check.at_end(config['log_dir'])                 # report on the console + training_check.txt
         print(f'\nTraining finished. Final model saved at epoch {epoch} ({modelpath})')
     except KeyboardInterrupt:
         print('\nTraining interrupted by user. No final checkpoint written.'

@@ -1,7 +1,8 @@
 """Anchor attention (AB-UPT, Alkin et al. 2025, arXiv:2502.09692), written new from the paper.
 
-`rope_table`, `rope_turn` and `AnchorBlock` are copied unchanged from the UCAE processor
-(methods/UCAE/model/processors/ab_upt.py), so the two methods implement the same anchor attention:
+The UCAE stage-2 processor `ab_upt` (methods/UCAE/model/processors/ab_upt.py) holds `rope_table`, `rope_turn`,
+`AnchorBlock` and `CrossBlock` of this file unchanged (and the geometry encoder and positional functions of this
+method), so the two implement the same AB-UPT body; tests on both sides compare the source text:
 
   anchors:  x <- x + Attn(LN x, LN x)          then  x <- x + MLP(LN x)
   queries:  u <- u + Attn(LN u, LN x_anchor)   then  u <- u + MLP(LN u)     (x_anchor = the anchors BEFORE their update)

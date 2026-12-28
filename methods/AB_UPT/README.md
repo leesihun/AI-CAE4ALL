@@ -133,8 +133,11 @@ Both encodings are computed in fp32. The frequencies are evaluated on the CPU as
 the device, so they are bit-identical on every device. One ulp in w_0 shifts an angle by about 1e-4 rad at
 coordinates of order 10³.
 
-**LayerNorms** use eps = 1e-6 throughout. `rope_table`, `rope_turn` and `AnchorBlock` are verbatim copies of the
-UCAE processor (`methods/UCAE/model/processors/ab_upt.py`); a test checks this.
+**LayerNorms** use eps = 1e-6 throughout. The UCAE stage-2 processor `ab_upt`
+(`methods/UCAE/model/processors/ab_upt.py`) holds the attention blocks, positional functions and geometry encoder
+of this method unchanged (`rope_table`, `rope_turn`, `AnchorBlock`, `CrossBlock`, `transformer_frequencies`,
+`rope_frequencies`, `sincos_embed`, `nearest_within`, `GeometryEncoder`, `run_checkpointed`); tests on both sides
+compare the source text, so an edit here goes there too.
 
 **Mapping the paper's layouts.** The paper's 12 blocks per branch are block 1 (geometry) plus `num_layers 11`:
 
@@ -345,7 +348,7 @@ The launcher spec is `ai_cae4all/specs/ab_upt.py`. It mirrors `general_modules/c
 ```text
 AB_UPT_main.py                  entrypoint: train (single process or DDP) / inference
 model/ab_upt.py                 ABUPT: branches, anchors/queries, block layout, decoders
-model/anchor_attention.py       rope_table, rope_turn, AnchorBlock (verbatim UCAE), CrossBlock
+model/anchor_attention.py       rope_table, rope_turn, AnchorBlock, CrossBlock (the same code in the UCAE processor)
 model/geometry.py               GeometryEncoder (supernode pooling + Transformer), nearest_within (nearest / index)
 model/positional.py             sincos_embed, rope_frequencies (Transformer base 10000, fp32)
 model/checkpointing.py          block recompute helper (from Transolver)

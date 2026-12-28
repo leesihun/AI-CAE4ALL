@@ -91,8 +91,12 @@ started before the rename.
   Stage 2 (since 2026-12-28, modes `train_processor`/`predict`): a processor
   between the **frozen** encoder and decoder of `encoder_modelpath` predicts one
   step n → n+1, loss on the decoded values; `processor` picks the core
-  (`ab_upt` | `transolver` | `himgn`, in `methods/UCAE/model/processors/`; the
-  last two are ports, nothing is imported from the other methods), configs in
+  (`ab_upt` | `transolver` | `himgn`, in `methods/UCAE/model/processors/`): the
+  body of that method at the method's own size, standing between the frozen
+  UCAE encoder and decoder in place of the method's own (the three are not
+  matched in weights). Nothing is imported from the other methods; the `ab_upt`
+  core repeats the code of `methods/AB_UPT/model/` word for word and a test in
+  each method compares the two, so an edit to one goes to both. Configs in
   `configs/UCAE/stage2/`.
   Ported 2026-12-28 from the separate `Foundation_model` folder: results, reports
   and the earlier model live in `output/ucae/` (incl. `archive/`), the paper in

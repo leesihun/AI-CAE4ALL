@@ -84,13 +84,16 @@ decks and audits are in `output/ucae/archive/`.
   file.
 - The processor is the only place where a node sees other nodes. Three
   exchangeable cores, picked with `processor`
-  ([`model/processors/`](../../methods/UCAE/model/processors/)):
+  ([`model/processors/`](../../methods/UCAE/model/processors/)). Each core is
+  its method without that method's own encoder and decoder (the frozen UCAE
+  encoder and decoder stand in their place) and has the size of its own
+  method; the three are not matched in weights:
 
   | `processor` | Core | Nodes of a training sample |
   | --- | --- | --- |
-  | `ab_upt` | AB-UPT's anchor attention with 3D rotary position embedding (no geometry encoder, one branch) | `max_nodes` random nodes, `anchor_nodes` of them anchors |
-  | `transolver` | Transolver-3 slice attention, ported from `methods/Transolver` | `max_nodes` random nodes |
-  | `himgn` | hierarchical MeshGraphNets, ported from `methods/MeshGraphNets`; coarse levels built per analysis | all nodes, with the mesh edges |
+  | `ab_upt` | the body of AB-UPT with the code of `methods/AB_UPT`: geometry encoder, geometry cross-attention block, anchor attention blocks with 3D rotary embedding, in the reference size (192 wide, 3 heads, 12 blocks); one branch | `max_nodes` random nodes, `anchor_nodes` of them anchors (a new random draw in every pass); the reference trains on anchors only |
+  | `transolver` | Transolver-3 slice attention, ported from `methods/Transolver`; keeps a small MLP of the positions | `max_nodes` random nodes |
+  | `himgn` | hierarchical MeshGraphNets, ported from `methods/MeshGraphNets`; coarse levels built per analysis; keeps its edge encoders | all nodes, with the mesh edges |
 
 - [`training_profiles/processor_training.py`](../../methods/UCAE/training_profiles/processor_training.py):
   one GPU, 32-bit, AdamW with warmup + cosine, one analysis per forward pass,

@@ -66,10 +66,11 @@ flowchart TD
   RoPE uses m = head_dim // 6 frequencies per axis, so `latent_dim / num_heads`
   must be at least 6 (`ABUPT-HEADS-002`). Both run in fp32, also under AMP.
   LayerNorms use eps 1e-6.
-- **Shared code with UCAE.** `rope_table`, `rope_turn` and `AnchorBlock` are
-  verbatim copies of the UCAE stage-2 `ab_upt` processor
-  ([methods/UCAE/model/processors/ab_upt.py](../../methods/UCAE/model/processors/ab_upt.py));
-  a test fails if the two drift apart.
+- **Shared code with UCAE.** The UCAE stage-2 `ab_upt` processor
+  ([methods/UCAE/model/processors/ab_upt.py](../../methods/UCAE/model/processors/ab_upt.py))
+  holds this method's attention blocks, positional functions and geometry
+  encoder unchanged: it is the AB-UPT body between the frozen UCAE encoder and
+  decoder, with one branch. Tests on both sides fail if the two drift apart.
 
 The paper's layouts map to keys: 12 blocks per branch = block 1 + `num_layers 11`;
 ShapeNet-Car/AhmedML = `cross_branch_blocks 4`, `branch_specific_blocks 2`
