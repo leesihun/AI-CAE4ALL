@@ -37,7 +37,7 @@ UCAE_KEYS = frozenset(
         "lambda_vbar", "lambda_ell", "kl_weight", "physical_weight", "physical_start_epoch",
         "consistency_weight", "presence_weight",
         # training
-        "training_epochs", "steps_per_epoch", "warmup_epochs", "batch_size", "grad_accum_steps",
+        "training_epochs", "warmup_epochs", "batch_size", "grad_accum_steps",
         "learningr", "weight_decay", "max_grad_norm", "use_amp", "use_compile", "num_workers",
         "prefetch_factor", "num_threads", "val_interval", "val_batches",
         # outputs and inference
@@ -48,6 +48,7 @@ UCAE_KEYS = frozenset(
         "processor_mlp_ratio", "processor_checkpointing", "loss_nodes", "optimizer", "ema_decay",
         "anchor_nodes", "anchor_infer_nodes", "geometry_supernodes", "geometry_neighbors",
         "transolver_slices", "himgn_mp_per_level", "himgn_clusters",
+        "encoder_train", "encoder_lr_scale",          # one-stage control (train_processor); native validates
     }
 )
 
@@ -114,9 +115,9 @@ def build_ucae_spec() -> MethodSpec:
             "predict": frozenset({"dataset_dir", "datasets", "modelpath", "inference_output_dir"}),
         },
         recommended_by_mode={
-            "train": frozenset({"seed", "cache_dir", "training_epochs", "steps_per_epoch", "batch_size",
+            "train": frozenset({"seed", "cache_dir", "training_epochs", "batch_size",
                                 "learningr"}),
-            "train_processor": frozenset({"seed", "cache_dir", "processor", "training_epochs", "steps_per_epoch",
+            "train_processor": frozenset({"seed", "cache_dir", "processor", "training_epochs",
                                           "batch_size", "learningr"}),
         },
         defaults={"seed": 0, "cache_dir": "../../output/ucae/cache"},

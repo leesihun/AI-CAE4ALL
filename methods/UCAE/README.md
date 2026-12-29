@@ -35,14 +35,14 @@ python misc/sweep.py --stage 1                                                 #
 | `general_modules/load_config.py` | Native AI-CAE4ALL parser (verbatim, plus the path keys `cache_dir`, `encoder_modelpath`) |
 | `general_modules/config_validation.py` | Defaults and checks (unknown keys, types, required keys per mode) |
 | `general_modules/resume_state.py` | Byte-for-byte copy of AI-CAE4ALL's (md5 `92b7ca881266b048d8dbe0032370290f`); never edit here |
-| `general_modules/names.py` | Closed name table (48 names: 3 coordinates, 23 physics field, 22 conditions; append only) |
+| `general_modules/names.py` | Closed name table (54 names: 3 coordinates, 25 physics field, 26 conditions, the last 6 for shells since 2026-12-28; append only, checkpoints with the first 48 still load) |
 | `general_modules/data.py` | Reads the structural `.h5` files (SI only, rows named by the name table); table A at time n, table B of the step n -> n+1; the three tables of a stage-2 step and the mesh edges; data cache |
 | `general_modules/preprocess.py` | mu, s, v = asinh((y - mu)/s), vbar, ell and the inverse |
 | `general_modules/batch.py` | Nodes as the batch dimension of the channel attention (padded channel axis + mask) |
 | `general_modules/augment.py` | `augment_rotation` / `augment_shift`: the same analysis in another frame (vectors and tensors turned exactly); `augment_step` turns the three tables of a stage-2 step together |
 | `general_modules/channel_subset.py` | `channel_subset` / `subset_pair`: training samples that keep only some channels of table A |
 | `model/ucae.py` | Encoder, decoder, channel mean over I_k, stage-1 loss |
-| `training_profiles/single_training.py` | Stage 1; epochs of `steps_per_epoch` steps; fused AdamW, warmup + cosine; 32-bit or bf16 (`use_amp`), optionally compiled (`use_compile`); resume |
+| `training_profiles/single_training.py` | Stage 1; one epoch = one pass over the training analyses (`general_modules/epoch_order.py`); fused AdamW, warmup + cosine; 32-bit or bf16 (`use_amp`), optionally compiled (`use_compile`); resume |
 | `training_profiles/setup.py` | Device, datasets, epoch log file |
 | `inference_profiles/reconstruction.py` | Relative L2 per channel with the DECODED mean and scale -> `results.json`, `summary.txt`; diagnostics per table: `true_scale` (relative L2 with the true scale), `peak` (99.9th percentile), `top1` (relative L2 at the 1 % of nodes with the largest values) |
 | `model/stage2.py` | Stage 2: frozen encoder -> processor -> frozen decoder, and its loss on the decoded values |
@@ -67,9 +67,9 @@ python misc/sweep.py --stage 1                                                 #
 | Data | `dataset_dir` (folder), `datasets` (file stems: `<name>.h5` + `<name>_infer.h5`), `channels` (only these + x, y, z; leave out = all), `cache_dir`, `use_data_cache`, `dataset_sampling_power`, `max_analyses`, `max_nodes`, `time0_share`, `augment_rotation`, `augment_shift`, `channel_subset`, `subset_pair` |
 | Network | `latent_dim` (d), `encoder_blocks` (L), `decoder_blocks` (M), `head_size` (h = d / head_size), `input_layer` (`layernorm` \| `linear`) |
 | Loss | `lambda_vbar`, `lambda_ell`, `kl_weight`, `physical_weight`, `physical_start_epoch`, `consistency_weight` (needs `subset_pair`), `presence_weight` |
-| Training | `training_epochs`, `steps_per_epoch`, `warmup_epochs`, `batch_size`, `grad_accum_steps` (one step = `grad_accum_steps` × `batch_size` samples), `learningr`, `weight_decay`, `max_grad_norm`, `use_amp`, `use_compile`, `num_workers`, `prefetch_factor`, `num_threads`, `val_interval`, `val_batches`, `resume_training`, `resume_interval_minutes` |
+| Training | `training_epochs` (passes over the training data; `steps_per_epoch` was removed 2026-12-29 and is refused), `warmup_epochs`, `batch_size`, `grad_accum_steps` (one step = `grad_accum_steps` × `batch_size` samples), `learningr`, `weight_decay`, `max_grad_norm`, `use_amp`, `use_compile`, `num_workers`, `prefetch_factor`, `num_threads`, `val_interval`, `val_batches`, `resume_training`, `resume_interval_minutes` |
 | Inference | `inference_output_dir`, `infer_max_analyses`, `infer_max_times`, `infer_chunk_size` |
-| Stage 2 | `encoder_modelpath` (frozen stage-1 checkpoint), `processor` (`ab_upt` \| `transolver` \| `himgn`), `processor_width`, `loss_nodes`; ab_upt and transolver: `processor_layers`, `processor_heads`, `processor_mlp_ratio`; ab_upt: `anchor_nodes`, `anchor_infer_nodes`, `geometry_supernodes`, `geometry_neighbors`; transolver: `transolver_slices`; himgn: `himgn_mp_per_level`, `himgn_clusters`, `processor_checkpointing`; optimizer recipe: `optimizer` (`adamw` \| `lion`), `ema_decay` (0 = no weight average). Stage 2 also reads the Common, Data, Training and Inference keys, `augment_rotation`, `augment_shift`, `lambda_vbar`, `lambda_ell`, `physical_weight`, `physical_start_epoch` |
+| Stage 2 | `encoder_modelpath` (frozen stage-1 checkpoint), `processor` (`ab_upt` \| `transolver` \| `himgn`), `processor_width`, `loss_nodes`; ab_upt and transolver: `processor_layers`, `processor_heads`, `processor_mlp_ratio`; ab_upt: `anchor_nodes`, `anchor_infer_nodes`, `geometry_supernodes`, `geometry_neighbors`; transolver: `transolver_slices`; himgn: `himgn_mp_per_level`, `himgn_clusters`, `processor_checkpointing`; optimizer recipe: `optimizer` (`adamw` \| `lion`), `ema_decay` (0 = no weight average); comparison controls (not part of the method): `encoder_train` (`frozen` default \| `finetune`: encoder and decoder trained too from the stage-1 weights at `learningr` x `encoder_lr_scale`, default 0.1 \| `scratch`: from random weights at `learningr`; the encoder then runs in 4,096-row pieces under activation checkpointing, so its memory does not grow with the nodes of an analysis). Stage 2 also reads the Common, Data, Training and Inference keys, `augment_rotation`, `augment_shift`, `lambda_vbar`, `lambda_ell`, `physical_weight`, `physical_start_epoch` |
 
 Outputs: `modelpath` (latest model at every `val_interval` epoch and at the end), `log_file_dir` (AI-CAE4ALL epoch
 log: `Elapsed: ...s Epoch k TrainOpt ... Valid ... LR: ...`), `loss_parts.log` beside it (loss terms per table),
@@ -93,6 +93,8 @@ Scope of the name table (2026-12-24): 3D solids, isotropic materials, static and
 (plasticity, Neo-Hookean rubber, large deformation, contact). Cauchy stress, logarithmic strain, tensor shear strain;
 loads as traction (Pa) on the loaded surface only, never nodal forces; constraints as prescribed_displacement (fixed
 nodes 0, others NaN); friction_coefficient only on contact surfaces; part_id required for assemblies.
+Shells (appended 2026-12-28): mid-surface values plus `shell_thickness`, `shell_normal_x/y/z` (condition) and
+`von_mises_stress_top/bottom` (physics field); the normal turns with the rotation augmentation as a vector.
 
 ## Data loading
 

@@ -263,7 +263,10 @@ class Analysis:
         if self.stats is None:
             return group_moments(self.stage1_pair(n))
         file, row = self.stats
-        return _moments(moments_file(file))[row + n]
+        m = _moments(moments_file(file))[row + n]
+        if len(m) < N_GROUP:                     # cache written before groups were appended: those are absent (NaN)
+            m = np.concatenate([m, np.full((N_GROUP - len(m), 6, 6), np.nan)])
+        return m
 
     def stage1_pair_nodes(self, n, start, count):
         """stage1_pair(n) at the nodes block_nodes(start, count) only, plus the statistics of the full tables as (mu, s)
@@ -325,6 +328,14 @@ def _moments(file):
     return _MOMENTS[key]
 
 
+def _moments_item(item):
+    """(first stats row, times x n_group x 6 x 6) of one analysis (a, layout with every channel)."""
+    a, layout = item
+    full = dataclasses.replace(a, layout=layout)
+    rows = [full._rows(t) for t in range(full.times)]
+    return a.stats[1], np.stack([group_moments(full._pair(n, lambda time_: rows[time_])) for n in range(full.times)])
+
+
 def ensure_moments(analyses, wait_hours=12.0):
     """Writes <cache>.moments.npy (pairs x n_group x 6 x 6, see augment.group_moments) once for every data cache the
     analyses use: read from the cache (all nodes, every channel) and written atomically. Several processes may start
@@ -352,16 +363,29 @@ def ensure_moments(analyses, wait_hours=12.0):
             print(f"writing the group moments of {len(items)} analyses to {target} ...", flush=True)
             out = np.full((len(_stats(stats_file)["mu_a"]), N_GROUP, 6, 6), np.nan)
             t0, layouts = time.time(), {}
-            for i, a in enumerate(items):
+            for a in items:
                 if a.path not in layouts:
                     with h5py.File(a.path, "r") as f:
                         layouts[a.path] = read_layout(f, a.path)              # every channel, not `channels`
-                full = dataclasses.replace(a, layout=layouts[a.path])
-                rows = [full._rows(t) for t in range(full.times)]
-                for n in range(full.times):
-                    out[a.stats[1] + n] = group_moments(full._pair(n, lambda time_: rows[time_]))
-                if (i + 1) % max(1, len(items) // 10) == 0:
-                    print(f"  {i + 1}/{len(items)} analyses, {time.time() - t0:.0f} s", flush=True)
+            work = [(a, layouts[a.path]) for a in items]
+            # UCAE_CACHE_WORKERS > 1: that many processes compute the analyses (one process is CPU-bound here);
+            # every analysis fills its own rows, so the file is the same as with one process
+            workers = int(os.environ.get("UCAE_CACHE_WORKERS", "1") or 1)
+            pool = None
+            if workers > 1:
+                import multiprocessing
+                pool = multiprocessing.get_context("spawn").Pool(workers)
+                results = pool.imap_unordered(_moments_item, work, chunksize=8)
+            else:
+                results = map(_moments_item, work)
+            try:
+                for i, (first, moments) in enumerate(results):
+                    out[first:first + len(moments)] = moments
+                    if (i + 1) % max(1, len(items) // 10) == 0:
+                        print(f"  {i + 1}/{len(items)} analyses, {time.time() - t0:.0f} s", flush=True)
+            finally:
+                if pool is not None:
+                    pool.terminate()
             tmp = f"{target[:-4]}.{os.getpid()}.tmp.npy"
             np.save(tmp, out)
             os.replace(tmp, target)
@@ -462,24 +486,58 @@ def _write_cache(name, path, layout, groups, base):
           flush=True)
     index, offset, first, t0 = {}, 0, 0, time.time()
     out = {k: [] for k in ("mu_a", "s_a", "mu_b", "s_b")}
-    with h5py.File(path, "r") as f, open(base + ".f32.tmp", "wb") as fh:
-        for i, g in enumerate(groups):
-            x = f["data"][g]["nodal_data"][()]
-            a = Analysis(name, path, g, x.shape[2], x.shape[1], layout)
-            rows = stored_rows(x, layout)
-            stored = stored_array(x, layout, rows, a.node_order())
-            stored.tofile(fh)
-            index[g] = [offset, rows, x.shape[0], first]
-            offset, first = offset + stored.size, first + a.times
-            _append_statistics(out, a, x)
-            if (i + 1) % max(1, len(groups) // 10) == 0:
-                print(f"  {i + 1}/{len(groups)} analyses, {time.time() - t0:.0f} s", flush=True)
+    # UCAE_CACHE_WORKERS > 1: that many processes decode the analyses (the single process is CPU-bound on h5
+    # decoding); this process writes them in the same order, so the cache is byte-identical to the 1-process one.
+    workers = int(os.environ.get("UCAE_CACHE_WORKERS", "1") or 1)
+    pool = None
+    if workers > 1:
+        import multiprocessing
+        pool = multiprocessing.get_context("spawn").Pool(workers, _cache_worker_init, (name, path, layout))
+        items = pool.imap(_cache_item, groups, chunksize=4)
+    else:
+        _cache_worker_init(name, path, layout)
+        items = map(_cache_item, groups)
+    try:
+        with open(base + ".f32.tmp", "wb") as fh:
+            for i, (g, stored, rows, n_rows, times, parts) in enumerate(items):
+                stored.tofile(fh)
+                index[g] = [offset, rows, n_rows, first]
+                offset, first = offset + stored.size, first + times
+                for k, v in parts.items():
+                    out[k].extend(v)
+                if (i + 1) % max(1, len(groups) // 10) == 0:
+                    print(f"  {i + 1}/{len(groups)} analyses, {time.time() - t0:.0f} s", flush=True)
+    finally:
+        if pool is not None:
+            pool.terminate()
+        if "file" in _CACHE_WORKER:
+            _CACHE_WORKER["file"].close()
+        _CACHE_WORKER.clear()
     os.replace(base + ".f32.tmp", base + ".f32")
     np.savez(base + ".stats.tmp.npz", **{k: np.array(v).reshape(-1, N_NAME) for k, v in out.items()})
     os.replace(base + ".stats.tmp.npz", base + ".stats.npz")
     with open(base + ".json.tmp", "w", encoding="utf-8") as fh:
         json.dump(index, fh)
     os.replace(base + ".json.tmp", base + ".json")
+
+
+_CACHE_WORKER = {}
+
+
+def _cache_worker_init(name, path, layout):
+    _CACHE_WORKER.clear()
+    _CACHE_WORKER.update(name=name, path=path, layout=layout, file=h5py.File(path, "r"))
+
+
+def _cache_item(g):
+    """One analysis as the cache writer needs it: (group, stored array, stored rows, file rows, times, statistics)."""
+    w = _CACHE_WORKER
+    x = w["file"]["data"][g]["nodal_data"][()]
+    a = Analysis(w["name"], w["path"], g, x.shape[2], x.shape[1], w["layout"])
+    rows = stored_rows(x, w["layout"])
+    parts = {k: [] for k in ("mu_a", "s_a", "mu_b", "s_b")}
+    _append_statistics(parts, a, x)
+    return g, stored_array(x, w["layout"], rows, a.node_order()), rows, x.shape[0], a.times, parts
 
 
 def _append_statistics(out, a, x):

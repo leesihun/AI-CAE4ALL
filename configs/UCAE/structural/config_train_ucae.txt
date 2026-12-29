@@ -28,9 +28,8 @@ head_size              16      # heads h = d / head_size
 lambda_vbar            1.0
 lambda_ell             10.0
 
-% training: one epoch = steps_per_epoch optimizer steps
+% training: one epoch = one pass over the training analyses; a step = batch_size x grad_accum_steps samples
 training_epochs        100
-steps_per_epoch        1000
 warmup_epochs          1
 batch_size             8       # samples per batch (one table A + one table B each)
 grad_accum_steps       2       # one step = 2 x 8 = 16 samples

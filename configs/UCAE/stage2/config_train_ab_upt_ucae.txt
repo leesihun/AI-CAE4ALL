@@ -47,9 +47,8 @@ lambda_ell             10.0
 physical_weight        1.0
 physical_start_epoch   5
 
-% training: one epoch = steps_per_epoch optimizer steps, a step = batch_size x grad_accum_steps analyses
+% training: one epoch = one pass over the training analyses, a step = batch_size x grad_accum_steps analyses
 training_epochs        100
-steps_per_epoch        2000
 warmup_epochs          5
 batch_size             1
 grad_accum_steps       1

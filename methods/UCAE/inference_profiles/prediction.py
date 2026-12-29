@@ -20,7 +20,7 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-from general_modules.names import NAMES
+from general_modules.names import NAMES, check_checkpoint_names
 from inference_profiles.reconstruction import DIAGNOSTICS, METRICS, errors_of, eval_times, table_errors
 from model.processors import Processor
 from model.stage2 import predict
@@ -37,8 +37,7 @@ def load_stage2(path, device):
     ck = torch.load(path, map_location=device, weights_only=False)
     if ck.get("stage") != "processor":
         raise SystemExit(f"{path} is not a stage-2 checkpoint (mode train_processor writes one)")
-    if ck["names"] != NAMES:
-        raise SystemExit(f"{path}: the closed name table differs from names.py")
+    check_checkpoint_names(ck["names"], path)
     ucae = UCAE(**ck["ucae"]["settings"]).to(device)
     ucae.load_state_dict(ck["ucae"]["model"])
     s = ck["settings"]

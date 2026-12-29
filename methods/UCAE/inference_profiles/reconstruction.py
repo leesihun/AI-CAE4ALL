@@ -27,7 +27,7 @@ import numpy as np
 import torch
 
 from general_modules.batch import make_pack
-from general_modules.names import NAMES
+from general_modules.names import NAMES, check_checkpoint_names
 from general_modules.preprocess import normalize
 from model.ucae import A_NAME_MASK, B_NAME_MASK, UCAE, decoded_values
 from training_profiles.setup import device_of, open_sets, set_threads
@@ -44,8 +44,8 @@ def relative_l2(y_hat, y):
 
 def presence_errors(p_logit, pack, kind):
     """(R, n_name) presence logits of one table of kind 'A' or 'B' -> {metric of PRESENCE: {name: share}}."""
-    names = (A_NAME_MASK if kind == "A" else B_NAME_MASK).numpy()
     hit = p_logit.float().cpu().numpy() > 0                                            # (R, n_name)
+    names = (A_NAME_MASK if kind == "A" else B_NAME_MASK).numpy()[:hit.shape[1]]   # a model of fewer names: its own
     mask = pack.row_mask.cpu().numpy()
     given = np.zeros_like(hit)
     channel_name = pack.ch_name.cpu().numpy()[pack.row_ch.cpu().numpy()]               # (R, Kmax)
@@ -148,8 +148,7 @@ def load_model(path, device):
     ck = torch.load(path, map_location=device, weights_only=False)
     if ck.get("stage") == "processor":
         raise SystemExit(f"{path} is a stage-2 checkpoint (processor); use mode predict, or give the stage-1 model")
-    if ck["names"] != NAMES:
-        raise SystemExit(f"{path}: the closed name table differs from names.py")
+    check_checkpoint_names(ck["names"], path)
     model = UCAE(**ck["settings"]).to(device)
     model.load_state_dict(ck["model"])
     return model

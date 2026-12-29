@@ -23,7 +23,6 @@ lambda_vbar            1.0
 lambda_ell             10.0
 
 training_epochs        3
-steps_per_epoch        20
 warmup_epochs          1
 batch_size             4
 learningr              0.001

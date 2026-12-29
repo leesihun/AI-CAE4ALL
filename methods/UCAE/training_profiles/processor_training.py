@@ -1,6 +1,15 @@
 """Stage 2 (design note 6.2, model/stage2.py): train the processor; encoder and decoder of a stage-1 checkpoint
 (`encoder_modelpath`) stay frozen.
 
+encoder_train (a one-stage control, read with config.get, see config_validation.STAGE2_EXTRA):
+  frozen    the above (default);
+  finetune  encoder and decoder of encoder_modelpath train together with the processor, at learningr x
+            encoder_lr_scale (default 0.1), same optimizer, schedule, clipping and weight average;
+  scratch   encoder and decoder with the settings of encoder_modelpath but new random weights (seed + 17), all trained
+            together at learningr: the processor's method trained end to end on our tables.
+  Both keep the encoder in inference mode (the token is its mean, no variational noise, no KL term): the only loss
+  is the stage-2 loss on the decoded table A at n+1. The checkpoint holds the trained encoder-decoder.
+
 A sample: a dataset drawn with P ~ (its number of analyses)^dataset_sampling_power, an analysis, a step n -> n+1
 (uniform over the stored steps; a static analysis has the one step 0 -> 1, unloaded to loaded):
 table A at n, table B of the step and table A at n+1, each normalized with the statistics of ALL its nodes.
@@ -10,7 +19,8 @@ table A at n, table B of the step and table A at n+1, each normalized with the s
 `loss_nodes` > 0: only that many random nodes of the sample enter the loss. Training samples may be seen in another
 frame (augment_rotation, augment_shift), the three tables turned together (augment.augment_step).
 
-One epoch = steps_per_epoch optimizer steps; a step = batch_size x grad_accum_steps samples, one analysis per forward
+One epoch = one pass over the training data (every training analysis once, in a new random order every epoch,
+general_modules/epoch_order.py; datasets pooled, dataset_sampling_power not used in training); a step = batch_size x grad_accum_steps samples, one analysis per forward
 pass (gradients added up). Sample number i is fixed by (seed, i), so a resumed run sees the same samples. Warmup then
 cosine to 0, per step; 32-bit throughout (use_amp is not used here).
 
@@ -46,9 +56,12 @@ from general_modules.batch import make_pack
 from general_modules.names import COORDINATE_INDEX, NAMES
 from general_modules.preprocess import normalize
 from general_modules.resume_state import TrainingResume
+from general_modules.config_validation import STAGE2_EXTRA
+from general_modules.epoch_order import EpochOrder
 from inference_profiles.reconstruction import load_model
 from model.processors import Processor
 from model.stage2 import StepSample, stage2_loss, token_statistics
+from model.ucae import UCAE
 from training_profiles.lion import Lion
 from training_profiles.setup import device_of, init_log_file, open_sets, set_threads
 from training_profiles.single_training import schedule
@@ -71,10 +84,15 @@ class StepSampler:
         self.rotate, self.shift = rotate, shift
         w = np.array([len(a) for a in self.sets], np.float64) ** power
         self.p = w / w.sum() if len(w) else w
+        self.order = None                    # EpochOrder (training): which analysis each sample is; None = random
 
-    def sample(self, rng):
-        analyses = self.sets[rng.choice(len(self.sets), p=self.p)]
-        a = analyses[rng.integers(len(analyses))]
+    def sample(self, rng, pick=None):
+        """pick (dataset number, analysis number): that analysis; None: a random one."""
+        if pick is None:
+            analyses = self.sets[rng.choice(len(self.sets), p=self.p)]
+            a = analyses[rng.integers(len(analyses))]
+        else:
+            a = self.sets[pick[0]][pick[1]]
         return self.build(a, int(rng.integers(a.steps)), rng)
 
     def build(self, a, n, rng=None, with_target=False):
@@ -120,7 +138,9 @@ class Steps(torch.utils.data.Dataset):
         return self.stop - self.start
 
     def __getitem__(self, i):
-        return self.sampler.sample(np.random.default_rng([self.seed, self.start + i]))
+        j = self.start + i
+        order = self.sampler.order
+        return self.sampler.sample(np.random.default_rng([self.seed, j]), order.pick(j) if order is not None else None)
 
 
 def make_loader(sampler, config, start, stop, pin=False):
@@ -139,7 +159,8 @@ def load_frozen(path, device):
 
 
 def build_optimizer(config, params):
-    """`optimizer adamw` or `optimizer lion` (the AB-UPT paper's; betas 0.9, 0.99) with learningr and weight_decay."""
+    """`optimizer adamw` or `optimizer lion` (the AB-UPT paper's; betas 0.9, 0.99) with learningr and weight_decay.
+    params: parameters, or parameter groups (a group may carry its own lr)."""
     lr, wd = float(config['learningr']), float(config['weight_decay'])
     if config['optimizer'] == 'lion':
         return Lion(params, lr=lr, weight_decay=wd)
@@ -173,7 +194,7 @@ class WeightAverage:
 def save_checkpoint(path, processor, ucae, config, epoch, train_loss, valid_loss):
     tmp = path + '.tmp'
     torch.save(dict(stage='processor', processor=processor.state_dict(), settings=processor.settings,
-                    ucae=dict(model=ucae.state_dict(), settings=ucae.settings), names=NAMES, config=config,
+                    ucae=dict(model=ucae.state_dict(), settings=ucae.settings), names=NAMES[:ucae.settings["n_name"]], config=config,
                     epoch=epoch, train_loss=train_loss, valid_loss=valid_loss), tmp)
     os.replace(tmp, path)
 
@@ -186,7 +207,16 @@ def processor_worker(config, config_filename):
 
     ucae = load_frozen(config['encoder_modelpath'], device)
     d = ucae.settings['d']
-    print(f"frozen encoder-decoder: {config['encoder_modelpath']}, settings {ucae.settings}")
+    encoder_train = config.get('encoder_train', STAGE2_EXTRA['encoder_train'])
+    train_encoder = encoder_train != 'frozen'
+    if encoder_train == 'scratch':
+        torch.manual_seed(config['seed'] + 17)
+        ucae = UCAE(**ucae.settings).to(device)
+        torch.manual_seed(config['seed'])
+    if train_encoder:
+        ucae.eval().requires_grad_(True)       # inference mode: the token is the mean, as in validation
+    print(f"{ {'frozen': 'frozen', 'finetune': 'fine-tuned', 'scratch': 'new (random weights), trained'}[encoder_train]}"
+          f" encoder-decoder: {config['encoder_modelpath']}, settings {ucae.settings}")
     train_sets, val_sets = open_sets(config, 'train'), open_sets(config, 'infer')
     for k in train_sets:
         print(f'  {k:5s} {len(train_sets[k]):5d} training, {len(val_sets[k]):4d} validation analyses')
@@ -194,13 +224,26 @@ def processor_worker(config, config_filename):
     processor = Processor.from_config(config, d).to(device)
     print(f'processor {processor.name}: {sum(p.numel() for p in processor.parameters()):,} weights, '
           f'settings {processor.settings}')
-    opt = build_optimizer(config, processor.parameters())
+    trained = torch.nn.ModuleDict({'processor': processor, 'ucae': ucae}) if train_encoder else processor
+    if train_encoder:
+        scale = 1.0 if encoder_train == 'scratch' else float(config.get('encoder_lr_scale',
+                                                                         STAGE2_EXTRA['encoder_lr_scale']))
+        groups = [{'params': list(processor.parameters())},
+                  {'params': list(ucae.parameters()), 'lr': float(config['learningr']) * scale}]
+        print(f'encoder-decoder trained too: {sum(p.numel() for p in ucae.parameters()):,} weights at learningr x {scale:g}')
+        opt = build_optimizer(config, groups)
+    else:
+        opt = build_optimizer(config, processor.parameters())
     print(f"optimizer {config['optimizer']}: learningr {float(config['learningr']):g}, weight_decay "
           f"{float(config['weight_decay']):g}, max_grad_norm {float(config['max_grad_norm']):g}, weight average "
           + (f"{float(config['ema_decay']):g} (validation and checkpoint use it)" if float(config['ema_decay']) > 0
              else 'off'))
-    total_epochs, per_epoch = config['training_epochs'], config['steps_per_epoch']
+    total_epochs = config['training_epochs']
     per_step = config['batch_size'] * config['grad_accum_steps']          # analyses per optimizer step
+    order = EpochOrder([a for a in train_sets.values() if a], config['seed'], per_step)
+    per_epoch = order.per_epoch                                           # one epoch = one pass over the data
+    print(f'one epoch = one pass over the {order.n} training analyses = {per_epoch} optimizer steps of '
+          f'{per_step} analyses')
     total, warm = total_epochs * per_epoch, config['warmup_epochs'] * per_epoch
     scheduler = torch.optim.lr_scheduler.LambdaLR(opt, lambda i: schedule(i, warm, total))
     lam = dict(lambda_vbar=float(config['lambda_vbar']), lambda_ell=float(config['lambda_ell']),
@@ -219,7 +262,7 @@ def processor_worker(config, config_filename):
     average_state = None
     if state is not None:
         average_state = state.get('average')
-        processor.load_state_dict(state['model'])
+        trained.load_state_dict(state['model'])
         opt.load_state_dict(state['optimizer'])
         scheduler.load_state_dict(state['scheduler'])
         train_loss, valid_loss = state['train_loss'], state['valid_loss']
@@ -236,6 +279,7 @@ def processor_worker(config, config_filename):
     max_nodes = 0 if processor.needs_mesh else config['max_nodes']
     train_sampler = StepSampler(train_sets, prepare, max_nodes, config['loss_nodes'],
                                 config['dataset_sampling_power'], rotate, shift)
+    train_sampler.order = order
     print(f"nodes per training sample: {max_nodes or 'all'} (loss on {config['loss_nodes'] or 'all of them'}); "
           f'augmentation: rotation {rotate}, origin shift up to {shift} coordinate scales')
     print('dataset shares: ' + ', '.join(f'{k} {p:.1%}' for k, p in zip(train_sampler.keys, train_sampler.p)))
@@ -250,11 +294,12 @@ def processor_worker(config, config_filename):
               f'{float(stats[1].mean()):.3g}, of token B {float(stats[3].mean()):.3g} (mean over the {d} numbers)')
 
     # the average starts from the processor with its token statistics (a resumed run: from its state)
-    average = WeightAverage(processor, config['ema_decay']) if float(config['ema_decay']) > 0 else None
+    average = WeightAverage(trained, config['ema_decay']) if float(config['ema_decay']) > 0 else None
     if average is not None and average_state is not None:
         average.load(average_state)
     del average_state
-    final = average.model if average is not None else processor      # what is validated and saved
+    final = average.model if average is not None else trained        # what is validated and saved
+    final_processor, final_ucae = (final['processor'], final['ucae']) if train_encoder else (final, ucae)
 
     n_fixed = config['val_batches'] * config['batch_size']
     val_data = StepSampler(val_sets, prepare).fixed(config['seed'] + 1, n_fixed) if n_fixed else {}
@@ -264,7 +309,7 @@ def processor_worker(config, config_filename):
         print('no validation analyses: Valid skipped, checkpoint = latest epoch')
 
     def mean_loss(samples):
-        out = [stage2_loss(ucae, final, s.to(device), **lam) for s in samples]
+        out = [stage2_loss(final_ucae, final_processor, s.to(device), **lam) for s in samples]
         return dict(loss=sum(float(v) for v, _ in out) / len(out),
                     **{k: sum(float(p[k]) for _, p in out) / len(out) for k in out[0][1]})
 
@@ -301,17 +346,18 @@ def processor_worker(config, config_filename):
                 opt.zero_grad(set_to_none=True)
                 for _ in range(per_step):                                # one analysis per forward pass
                     sample = next(samples).to(device, non_blocking=True)
-                    loss, parts = stage2_loss(ucae, processor, sample, **lam, physical_weight=physical)
+                    loss, parts = stage2_loss(ucae, processor, sample, **lam, physical_weight=physical,
+                                              grad_encoder=train_encoder)
                     (loss / per_step).backward()
                     row = torch.stack([loss.detach()] + [p.detach() for p in parts.values()])
                     sums = row if sums is None else sums + row
                     count += 1
-                norm = float(torch.nn.utils.clip_grad_norm_(processor.parameters(), max_norm))
+                norm = float(torch.nn.utils.clip_grad_norm_(trained.parameters(), max_norm))
                 grad_sum, clipped = grad_sum + norm, clipped + (norm > max_norm)
                 opt.step()
                 scheduler.step()
                 if average is not None:
-                    average.update(processor)
+                    average.update(trained)
             means = (sums / count).tolist()
             train_loss = means[0]
             write_parts(epoch, 'train', dict(zip(parts, means[1:])))
@@ -341,14 +387,14 @@ def processor_worker(config, config_filename):
                     training_check.after_validation(log_file)
 
             if epoch % val_interval == 0 and not last_epoch:
-                save_checkpoint(modelpath, final, ucae, config, epoch, train_loss, valid_loss)
+                save_checkpoint(modelpath, final_processor, final_ucae, config, epoch, train_loss, valid_loss)
             if resume.due(epoch, total_epochs):
-                resume.save({'epoch': epoch, 'model': processor.state_dict(), 'optimizer': opt.state_dict(),
+                resume.save({'epoch': epoch, 'model': trained.state_dict(), 'optimizer': opt.state_dict(),
                              'scheduler': scheduler.state_dict(), 'train_loss': train_loss,
                              'valid_loss': valid_loss, 'elapsed': time.time() - start_time,
                              'average': average.state() if average is not None else None})
 
-        save_checkpoint(modelpath, final, ucae, config, epoch, train_loss, valid_loss)
+        save_checkpoint(modelpath, final_processor, final_ucae, config, epoch, train_loss, valid_loss)
         resume.finish()
         if log_file:
             training_check.at_end(log_file)

@@ -38,8 +38,9 @@ DEFAULTS = {
     'physical_start_epoch': 0,      # the physical-value loss joins the training loss from this epoch on
     'consistency_weight': 0.0,      # subset_pair: weight of the full-vs-subset agreement of the shared channels
     'presence_weight': 0.0,         # > 0: decoder also gives a presence logit per name, trained on B of tables A and B
-    # training: one epoch = steps_per_epoch optimizer steps on random samples
-    'training_epochs': 100, 'steps_per_epoch': 1000, 'warmup_epochs': 1,
+    # training: one epoch = one pass over the training data (every analysis once, general_modules/epoch_order.py);
+    # an optimizer step = batch_size x grad_accum_steps samples
+    'training_epochs': 100, 'warmup_epochs': 1,
     'batch_size': 8, 'grad_accum_steps': 1, 'learningr': 0.0005, 'weight_decay': 0.01, 'max_grad_norm': 1.0,
     'use_amp': False, 'num_workers': 0, 'prefetch_factor': 4, 'num_threads': 0,
     'use_compile': False,           # torch.compile the stage-1 loss with encoder + decoder (CUDA + Triton): with use_amp
@@ -79,10 +80,20 @@ REQUIRED = {
                         'log_file_dir'),
     'predict': ('model', 'mode', 'gpu_ids', 'dataset_dir', 'datasets', 'modelpath', 'inference_output_dir'),
 }
-KNOWN = set(DEFAULTS) | {'modelpath', 'log_file_dir', 'inference_output_dir', 'train_ratio', 'encoder_modelpath'}
+# Read with config.get, NOT in DEFAULTS: with_defaults would add them to every config, and the resume fingerprint
+# of a training started before they existed would change (it would then start again from epoch 0).
+#   encoder_train      train_processor: frozen (default) | finetune (encoder + decoder of encoder_modelpath trained
+#                      too, at learningr x encoder_lr_scale) | scratch (encoder + decoder with the settings of
+#                      encoder_modelpath but new random weights, all trained together at learningr): one-stage
+#                      (end-to-end) training, a control for the frozen stage 2
+#   encoder_lr_scale   finetune: learning-rate factor of the encoder + decoder (default 0.1)
+STAGE2_EXTRA = {'encoder_train': 'frozen', 'encoder_lr_scale': 0.1}
+ENCODER_TRAIN = ('frozen', 'finetune', 'scratch')
+KNOWN = set(DEFAULTS) | set(STAGE2_EXTRA) | {'modelpath', 'log_file_dir', 'inference_output_dir', 'train_ratio',
+                                           'encoder_modelpath'}
 PATHS = ('dataset_dir', 'cache_dir', 'modelpath', 'log_file_dir', 'inference_output_dir', 'encoder_modelpath')
 POSITIVE_INT = ('latent_dim', 'encoder_blocks', 'decoder_blocks', 'head_size', 'training_epochs',
-                'steps_per_epoch', 'batch_size', 'grad_accum_steps', 'val_interval', 'infer_chunk_size',
+                'batch_size', 'grad_accum_steps', 'val_interval', 'infer_chunk_size',
                 'processor_width', 'processor_layers', 'processor_heads', 'processor_mlp_ratio', 'anchor_nodes',
                 'transolver_slices', 'geometry_neighbors')
 NONNEGATIVE_INT = ('seed', 'max_analyses', 'max_nodes', 'warmup_epochs', 'num_workers', 'prefetch_factor',
@@ -90,7 +101,7 @@ NONNEGATIVE_INT = ('seed', 'max_analyses', 'max_nodes', 'warmup_epochs', 'num_wo
                    'loss_nodes', 'anchor_infer_nodes', 'geometry_supernodes')
 NUMBER = ('time0_share', 'dataset_sampling_power', 'lambda_vbar', 'lambda_ell', 'learningr', 'weight_decay',
           'max_grad_norm', 'resume_interval_minutes', 'train_ratio', 'augment_shift', 'kl_weight', 'physical_weight',
-          'consistency_weight', 'presence_weight', 'ema_decay')
+          'consistency_weight', 'presence_weight', 'ema_decay', 'encoder_lr_scale')
 BOOL = ('use_amp', 'use_compile', 'resume_training', 'use_data_cache', 'augment_rotation', 'channel_subset',
         'subset_pair', 'processor_checkpointing')
 INPUT_LAYERS = ('layernorm', 'linear')
@@ -127,6 +138,15 @@ def _stage2_errors(config):
     ema = config.get('ema_decay', 0)
     if isinstance(ema, (int, float)) and not isinstance(ema, bool) and not 0 <= ema < 1:
         errors.append(f"ema_decay must be in [0, 1), got {ema!r}")
+    if config.get('encoder_train', 'frozen') not in ENCODER_TRAIN:
+        errors.append(f"encoder_train must be one of {', '.join(ENCODER_TRAIN)}, got {config['encoder_train']!r}")
+    scale = config.get('encoder_lr_scale', 0.1)
+    if isinstance(scale, (int, float)) and not isinstance(scale, bool) and scale <= 0:
+        errors.append(f"encoder_lr_scale must be > 0, got {scale!r}")
+    if config.get('mode') in ('train', 'inference'):
+        for key in STAGE2_EXTRA:
+            if key in config:
+                errors.append(f"{key} is read by mode train_processor only")
     if config.get('mode') == 'train':
         for key in ('optimizer', 'ema_decay'):
             if key in config and config[key] != DEFAULTS[key]:
@@ -153,9 +173,14 @@ def _stage2_errors(config):
     return errors
 
 
+# Keys that no longer exist, with what to do instead (an old config fails loudly instead of training differently).
+REMOVED = {'steps_per_epoch': "removed 2026-12-29: one epoch is always one pass over the training data (every "
+                              "analysis once); delete the line and set training_epochs in passes"}
+
+
 def validate_config(config, source='configuration'):
-    errors = []
-    unknown = sorted(set(config) - KNOWN)
+    errors = [f"{key}: {why}" for key, why in REMOVED.items() if key in config]
+    unknown = sorted(set(config) - KNOWN - set(REMOVED))
     if unknown:
         errors.append(f"unknown keys {', '.join(unknown)}")
     if config.get('model', 'ucae') != 'ucae':

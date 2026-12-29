@@ -47,7 +47,7 @@ def test_train_then_infer(tmp_path, monkeypatch, extra):
     train.write_text(
         'model ucae\nmode train\ngpu_ids -1\ndataset_dir unused\ndatasets ex8\n'
         f'modelpath {out}/model.pth\nlog_file_dir {out}/train.log\n'
-        'latent_dim 16\nencoder_blocks 1\ndecoder_blocks 1\ntraining_epochs 3\nsteps_per_epoch 2\n'
+        'latent_dim 16\nencoder_blocks 1\ndecoder_blocks 1\ntraining_epochs 3\n'
         'warmup_epochs 1\nbatch_size 1\ngrad_accum_steps 2\nval_interval 2\nval_batches 1\n'
         'resume_training True\nresume_interval_minutes 0\n' + extra, encoding='utf-8')
     single_training.single_worker(with_defaults(load_config(str(train))), str(train))
@@ -71,6 +71,49 @@ def test_train_then_infer(tmp_path, monkeypatch, extra):
     assert len(res['ex8']['A']['relative']['von_mises_stress']) == 3
     assert all(len(res['ex8']['A'][m]['(table)']) == 3 for m in ('relative', 'true_scale', 'peak', 'top1'))
     assert (tmp_path / 'infer' / 'summary.txt').read_text().startswith('ex8')
+
+
+def test_epoch_order_visits_every_analysis_once_per_epoch():
+    from general_modules.epoch_order import EpochOrder
+    order = EpochOrder([[0] * 5, [], [0] * 6], seed=3, per_step=4)       # 11 analyses: 3 steps of 4 per epoch
+    assert (order.n, order.per_epoch, order.length) == (11, 3, 12)
+    for epoch in range(3):
+        picks = [order.pick(epoch * 12 + p) for p in range(12)]
+        assert sorted(set(picks[:11])) == sorted(order.flat)               # all of them once, then one repeat
+        assert picks[11] == picks[0]
+    first = [order.pick(p) for p in range(11)]
+    assert first != [order.pick(12 + p) for p in range(11)]                # a new order every epoch
+    assert first == [EpochOrder([[0] * 5, [], [0] * 6], 3, 4).pick(p) for p in range(11)]   # fixed by the seed
+
+
+def test_steps_per_epoch_is_refused():
+    from general_modules.config_validation import validate_config
+    with pytest.raises(ValueError, match='steps_per_epoch: removed 2026-12-29: one epoch is always one pass'):
+        validate_config({'model': 'ucae', 'mode': 'train', 'datasets': 'x', 'modelpath': 'm', 'steps_per_epoch': 1000})
+
+
+def test_epoch_is_one_pass(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(single_training, 'open_sets', fake_sets)
+    seen = []
+    full_sample = single_training.Sampler.full_sample
+
+    def spy(self, rng, pick=None):
+        seen.append(pick)
+        return full_sample(self, rng, pick)
+    monkeypatch.setattr(single_training.Sampler, 'full_sample', spy)
+    torch.set_num_threads(2)
+    out = tmp_path.as_posix()
+    train = tmp_path / 'config_train_ucae.txt'
+    train.write_text(
+        'model ucae\nmode train\ngpu_ids -1\ndataset_dir unused\ndatasets ex8\n'
+        f'modelpath {out}/model.pth\nlog_file_dir {out}/train.log\nnum_workers 0\n'
+        'latent_dim 16\nencoder_blocks 1\ndecoder_blocks 1\ntraining_epochs 2\n'
+        'warmup_epochs 1\nbatch_size 1\ngrad_accum_steps 2\nval_interval 1\nval_batches 1\n', encoding='utf-8')
+    single_training.single_worker(with_defaults(load_config(str(train))), str(train))
+    assert 'one pass over the 3 training analyses = 2 optimizer steps of 2 samples' in capsys.readouterr().out
+    picks = [p for p in seen if p is not None]                             # training samples (not validation)
+    assert len(picks) == 2 * 4 and sorted(set(picks[:3])) == [(0, 0), (0, 1), (0, 2)]
+    assert sorted(set(picks[4:7])) == [(0, 0), (0, 1), (0, 2)]
 
 
 def test_diagnostics_separate_scale_from_shape(monkeypatch):

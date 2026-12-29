@@ -1,0 +1,65 @@
+% b300_hp B/hm_lr2: stage 2, himgn on the frozen A/base, lr x 2 (written by configs/UCAE/b300_hp/make_sweep.py; edit that, not this file)
+% stage 2 - processor between the frozen encoder and decoder of a stage-1 model (methods/UCAE/model/stage2.py).
+% Processor: hierarchical MeshGraphNets, HI-MGN (methods/UCAE/model/processors/himgn.py).
+% One sample = one step of one analysis (static files: the step 0 -> 1, unloaded to loaded):
+%   token A (physics field now) + token B (coordinates + conditions) -> processor -> token A' -> frozen decoder.
+% Run from methods/UCAE (paths are relative to it). Only the processor is trained.
+% The three files config_train_{ab_upt,transolver,himgn}_ucae.txt differ only in the processor block, the nodes per
+% sample, the optimizer block (with warmup_epochs) and the output paths: the same frozen tokens, the same
+% budget (analyses seen, warmup + cosine schedule, 32-bit). Each processor has the size and the optimizer recipe of its own method;
+% they are not matched in weights.
+
+model                  ucae
+mode                   train_processor
+gpu_ids                0
+seed                   0
+dataset_dir            ../../dataset/foundation_model/structural
+datasets               deformed_abc_v2
+cache_dir              ../../output/ucae/b300_hp/cache
+use_data_cache         True
+dataset_sampling_power 0.5     # P(dataset) ~ (number of analyses)^0.5; 0 = equal, 1 = proportional
+encoder_modelpath      ../../output/ucae/b300_hp/A/base/model.pth
+modelpath              ../../output/ucae/b300_hp/B/hm_lr2/model.pth
+log_file_dir           ../../output/ucae/b300_hp/B/hm_lr2/train.log
+
+% processor: messages run along the mesh edges, so a sample always holds every node of the analysis
+% (max_nodes is not read)
+processor              himgn
+processor_width        128
+himgn_mp_per_level     4 6 8 6 4   # GnBlocks: mesh, level 1, level 2 (coarsest), level 1, mesh
+himgn_clusters         0.1 100     # nodes of level 1 (share of the mesh nodes) and of level 2 (count)
+processor_checkpointing False
+loss_nodes             0       # 0 = every node of the sample enters the loss
+
+% training samples in another frame, as in the stage-1 run of encoder_modelpath
+augment_rotation       True
+augment_shift          2.0
+
+% loss: the stage-1 table loss on what the decoder gives for token A'
+lambda_vbar            1.0
+lambda_ell             10.0
+physical_weight        1.0
+physical_start_epoch   1
+
+% training: one epoch = one pass over the training analyses, a step = batch_size x grad_accum_steps analyses
+training_epochs        10
+warmup_epochs          1
+batch_size             1
+grad_accum_steps       1
+% optimizer recipe = the HI-MGN paper's (training-settings table of its appendix) and configs/MeshGraphNets
+% config_train_himgn: AdamW, lr 1e-4 with linear warmup over 3 epochs and cosine annealing, gradient norm
+% clipping at 3, EMA 0.99, batch 1; weight decay 0 as in every HI-MGN config (the paper lists none).
+% Not followed: mixed precision (here 32-bit).
+optimizer              adamw
+learningr              0.0002
+weight_decay           0.0
+max_grad_norm          3.0
+ema_decay              0.99    # moving average of the weights per step; validation and the checkpoint use it
+num_workers            12
+prefetch_factor        4
+num_threads            0       # 0 = torch default
+val_interval           1
+val_batches            16      # x batch_size fixed analyses per dataset, all nodes
+infer_chunk_size       131072
+resume_training        True
+resume_interval_minutes 15

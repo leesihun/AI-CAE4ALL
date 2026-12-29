@@ -1,17 +1,18 @@
-% gdo case 2 (DeepWheel) surrogate, job orig_s42: Orig: base meshes only (20,000 nodes each). Seed 42.
+% gdo case 2 (DeepWheel) surrogate, job orig_s42: Orig: base volume meshes only (~33,000 nodes each). Seed 42.
 % Same architecture and optimizer as gdo case 1 (hyperparameter_sweep/gdo/config_train_orig_s42.txt); only the
-%   dataset, the feature rows and the Voronoi cluster counts change (2048, 256 for 20,000-node graphs; case 1 used
-%   512, 64 at 5,000 nodes, the vehicle 4096, 256 at 50,000).
-% Data (built on aarl by wheel_graphs.py, paper/generative_design_optimization/reports/DeepWheel FEA 20261228/):
-%   our tet4 L3 linear static FEA of each DeepWheel main body (A356-T6; hub mounting face fixed; LC_R 13.5 kN
-%   radial on the bead seats; LC_C 2.5 kN*m cornering on the inboard rim end), fields carried to the
-%   marching-cubes surface of the FEA surface (grid 2.09 mm = the search grid) and clustering-decimated.
+%   dataset, the feature rows and the Voronoi cluster counts change (3072, 384 for ~33,000-node graphs, ~11 nodes
+%   per cluster as before; case 1 used 512, 64 at 5,000 nodes).
+% Data (built on aarl by wheel_vol_graphs.py, paper/generative_design_optimization/reports/DeepWheel FEA 20261228/):
+%   our tet4 L 3 / h 4.5 mm linear static FEA of each DeepWheel main body (A356-T6; hub mounting face fixed;
+%   LC_R 13.5 kN radial on the bead seats; LC_C 2.5 kN*m cornering on the inboard rim end). Graph = VOLUME tet4
+%   mesh (interior included, ~40 % of nodes) of the marching-cubes surface (grid 2.09 mm = the search grid),
+%   surface L 8 mm / interior h 6 mm; FEA fields interpolated to every node. Edges = tet edges.
 %   Split = ex4_deepwheel(_infer).h5 membership (lineage groups, seed 42): 722 train / 182 held-out wheels.
 % Rows: 0:3 xyz [mm, rim frame] | 3:11 uR_xyz, uC_xyz [mm], vm_R, vm_C [MPa] (state, T=1: predicted) |
-%   11 node type (0 free, 1 hub face fixed, 2 radial-load bead seat, 3 cornering rim end).
+%   11 node type (0 free surface, 1 hub face fixed, 2 radial-load bead seat, 3 cornering rim end, 4 interior).
 % Budget: the case 1 step count (218,400): 722 train-split wheels x 0.8 (seeded group split) = ~578 samples; 378 epochs = 218,484 steps.
-% Objectives from the predicted fields (wheel_graphs.graph_metrics): radial deflection delta_R (cosine-weighted
-%   mean u_y over the bottom rim arc; mesh-independent to 0.1 %), cornering compliance, surface vm p99.
+% Objectives from the predicted fields (wheel_vol_graphs.vol_metrics): mass, radial deflection delta_R, cornering
+%   compliance, volume-weighted von Mises p99.9 (graph vs FEA: mass -0.5 %, delta_R / compliance 0.1 %, p99.9 +2..+11 %).
 
 model                            meshgraphnets
 mode                             train
@@ -21,11 +22,11 @@ split_seed                       42
 training_seed                    42
 train_ratio                      0.8
 split_group_attr                 parent
-dataset_dir                      ../../dataset/deterministic/ex11_deepwheel.h5
-infer_dataset                    ../../dataset/deterministic/ex11_deepwheel_infer.h5
-modelpath                        ../../output/gdo_wheel/orig_s42/model.pth
-log_file_dir                     ../../output/gdo_wheel/orig_s42/train.log
-inference_output_dir             ../../output/gdo_wheel/orig_s42/infer
+dataset_dir                      ../../dataset/deterministic/ex11_deepwheel_vol.h5
+infer_dataset                    ../../dataset/deterministic/ex11_deepwheel_vol_infer.h5
+modelpath                        ../../output/gdo_wheel/vol_orig_s42/model.pth
+log_file_dir                     ../../output/gdo_wheel/vol_orig_s42/train.log
+inference_output_dir             ../../output/gdo_wheel/vol_orig_s42/infer
 infer_timesteps                  1
 input_var                        8
 output_var                       8
@@ -64,14 +65,14 @@ message_passing_num              28
 use_deformed_edge                False
 coarsening_type                  voronoi_seedmean
 multiscale_levels                2
-voronoi_clusters                 2048, 256
+voronoi_clusters                 3072, 384
 mp_per_level                     4, 6, 8, 6, 4
 pool_type                        mean
 unpool_type                      sum
 learned_interpolation            True
 voronoi_branches                 1, 1
 coarse_world_edges               False
-hierarchy_cache_dir              ../../output/gdo_wheel/mscache/ex11_deepwheel
+hierarchy_cache_dir              ../../output/gdo_wheel/mscache/ex11_deepwheel_vol
 hierarchy_cache_keep             True
 hierarchy_cache_build_workers    16
 resume_training                  True

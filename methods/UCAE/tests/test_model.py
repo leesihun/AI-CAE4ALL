@@ -304,7 +304,7 @@ def test_accumulated_gradient_equals_one_batch():
     for part in (samples[:2], samples[2:]):
         (stage1_loss(m, make_batch(part), 1.0, 10.0)[0] / 2).backward()
     for g, p in zip(whole, m.parameters()):
-        assert torch.allclose(g, p.grad, rtol=1e-3, atol=1e-6)
+        assert torch.allclose(g, p.grad, rtol=1e-3, atol=1e-6 * (1 + float(g.abs().max())))   # float32 sums of large grads
 
 
 def test_input_and_output_layers_stay_32_bit_under_autocast():

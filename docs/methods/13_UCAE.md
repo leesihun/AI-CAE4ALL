@@ -62,7 +62,9 @@ decks and audits are in `output/ucae/archive/`.
   loss (`physical_weight`), a variational token (`kl_weight`), a presence head
   (`presence_weight`).
 - [`training_profiles/single_training.py`](../../methods/UCAE/training_profiles/single_training.py):
-  one GPU, AdamW with warmup + cosine, epochs of `steps_per_epoch` steps, latest
+  one GPU, AdamW with warmup + cosine, one epoch = one pass over the training
+  analyses (every one once, new random order per epoch; `steps_per_epoch` was
+  removed 2026-12-29 and is refused), latest
   checkpoint every `val_interval` epochs, mid-training resume through the shared
   `resume_state.py`. `use_amp true` + `use_compile true` (bf16, the whole loss
   compiled) make a step 3.8x faster than 32 bit on a 3090; the scale-sensitive

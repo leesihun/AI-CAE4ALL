@@ -1,0 +1,17 @@
+% b300_hp B/hm_b4: stage 2, himgn on the frozen A/base, batch 1 -> 4 (written by configs/UCAE/b300_hp/make_sweep.py; edit that, not this file) - scoring on deformed_abc_v2_infer.h5
+% stage 2 - prediction error of encoder -> processor -> decoder on every <file>_infer.h5 (processor: himgn).
+% Needs the checkpoint of config_train_himgn_ucae.txt (it holds the frozen encoder-decoder too).
+% Writes results.json and summary.txt: table A predicted, and the same table only encoded + decoded (floor).
+
+model                  ucae
+mode                   predict
+gpu_ids                0
+dataset_dir            ../../dataset/foundation_model/structural
+datasets               deformed_abc_v2
+cache_dir              ../../output/ucae/b300_hp/cache
+use_data_cache         True    # the same cache as training
+modelpath              ../../output/ucae/b300_hp/B/hm_b4/model.pth
+inference_output_dir   ../../output/ucae/b300_hp/B/hm_b4/predict_dabc
+infer_max_analyses     0       # 0 = all validation analyses
+infer_max_times        10      # evenly spaced steps per analysis (a static analysis has one)
+infer_chunk_size       131072

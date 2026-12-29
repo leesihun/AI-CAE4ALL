@@ -41,6 +41,8 @@ Stages (each starts from the best values of the stages before it, passed with --
   16 round 9 (2026-12-28)     the stage-15 runs with use_amp + use_compile (bf16 + torch.compile)
   17 round 10 (2026-12-28)    stage 16 again with the faster code (3.8x fp32 for best); d256 at batch 8 x 2
                               and lr 0.0005 (KL spikes at lr 0.001)
+  18 round 11 (2026-12-29)    s17_best trained on Deformed-ABC v2 instead of static (datasets deformed_abc_v2, train
+                              and infer config), to be scored on static_infer and deepjeb_v2_infer as well
 """
 import argparse
 import os
@@ -91,7 +93,11 @@ ROUND10_RUNS = [(name, over) for name, over in ROUND9_RUNS if name != 'best_d256
 # d256 at lr 0.001 had KL spikes up to 1e20 at every 2nd epoch (fp32 s15 and bf16 s16): the user chose lr 0.0005
 # (stage 2 trained d256 well at 0.0005)
 ROUND10_RUNS += [('best_d256_lr0.0005', dict(ROUND9_RUNS[1][1], batch_size=8, grad_accum_steps=2, learningr=0.0005))]
-LAST_STAGE = 17
+# round 11 (stage 18, 2026-12-29): s17_best (static only) reconstructs static_infer and DeepJEB well but fails on
+# Deformed-ABC v2, whose materials and sizes lie outside static's; the user: train best 128 on Deformed-ABC v2 and score
+# the encoder-decoder on the other sets
+ROUND11_RUNS = [('dabc_best', dict(ROUND10_RUNS[0][1], datasets='deformed_abc_v2'))]
+LAST_STAGE = 18
 
 
 def runs(stage, best, runner_up=None):
@@ -116,6 +122,8 @@ def runs(stage, best, runner_up=None):
         return [(name, dict(ROUND3, **over)) for name, over in ROUND9_RUNS]
     if stage == ROUND + 9:
         return [(name, dict(ROUND3, **over)) for name, over in ROUND10_RUNS]
+    if stage == ROUND + 10:
+        return [(name, dict(ROUND3, **over)) for name, over in ROUND11_RUNS]
     if stage == SEEDS:
         out = [(f'best_seed{s}', dict(best, seed=s)) for s in (1, 2)]
         if runner_up:
@@ -169,7 +177,8 @@ def main(argv=None):
         os.makedirs(folder, exist_ok=True)
         head = f'% sweep stage {args.stage}, run {name}: {over} (written by methods/UCAE/misc/sweep.py)\n'
         train = rewrite(base, dict(over, modelpath=f'{out}/model.pth', log_file_dir=f'{out}/train.log'))
-        test = rewrite(infer, dict(modelpath=f'{out}/model.pth', inference_output_dir=f'{out}/infer'))
+        test = rewrite(infer, dict({k: over[k] for k in ('datasets',) if k in over},
+                                   modelpath=f'{out}/model.pth', inference_output_dir=f'{out}/infer'))
         for fname, text in (('config_train_ucae.txt', train), ('config_infer_ucae.txt', test)):
             with open(os.path.join(folder, fname), 'w', encoding='utf-8', newline='\n') as f:
                 f.write(head + text)

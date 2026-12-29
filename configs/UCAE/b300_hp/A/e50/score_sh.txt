@@ -1,0 +1,19 @@
+% b300_hp A/e50: stage 1 on Deformed-ABC v2, epochs 100 -> 50 (written by configs/UCAE/b300_hp/make_sweep.py; edit that, not this file) - scoring on shell_v2_infer.h5
+% structural - UCAE inference: relative L2 per channel with the DECODED mean and scale on every <file>_infer.h5.
+% Needs the checkpoint of config_train_ucae.txt. Writes results.json and summary.txt to inference_output_dir.
+
+model                  ucae
+mode                   inference
+gpu_ids                0
+dataset_dir            ../../dataset/foundation_model/structural/inferset
+datasets               shell_v2
+cache_dir              ../../output/ucae/b300_hp/cache
+use_data_cache         False
+modelpath              ../../output/ucae/b300_hp/A/e50/model.pth
+inference_output_dir   ../../output/ucae/b300_hp/A/e50/infer_sh
+infer_max_analyses     0       # 0 = all validation analyses
+infer_max_times        10      # evenly spaced stored times per analysis
+infer_chunk_size       131072
+
+% added by b300_hp/make_sweep.py
+channels               displacement_x, displacement_y, displacement_z, stress_xx, stress_yy, stress_zz, stress_xy, stress_yz, stress_zx, strain_xx, strain_yy, strain_zz, strain_xy, strain_yz, strain_zx, equivalent_plastic_strain, von_mises_stress, prescribed_displacement_x, prescribed_displacement_y, prescribed_displacement_z, traction_x, traction_y, traction_z, body_acceleration_x, body_acceleration_y, body_acceleration_z, temperature_change, time_step, youngs_modulus, poisson_ratio, thermal_expansion, density, rayleigh_alpha, rayleigh_beta, yield_strength, hardening_modulus, hyperelastic_c10, hyperelastic_d1, friction_coefficient

@@ -14,7 +14,7 @@ import training_profiles.processor_training as processor_training
 import training_profiles.single_training as single_training
 from general_modules import data
 from general_modules.augment import augment_step
-from general_modules.config_validation import PROCESSORS, with_defaults
+from general_modules.config_validation import PROCESSORS, validate_config, with_defaults
 from general_modules.load_config import load_config
 from general_modules.names import INDEX, NAMES
 from general_modules.preprocess import normalize
@@ -291,7 +291,7 @@ def stage1(folder, out):
     cfg.write_text(
         f"model ucae\nmode train\ngpu_ids -1\ndataset_dir {folder.as_posix()}\ndatasets plate, steps\n"
         f"cache_dir {out}/cache\nmodelpath {out}/stage1.pth\nlog_file_dir {out}/stage1.log\ninput_layer linear\n"
-        "latent_dim 16\nencoder_blocks 1\ndecoder_blocks 1\ntraining_epochs 1\nsteps_per_epoch 2\nbatch_size 2\n"
+        "latent_dim 16\nencoder_blocks 1\ndecoder_blocks 1\ntraining_epochs 1\nbatch_size 2\n"
         "max_nodes 64\nval_batches 1\n", encoding="utf-8")
     single_training.single_worker(with_defaults(load_config(str(cfg))), str(cfg))
 
@@ -315,7 +315,7 @@ def test_train_processor_then_predict(folder, name, extra):
         f"model ucae\nmode train_processor\ngpu_ids -1\ndataset_dir {folder.as_posix()}\ndatasets plate, steps\n"
         f"cache_dir {out}/cache\nencoder_modelpath {out}/stage1.pth\nmodelpath {out}/processor.pth\n"
         f"log_file_dir {out}/processor.log\nprocessor {name}\nprocessor_width 48\nprocessor_layers 2\n"
-        "processor_heads 4\ntraining_epochs 3\nsteps_per_epoch 2\nwarmup_epochs 1\nbatch_size 2\n"
+        "processor_heads 4\ntraining_epochs 3\nwarmup_epochs 1\nbatch_size 2\n"
         "grad_accum_steps 1\nval_interval 2\nval_batches 1\nphysical_weight 1.0\nphysical_start_epoch 1\n"
         "resume_training True\nresume_interval_minutes 0\n" + CORE_KEYS[name] + extra, encoding="utf-8")
     processor_training.processor_worker(with_defaults(load_config(str(train))), str(train))
@@ -433,6 +433,78 @@ def test_training_check(tmp_path):
     assert os.path.exists(training_check.plot(good)) and (good / "loss_curve.png").stat().st_size > 1000
 
 
+@pytest.mark.parametrize("mode", ["finetune", "scratch"])
+def test_encoder_train_one_stage_controls(folder, mode, capsys):
+    """encoder_train finetune / scratch: the encoder-decoder trains with the processor and the checkpoint holds it;
+    a cut-off run resumes (state of both), mode predict reads the trained encoder-decoder."""
+    out = (folder / "out").as_posix()
+    stage1(folder, out)
+    train = folder / "config_train_processor_ucae.txt"
+    text = (f"model ucae\nmode train_processor\ngpu_ids -1\ndataset_dir {folder.as_posix()}\ndatasets plate, steps\n"
+            f"cache_dir {out}/cache\nencoder_modelpath {out}/stage1.pth\nmodelpath {out}/processor.pth\n"
+            f"log_file_dir {out}/processor.log\nprocessor transolver\nprocessor_width 48\nprocessor_layers 2\n"
+            "processor_heads 4\ntraining_epochs 3\nwarmup_epochs 1\nbatch_size 2\n"
+            "grad_accum_steps 1\nval_interval 2\nval_batches 1\nmax_nodes 96\nema_decay 0.5\n"
+            "resume_training True\nresume_interval_minutes 0\n"
+            f"encoder_train {mode}\nencoder_lr_scale 0.5\n")
+    train.write_text(text, encoding="utf-8")
+    processor_training.processor_worker(with_defaults(load_config(str(train))), str(train))
+    ck = torch.load(folder / "out" / "processor.pth", weights_only=False)
+    assert ck["epoch"] == 2 and not os.path.exists(f"{out}/processor.pth.resume")
+    s1 = torch.load(folder / "out" / "stage1.pth", weights_only=False)
+    assert ck["ucae"]["settings"] == s1["settings"]
+    changed = [k for k, v in ck["ucae"]["model"].items() if not torch.equal(v, s1["model"][k])]
+    assert len(changed) > len(ck["ucae"]["model"]) // 2                   # encoder and decoder trained (or new)
+    printed = capsys.readouterr().out
+    assert re.search(r"encoder-decoder trained too: [\d,]+ weights at learningr x " + ("0.5" if mode == "finetune"
+                                                                                         else "1"), printed)
+
+    infer = folder / "config_predict_ucae.txt"
+    infer.write_text(f"model ucae\nmode predict\ngpu_ids -1\ndataset_dir {folder.as_posix()}\ndatasets plate, steps\n"
+                     f"cache_dir {out}/cache\nmodelpath {out}/processor.pth\ninference_output_dir {out}/predict\n"
+                     "infer_max_times 2\n", encoding="utf-8")
+    prediction.run_prediction(with_defaults(load_config(str(infer))), str(infer))
+    res = json.loads((folder / "out" / "predict" / "results.json").read_text())["results"]
+    assert all(np.isfinite(res["plate"]["A"]["relative"]["(table)"]))
+
+
+def test_processor_epoch_is_one_pass(folder, capsys):
+    out = (folder / "out").as_posix()
+    stage1(folder, out)
+    sets = {"plate": data.open_dataset("plate", str(folder), "train"), "steps": data.open_dataset("steps", str(folder), "train")}
+    n = sum(len(v) for v in sets.values())
+    train = folder / "config_train_processor_ucae.txt"
+    train.write_text(
+        f"model ucae\nmode train_processor\ngpu_ids -1\ndataset_dir {folder.as_posix()}\ndatasets plate, steps\n"
+        f"cache_dir {out}/cache\nencoder_modelpath {out}/stage1.pth\nmodelpath {out}/processor.pth\n"
+        f"log_file_dir {out}/processor.log\nprocessor transolver\nprocessor_width 48\nprocessor_layers 2\n"
+        "processor_heads 4\ntraining_epochs 2\nwarmup_epochs 1\nbatch_size 2\nnum_workers 0\n"
+        "grad_accum_steps 1\nval_interval 1\nval_batches 1\nmax_nodes 96\n", encoding="utf-8")
+    processor_training.processor_worker(with_defaults(load_config(str(train))), str(train))
+    printed = capsys.readouterr().out
+    assert f"one pass over the {n} training analyses = {-(-n // 2)} optimizer steps of 2 analyses" in printed
+    assert torch.load(folder / "out" / "processor.pth", weights_only=False)["epoch"] == 1
+
+
+def _errors(config):
+    try:
+        validate_config(config)
+    except ValueError as e:
+        return str(e).split(": ", 1)[1].split("; ")
+    return []
+
+
+def test_encoder_train_keys_are_checked():
+    base = {"model": "ucae", "mode": "train_processor", "encoder_modelpath": "x.pth", "modelpath": "y.pth",
+            "datasets": "plate"}
+    assert not [e for e in _errors(dict(base, encoder_train="finetune", encoder_lr_scale=0.1)) if "encoder" in e]
+    assert any("encoder_train must be" in e for e in _errors(dict(base, encoder_train="joint")))
+    assert any("encoder_lr_scale must be > 0" in e for e in _errors(dict(base, encoder_lr_scale=0.0)))
+    assert any("read by mode train_processor only" in e
+               for e in _errors(dict(base, mode="train", encoder_train="scratch")))
+    assert "encoder_train" not in with_defaults({})         # not a default: old resume fingerprints stay valid
+
+
 def test_only_the_processor_is_trained(folder):
     out = (folder / "out").as_posix()
     stage1(folder, out)
@@ -455,3 +527,27 @@ def test_only_the_processor_is_trained(folder):
     assert rec.v_hat.shape == full.pack_y.row_v.shape
     target = full.pack_y
     assert INDEX["displacement_x"] in target.ch_name.tolist()
+
+
+def test_trained_encoder_runs_in_checkpointed_pieces(folder, monkeypatch):
+    """encoder_train finetune / scratch: the encoder runs in GRAD_CHUNK node-row pieces under activation
+    checkpointing (memory of one piece for any number of nodes); loss and every gradient equal one plain call."""
+    import model.stage2 as stage2
+    out = (folder / "out").as_posix()
+    stage1(folder, out)
+    ucae = processor_training.load_frozen(f"{out}/stage1.pth", "cpu").requires_grad_(True)
+    sets = {"plate": data.open_dataset("plate", str(folder), "train")}
+    torch.manual_seed(0)
+    processor = Processor("ab_upt", 16, 48, dict(layers=1, heads=4, mlp_ratio=2, nodes=32, infer_nodes=0)).eval()
+    sample = processor_training.StepSampler(sets, None, max_nodes=64).sample(np.random.default_rng(0))
+    grads = []
+    for piece in (10 ** 9, 7):                                   # one call, then 7-row pieces (64 nodes: 10 pieces)
+        monkeypatch.setattr(stage2, "GRAD_CHUNK", piece)
+        ucae.zero_grad(set_to_none=True)
+        processor.zero_grad(set_to_none=True)
+        loss, _ = stage2_loss(ucae, processor, sample, 1.0, 10.0, 1.0, grad_encoder=True)
+        loss.backward()
+        grads.append((loss.detach(), [p.grad.clone() for p in ucae.encoder.parameters()]))
+    assert torch.allclose(grads[0][0], grads[1][0], rtol=1e-5, atol=1e-7)
+    assert all((a - b).abs().max() <= 1e-5 * a.abs().max() for a, b in zip(grads[0][1], grads[1][1]))  # rounding
+    assert any(g.abs().sum() > 0 for g in grads[1][1])

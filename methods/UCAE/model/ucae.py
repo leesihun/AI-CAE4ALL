@@ -332,7 +332,7 @@ def presence_terms(rec, pack, names):
     l_neg = per_table(bce * (1.0 - t)) / n_neg.clamp(min=1)
     both = (n_pos > 0) & (n_neg > 0)
     per_name = torch.where(both, 0.5 * (l_pos + l_neg), l_pos + l_neg)
-    kind = names.to(z.device)
+    kind = names[:J].to(z.device)                                                     # a model of fewer names: its own
     loss = (per_name * kind).sum(1) / kind.sum()
     mixed = both[pack.row_table] & kind                                                # (R, J)
     hit = (z > 0).float()

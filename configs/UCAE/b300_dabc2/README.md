@@ -62,6 +62,35 @@ by the frozen stage-1 model, the floor no processor can go below. Unfinished cel
 (`e37/200` epoch, `w` waits for stage 1, `s` scoring, `F:T` / `F:S` failed training / scoring); the
 docstring of `brief.py` lists them all.
 
+## Afterwards: the same models on other data (`cross_eval.py`)
+
+Trained on Deformed-ABC v2 only, every finished model is then scored on two inference sets from other sources:
+
+| file (into `dataset/foundation_model/structural/`) | bytes | analyses |
+| --- | --- | --- |
+| `static_infer.h5` | 1,119,386,998 | 720 machine parts (bell crank, ladder, cylinder with a side branch), real metals |
+| `deepjeb_v2_infer.h5` | 61,104,252 | 257 DeepJEB brackets, Ti-6Al-4V |
+
+```bash
+python3 configs/UCAE/b300_dabc2/cross_eval.py --gpus 0,2   # free cards; scores every finished job, then the block
+python3 configs/UCAE/b300_dabc2/cross_eval.py --brief      # only the block
+```
+
+Only finished jobs are scored (the round may still run on the other cards); the same command again scores what is
+new. Each scoring takes seconds to minutes and reads the h5 file directly (no cache). Configs are written to
+`output/ucae/b300_dabc2/_cross/configs/`, results go to `<job>/infer_<set>/` and `<job>/predict_<set>/`.
+Type back:
+
+```
+UCAE dabc2 cross 01-02 12:00 | done 16/16 F0
+X S1 A|B: st d64 0.57/0.61|0.70/0.97 d128 ... | dj d64 0.34/0.36|0.56/0.57 d128 ...
+X S2 A: st d64 ab 2.10/5.00 tr ... hm ... fl 0.57 d128 ... | dj d64 ...
+```
+
+`st` = static_infer, `dj` = deepjeb_v2_infer, the rest as in the main block. For comparison, the stage-1 model
+trained on `static` only (`sweep/s17_best`, d128) gives `st` 0.56/1.05|0.87/1.91 and `dj` 0.32/0.35|0.56/0.59, and
+on Deformed-ABC v2 1.73/126|179/4377 (its materials and sizes lie outside `static`'s).
+
 ## Settings that differ from the base configs
 
 `make_sweep.py` writes every config here from `configs/UCAE/sweep/s16_best/` (stage 1) and

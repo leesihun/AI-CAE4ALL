@@ -9,8 +9,10 @@ another frame (augment_rotation, augment_shift; general_modules/augment.py): an 
 whole analysis and a shift of the origin, and with channel_subset only some channels of table A
 (general_modules/channel_subset.py). Validation and train_fixed batches are never augmented.
 
-One epoch = steps_per_epoch optimizer steps; batch number i is fixed by (seed, i), so a resumed run sees the same
-batches. A step uses grad_accum_steps batches of batch_size samples (same gradient as one large batch, less memory).
+One epoch = one pass over the training data: every training analysis once, in a new random order every epoch
+(general_modules/epoch_order.py; the datasets are pooled, so dataset_sampling_power is not used in training), i.e.
+ceil(analyses / (batch_size x grad_accum_steps)) optimizer steps. Batch number i is fixed by (seed, i), so a resumed run
+sees the same batches. A step uses grad_accum_steps batches of batch_size samples (same gradient as one large batch, less memory).
 Warmup (warmup_epochs) then cosine to 0, per step.
 
 Every val_interval epochs and at the last epoch, per dataset: the stage-1 loss on val_batches fixed batches of its
@@ -29,6 +31,7 @@ from general_modules import data, training_check
 from general_modules.augment import augment_pair, group_moments
 from general_modules.batch import make_batch
 from general_modules.channel_subset import partial_a, subset_a
+from general_modules.epoch_order import EpochOrder
 from general_modules.names import NAMES
 from general_modules.preprocess import normalize, statistics
 from general_modules.resume_state import TrainingResume
@@ -46,18 +49,23 @@ class Sampler:
         self.rotate, self.shift, self.subset, self.pair = rotate, shift, subset, pair
         w = np.array([len(a) for a in self.sets], np.float64) ** power
         self.p = w / w.sum() if len(w) else w
+        self.order = None                    # EpochOrder (training): which analysis each sample is; None = random
 
-    def sample(self, rng):
-        table_a, table_b = self.full_sample(rng)
+    def sample(self, rng, pick=None):
+        table_a, table_b = self.full_sample(rng, pick)
         if self.pair:                                                    # full view + subset view of table A
             return table_a, table_b, partial_a(table_a, rng)
         if self.subset:                                                  # after the frame: groups are complete there
             table_a = subset_a(table_a, rng)
         return table_a, table_b
 
-    def full_sample(self, rng):
-        analyses = self.sets[rng.choice(len(self.sets), p=self.p)]
-        a = analyses[rng.integers(len(analyses))]
+    def full_sample(self, rng, pick=None):
+        """pick (dataset number, analysis number): that analysis; None: a random one."""
+        if pick is None:
+            analyses = self.sets[rng.choice(len(self.sets), p=self.p)]
+            a = analyses[rng.integers(len(analyses))]
+        else:
+            a = self.sets[pick[0]][pick[1]]
         if rng.random() < self.time0_share:
             n = 0                                                        # unloaded state / initial condition
         else:
@@ -82,7 +90,10 @@ class Sampler:
         return normalize(table_a, nodes), normalize(table_b, nodes)
 
     def batch(self, seed, step, size):
+        """Batch number `step` (a batch of the gradient accumulation counts as one): samples step x size + k."""
         rng = np.random.default_rng([seed, step])
+        if self.order is not None:
+            return make_batch([self.sample(rng, self.order.pick(step * size + k)) for k in range(size)])
         return make_batch([self.sample(rng) for _ in range(size)])
 
 
@@ -158,7 +169,11 @@ def single_worker(config, config_filename):
     opt = torch.optim.AdamW(model.parameters(), lr=float(config['learningr']),
                             weight_decay=float(config['weight_decay']),
                             fused=device.type == 'cuda')             # one kernel for all weights: same update, ~3 % faster
-    total_epochs, per_epoch, accum = config['training_epochs'], config['steps_per_epoch'], config['grad_accum_steps']
+    total_epochs, accum = config['training_epochs'], config['grad_accum_steps']
+    order = EpochOrder([a for a in train_sets.values() if a], config['seed'], config['batch_size'] * accum)
+    per_epoch = order.per_epoch                              # one epoch = one pass over the training data
+    print(f'one epoch = one pass over the {order.n} training analyses = {per_epoch} optimizer steps of '
+          f"{config['batch_size'] * accum} samples")
     total, warm = total_epochs * per_epoch, config['warmup_epochs'] * per_epoch
     scheduler = torch.optim.lr_scheduler.LambdaLR(opt, lambda i: schedule(i, warm, total))
     lam = dict(lambda_vbar=float(config['lambda_vbar']), lambda_ell=float(config['lambda_ell']),
@@ -195,6 +210,7 @@ def single_worker(config, config_filename):
         data.ensure_moments([a for analyses in train_sets.values() for a in analyses])
     train_sampler = Sampler(train_sets, config['max_nodes'], config['time0_share'], config['dataset_sampling_power'],
                             rotate, shift, config['channel_subset'], config['subset_pair'])
+    train_sampler.order = order
     print(f'augmentation: rotation {rotate}, origin shift up to {shift} coordinate scales, '
           f'channel subset of table A {config["channel_subset"]}, subset pair {config["subset_pair"]}')
     print('dataset shares: ' + ', '.join(f'{k} {p:.1%}' for k, p in zip(train_sampler.keys, train_sampler.p)))

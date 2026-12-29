@@ -55,9 +55,9 @@ def test_stage2_configs_differ_only_in_the_processor():
         pred = with_defaults(load_config(os.path.join(CONFIGS, 'stage2', f'config_predict_{name}_ucae.txt')))
         assert pred['mode'] == 'predict' and pred['modelpath'] == cfg['modelpath']
     assert cfgs['ab_upt'] == cfgs['transolver'] == cfgs['himgn']
-    shared = cfgs['ab_upt']                                         # 200,000 analyses, one per optimizer step
-    assert (shared['training_epochs'], shared['steps_per_epoch'], shared['batch_size'],
-            shared['grad_accum_steps']) == (100, 2000, 1, 1)
+    shared = cfgs['ab_upt']                                         # 100 passes over the data, one analysis per step
+    assert (shared['training_epochs'], shared['batch_size'], shared['grad_accum_steps']) == (100, 1, 1)
+    assert 'steps_per_epoch' not in shared
     got = {name: tuple(with_defaults(load_config(os.path.join(CONFIGS, 'stage2', f'config_train_{name}_ucae.txt')))[k]
                        for k in recipe) for name in PROCESSORS}
     assert got == {'ab_upt': ('lion', 5e-5, 0.05, 1.0, 0.9999, 5),      # the AB-UPT paper

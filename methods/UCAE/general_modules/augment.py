@@ -23,11 +23,12 @@ from itertools import permutations, product
 
 import numpy as np
 
-from general_modules.names import COORDINATE_INDEX, INDEX, N_NAME, TENSOR_GROUPS, VECTOR_GROUPS
+from general_modules.names import COORDINATE_INDEX, INDEX, LATER_VECTOR_GROUPS, N_NAME, TENSOR_GROUPS, VECTOR_GROUPS
 
 VECTORS = [np.array([INDEX[n] for n in g]) for g in VECTOR_GROUPS]
 TENSORS = [np.array([INDEX[n] for n in g]) for g in TENSOR_GROUPS]
-GROUPS = VECTORS + TENSORS                    # order of the moments (n_group, 6, 6); vectors use the top-left 3 x 3
+GROUPS = VECTORS + TENSORS + [np.array([INDEX[n] for n in g]) for g in LATER_VECTOR_GROUPS]
+#        order of the moments (n_group, 6, 6); vectors use the top-left 3 x 3; groups are only ever appended
 N_GROUP = len(GROUPS)
 VOIGT = ((0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (2, 0))
 AXIS_MAPS = [np.diag(sign) @ np.eye(3)[list(p)] for p in permutations(range(3)) for sign in product((1, -1), repeat=3)]
