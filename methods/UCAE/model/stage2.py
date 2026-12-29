@@ -103,17 +103,6 @@ class _SampledEncoderGradient(torch.autograd.Function):
         return None, None, None, None, None
 
 
-def same_rows(pack):
-    """True when every node row of `pack` gives the encoder the same input (values, mask and channels): then they all
-    get the same token, since the encoder sees one node at a time. Table A at n = 0 of a static analysis is such a
-    table (the unloaded state: every value 0, checked 2026-12-29 on deformed_abc_v2, static, openhw_v2), so the frozen
-    encoder runs one row instead of all nodes for half of every stage-2 sample. One small GPU -> CPU read."""
-    if pack.n_rows < 2:
-        return False
-    return bool(torch.stack([(pack.row_v == pack.row_v[:1]).all(), (pack.row_mask == pack.row_mask[:1]).all(),
-                             (pack.row_ch == pack.row_ch[:1]).all()]).all())
-
-
 def encode_tokens(ucae, pack, n_nodes, chunk=0, grad=False, grad_nodes=0):
     """(n_nodes, d) tokens of one table from the encoder (frozen unless grad: encoder_train finetune / scratch); a
     node without any value in the table gets the zero token. chunk > 0: that many node rows per encoder call (memory
@@ -134,9 +123,6 @@ def encode_tokens(ucae, pack, n_nodes, chunk=0, grad=False, grad_nodes=0):
         with torch.enable_grad():
             parts = [checkpoint(_encode, ucae, pack.rows(s, s + step), use_reentrant=False)
                      for s in range(0, pack.n_rows, step)]
-    elif same_rows(pack):
-        with torch.no_grad():                           # one encoder row, the same token for every node
-            parts = [_encode(ucae, pack.rows(0, 1)).expand(pack.n_rows, -1)]
     else:
         step = chunk if chunk > 0 else max(pack.n_rows, 1)
         with torch.no_grad():

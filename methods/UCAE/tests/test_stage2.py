@@ -739,30 +739,3 @@ def test_train_processor_with_amp_on_cuda(folder, name, capsys):
     epochs = re.findall(r"^Elapsed: [\d.]+s Epoch (\d+) TrainOpt (\S+) Valid (\S+) LR", log, re.M)
     assert len(epochs) == 2 and all(np.isfinite(float(e[1])) and np.isfinite(float(e[2])) for e in epochs)
 
-
-def test_same_rows_are_encoded_once(folder):
-    """Table A at n = 0 of a static analysis (the unloaded state, every value 0): every node gives the encoder the same
-    input, so encode_tokens runs one row and copies its token; the result equals encoding every row."""
-    import model.stage2 as stage2
-    out = (folder / "out").as_posix()
-    stage1(folder, out)
-    ucae = processor_training.load_frozen(f"{out}/stage1.pth", "cpu")
-    a = data.open_dataset("plate", str(folder), "train")[0]
-    sample = processor_training.StepSampler({"plate": [a]}, None).build(a, 0)
-    assert stage2.same_rows(sample.pack_a) and not stage2.same_rows(sample.pack_b)
-    calls = []
-    real = stage2._encode
-    def counting(model, pack):
-        calls.append(pack.n_rows)
-        return real(model, pack)
-    for pack in (sample.pack_a, sample.pack_b):
-        with torch.no_grad():
-            full = torch.zeros(sample.n_nodes, ucae.settings["d"])
-            full[pack.row_node] = ucae.encode(pack)
-        stage2._encode, calls[:] = counting, []
-        try:
-            tokens = stage2.encode_tokens(ucae, pack, sample.n_nodes)
-        finally:
-            stage2._encode = real
-        assert calls == ([1] if pack is sample.pack_a else [pack.n_rows])
-        assert torch.allclose(tokens, full, rtol=1e-5, atol=1e-6)
