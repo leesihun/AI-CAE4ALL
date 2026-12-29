@@ -67,7 +67,7 @@ RAMP_S = 5 if ms.SMOKE else 180   # at most one start per card in this time
 BROKEN_GPUS = ()       # cards never used unless --gpus names them, node numbering (PCI order); card 1 was faulty
                        # 2026-12-28 and works again since 2026-12-29 (user)
 NODE_CARDS = 8
-LOCK = threading.Lock()
+LOCK = threading.RLock()   # re-entrant: take() holds it while ready() may write a status
 SETS = tuple(ms.SETS)
 
 # longest first, so the long ones do not end the round alone
