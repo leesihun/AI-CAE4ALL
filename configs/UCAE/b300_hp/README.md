@@ -6,8 +6,13 @@ Each arm changes one setting of its base. One epoch is one pass over the 43,068 
 | part | node | jobs | base |
 | --- | --- | --- | --- |
 | A, stage 1 (encoder + decoder) | A | 23 | recipe of `sweep/s17_best` (latent 128, lr 0.001, bf16 + torch.compile), 512 random nodes per sample, batch 16, **100 epochs** (269k steps) |
-| B, stage 2 (processor) | B | 1 + 29 | node B first trains `A/base` itself (same config as on node A); then the processor between its frozen encoder and decoder, each processor with its own method's recipe, batch 1, **10 epochs** (431k steps) |
+| B, stage 2 (processor) | B | 1 + 29 | node B first trains `A/base` itself (same config as on node A); then the processor between its frozen encoder and decoder, each processor with its own method's recipe, batch 1, **10 epochs** (431k steps), bf16 autocast + compiled frozen encoder (2026-12-29 speed-up) |
 | C, stage 2 on the best A | A, after A | 3 | B's base recipe of each processor on the A encoder with the lowest geometric mean of its four numbers |
+
+Speed-ups of 2026-12-29 (unmeasured; all arms alike): TF32 products in both stages (`use_tf32`, default on; the
+input layers and the decoder output layer stay ~32-bit through a split product), stage 2 in bf16 (`use_amp`) with the
+frozen encoder compiled (`use_compile`), fused AdamW / foreach Lion and weight average, and the HI-MGN coarse levels
+cached per analysis in `cache/himgn_levels/` (built once, not every sample).
 
 No one-stage arm (encoder and decoder trained together with the processor): the trained encoder would see every
 channel token of every node of an analysis, several times a stage-1 step, and make each such job take days longer.
@@ -16,6 +21,11 @@ B and C start from the same stage-1 recipe: B's encoder is `A/base`, and C's is 
 storage, so node B trains its own `A/base` (same config and seed; comparing it with node A's `A/base` also shows how
 much one recipe varies between two trainings). **Node B is the node that ran `b300_dabc2`**: its data cache is
 there; start B only after that round is over. **Node A is the other node** and can start at once.
+
+| node | role | script |
+| --- | --- | --- |
+| 135 | B (ran `b300_dabc2`) | `run_135.sh` |
+| 136 | A | `run_136.sh` |
 
 ## Arms
 
@@ -76,18 +86,20 @@ loaded state from the unloaded one.
 ## Run
 
 ```bash
-bash configs/UCAE/b300_hp/run.sh A --check     # node A: checks only
-bash configs/UCAE/b300_hp/run.sh A             # node A: checks, then everything in the background
-bash configs/UCAE/b300_hp/run.sh B             # node B, after b300_dabc2
+bash configs/UCAE/b300_hp/run_136.sh --check   # node 136 (A): checks only
+bash configs/UCAE/b300_hp/run_136.sh           # node 136 (A): checks, then everything in the background
+bash configs/UCAE/b300_hp/run_135.sh           # node 135 (B), after b300_dabc2
+bash configs/UCAE/b300_hp/kill_all.sh          # either node: ends everything of this round there
 python3 configs/UCAE/b300_hp/brief.py          # the block to type back, at any time
 python3 configs/UCAE/b300_hp/brief.py --jobs   # every job: state, card, epoch, min/epoch, last error
 ```
 
-Up to 3 jobs per card on the 7 good cards (card 1 is left out). A job starts on a card only while that card has
+Up to 3 jobs per card on all 8 cards (card 1 is repaired; `BROKEN_GPUS` in `run.py` would leave a card out). A job starts on a card only while that card has
 60 GiB free, and at most one starts per card every 3 minutes (`--slots`, `--gate` change this). Node A first builds
 the data cache with half the CPU cores (an hour or two), then starts. The same command again is always right:
 finished work is skipped, a cut-off training resumes, failed work is tried again. `--stop` starts nothing new,
-`--kill` ends everything the runner started, `--jobs A/base,A/e50` runs a part. Logs:
+`kill_all.sh` ends the runner, its jobs and any leftover process of this round (and removes data-cache locks;
+the same run script then continues), `--jobs A/base,A/e50` runs a part. Logs:
 `output/ucae/b300_hp/_runner/` (`run.log`, `logs/<job>.train.log`, `logs/<job>.score_<set>.log`).
 
 Time: node B's `A/base` comes first (stage 1 on B300 has not been timed yet; about half a day expected), then the
@@ -96,7 +108,7 @@ about two days alone, `e20` twice that. The first epochs give the real figure (`
 
 ## What to type back
 
-Node A:
+Node 136 (A):
 
 ```
 UCAE hp A 01-05 10:00 | done 26/26 run 0 F0 | cache done | left ~0h
@@ -104,7 +116,7 @@ A: base 1.2 .58 .91 3.1 | s1 1.2 .6 .9 3.0 | ... | n2k 1.1 .55 .88 2.9
 C enc L16: ab 2.1 3.0 4.1 9.9 | tr ... | hm ...
 ```
 
-Node B:
+Node 135 (B):
 
 ```
 UCAE hp B 01-08 10:00 | done 30/30 run 0 F0 | cache done | left ~0h

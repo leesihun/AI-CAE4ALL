@@ -36,7 +36,7 @@ from general_modules.names import NAMES
 from general_modules.preprocess import normalize, statistics
 from general_modules.resume_state import TrainingResume
 from model.ucae import UCAE, stage1_loss
-from training_profiles.setup import device_of, init_log_file, open_sets, set_threads
+from training_profiles.setup import device_of, init_log_file, open_sets, set_matmul_precision, set_threads
 
 
 class Sampler:
@@ -146,6 +146,7 @@ def save_checkpoint(path, model, config, epoch, train_loss, valid_loss):
 def single_worker(config, config_filename):
     set_threads(config)
     device = device_of(config)
+    tf32 = set_matmul_precision(config, device, default=False)     # TF32 on top of bf16 measured slower (README)
     torch.manual_seed(config['seed'])
     amp = bool(config['use_amp']) and device.type == 'cuda'
     # Attention kernel: the plain (math) kernel is the fastest for the few channels of a node, but since torch 2.5 it
@@ -154,7 +155,7 @@ def single_worker(config, config_filename):
     torch.backends.cuda.enable_mem_efficient_sdp(False)
     if hasattr(torch.backends.cuda, 'allow_fp16_bf16_reduction_math_sdp'):
         torch.backends.cuda.allow_fp16_bf16_reduction_math_sdp(amp)
-    print(f'Device: {device}  (bf16 autocast: {amp})')
+    print(f'Device: {device}  (bf16 autocast: {amp}, TF32 products: {tf32})')
 
     train_sets, val_sets = open_sets(config, 'train'), open_sets(config, 'infer')
     for k in train_sets:

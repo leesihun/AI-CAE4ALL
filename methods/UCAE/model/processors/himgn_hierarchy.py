@@ -1,4 +1,10 @@
-"""Coarse levels of the HI-MGN core, built once per analysis on the CPU (numpy only; runs in a DataLoader worker).
+"""Coarse levels of the HI-MGN core, built on the CPU (numpy only; runs in a DataLoader worker).
+
+The expensive part, the seeds and clusters of every level (farthest point sampling + breadth-first search), is
+`levels`; `build` turns them into coarse edges, unpool links and edge inputs, which is cheap. Training with a data
+cache stores the levels of every analysis once (`LevelCache`, cache_dir/himgn_levels/...), computed in the original
+frame of the analysis, and rebuilds only the rest for every sample (also in a rotated frame: the levels do not depend
+on it, the edge inputs do). Without a cache the levels are found again for every sample.
 
 Ported from methods/MeshGraphNets (model/coarsening.py, general_modules/multiscale_helpers.py) for its coarsening
 `voronoi_seedmean`, the one every checked-in HI-MGN config uses. No scipy: the breadth-first search is done on
@@ -28,6 +34,9 @@ depend on the numbering of the nodes: the same mesh numbered in another way give
 the same output up to rounding) when node 0 stays the same node and the sampling meets no exact tie; otherwise other
 seeds, hence other levels of the same kind.
 """
+import os
+import uuid
+
 import numpy as np
 
 
@@ -124,7 +133,29 @@ def relative(pos_from, pos_to, index, with_length):
     return (out / (scale if scale > 0 else 1.0)).astype(np.float32)
 
 
-def build(pos, edges, clusters):
+def level_count(want, n0, n):
+    """Wanted coarse nodes of a level: a value below 1 is a share of the n0 mesh nodes, else a count; 2 .. n - 1."""
+    return min(max(int(want * n0 + 1e-6) if want < 1 else int(want), 2), n - 1)
+
+
+def levels(pos, edges, clusters):
+    """The seeds and clusters of every coarse level (module text) -> [(cluster_l (n_{l-1},), seed_l (n_l,)), ...],
+    int64, l = 1, 2, ...: what build needs besides the positions, and the only slow part of it."""
+    pos = np.ascontiguousarray(pos, dtype=np.float32)
+    ei = np.concatenate([edges, edges[::-1]], 1).astype(np.int64)
+    n0, out = len(pos), []
+    for want in clusters:
+        k = level_count(want, n0, len(pos))
+        if k < 2 or ei.shape[1] == 0:                                   # nothing left to coarsen
+            break
+        cluster, seeds = voronoi(pos, ei, k)
+        out.append((cluster, seeds))
+        ei = coarse_edges(cluster, ei, len(seeds))
+        pos = pos[seeds]
+    return out
+
+
+def build(pos, edges, clusters, found=None):
     """pos (N, 3), edges (2, E) undirected and each once, clusters: wanted coarse nodes per level (module text)
     -> flat dict of numpy arrays, l = level:
 
@@ -134,16 +165,14 @@ def build(pos, edges, clusters):
       seed_l          (n_l,) int64      l >= 1   the level l-1 node every level-l node sits on; its length is n_l
       unpool_index_l  (2, U_l) int64    l >= 1   row 0 node of level l, row 1 node of level l-1
       unpool_attr_l   (U_l, 3) float32  l >= 1
-    """
+
+    found: the result of `levels` for this mesh (possibly computed from the positions in another frame); None = find
+    them here from pos. Given the levels of the same pos, the result is the same, array for array."""
     pos = np.ascontiguousarray(pos, dtype=np.float32)
     ei = np.concatenate([edges, edges[::-1]], 1).astype(np.int64)
-    n0 = len(pos)
     out = dict(edge_index_0=ei, edge_attr_0=relative(pos, pos, ei, True))
-    for l, want in enumerate(clusters, 1):
-        k = min(max(int(want * n0 + 1e-6) if want < 1 else int(want), 2), len(pos) - 1)
-        if k < 2 or ei.shape[1] == 0:                                   # nothing left to coarsen
-            break
-        cluster, seeds = voronoi(pos, ei, k)
+    for l, (cluster, seeds) in enumerate(levels(pos, edges, clusters) if found is None else found, 1):
+        cluster, seeds = np.asarray(cluster, np.int64), np.asarray(seeds, np.int64)
         ei = coarse_edges(cluster, ei, len(seeds))
         unpool = unpool_links(cluster, ei, len(seeds))
         out.update({f'edge_index_{l}': ei, f'edge_attr_{l}': relative(pos[seeds], pos[seeds], ei, True),
@@ -151,3 +180,62 @@ def build(pos, edges, clusters):
                     f'unpool_attr_{l}': relative(pos[seeds], pos, unpool, False)})
         pos = pos[seeds]
     return out
+
+
+class LevelCache:
+    """The levels of every analysis on disk: <folder>/<file stem>_<clusters tag>/<analysis id>.npz with cluster_l and
+    seed_l (int32) and the node count. A missing, unreadable or mismatched file is computed again and written (a
+    temporary file, then os.replace: several workers and trainings may share the folder; writing the same file twice
+    is harmless)."""
+    def __init__(self, folder, clusters):
+        self.clusters = tuple(float(c) for c in clusters)
+        tag = '-'.join(f'{c:g}' for c in self.clusters)
+        self.folder, self.tag = folder, tag
+
+    def path(self, key):
+        stem, group = key[0], key[1]
+        return os.path.join(self.folder, f'{stem}_{self.tag}', f'{group}.npz')
+
+    def load(self, key, n_nodes):
+        try:
+            with np.load(self.path(key)) as z:
+                if int(z['n_nodes']) != n_nodes or tuple(z['clusters'].tolist()) != self.clusters:
+                    return None
+                count = int(z['count'])
+                found = [(z[f'cluster_{l}'].astype(np.int64), z[f'seed_{l}'].astype(np.int64))
+                         for l in range(1, count + 1)]
+        except Exception:                       # missing, partly written by a killed process, or another layout
+            return None
+        n = n_nodes
+        for cluster, seeds in found:            # a cheap consistency check before trusting it
+            if len(cluster) != n or (len(cluster) and (cluster.min() < 0 or cluster.max() >= len(seeds))) \
+                    or (len(seeds) and (seeds.min() < 0 or seeds.max() >= n)):
+                return None
+            n = len(seeds)
+        return found
+
+    def save(self, key, n_nodes, found):
+        path = self.path(key)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        arrays = dict(n_nodes=np.int64(n_nodes), count=np.int64(len(found)),
+                      clusters=np.array(self.clusters, np.float64))
+        for l, (cluster, seeds) in enumerate(found, 1):
+            arrays[f'cluster_{l}'], arrays[f'seed_{l}'] = cluster.astype(np.int32), seeds.astype(np.int32)
+        tmp = f'{path}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp.npz'
+        try:
+            np.savez(tmp, **arrays)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+
+    def get(self, key, edges, level_pos):
+        """The levels of analysis `key` (file stem, analysis id, node count); level_pos: the positions they are found
+        from on a miss, an array or a function without arguments (called only then)."""
+        n_nodes = int(key[2])
+        found = self.load(key, n_nodes)
+        if found is None:
+            pos = level_pos() if callable(level_pos) else level_pos
+            found = levels(pos, edges, self.clusters)
+            self.save(key, n_nodes, found)
+        return found

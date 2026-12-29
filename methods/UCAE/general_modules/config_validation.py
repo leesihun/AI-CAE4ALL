@@ -87,9 +87,18 @@ REQUIRED = {
 #                      encoder_modelpath but new random weights, all trained together at learningr): one-stage
 #                      (end-to-end) training, a control for the frozen stage 2
 #   encoder_lr_scale   finetune: learning-rate factor of the encoder + decoder (default 0.1)
-STAGE2_EXTRA = {'encoder_train': 'frozen', 'encoder_lr_scale': 0.1}
+#   encoder_grad_nodes finetune / scratch: 0 (default) = the encoder's weight gradient from every node row, exactly
+#                      (activation checkpointing in pieces, ~4x the encoder work); m > 0 = from m random rows per
+#                      table and analysis, scaled to all rows (unbiased; about the cost of a frozen encoder plus m
+#                      rows). model/stage2.encode_tokens
+STAGE2_EXTRA = {'encoder_train': 'frozen', 'encoder_lr_scale': 0.1, 'encoder_grad_nodes': 0}
 ENCODER_TRAIN = ('frozen', 'finetune', 'scratch')
-KNOWN = set(DEFAULTS) | set(STAGE2_EXTRA) | {'modelpath', 'log_file_dir', 'inference_output_dir', 'train_ratio',
+# Speed keys read with config.get (not in DEFAULTS, so the resume fingerprint of a running training stays valid):
+#   use_tf32   32-bit matrix products in TF32 on the tensor cores (training_profiles/setup.py set_matmul_precision);
+#              the precision-sensitive layers stay ~32-bit (model/ucae.exact_linear). Default: on in train_processor,
+#              off in train (with use_amp, TF32 on top of bf16 measured slower there)
+SPEED_EXTRA = {'use_tf32': None}     # None = the mode's default above
+KNOWN = set(DEFAULTS) | set(STAGE2_EXTRA) | set(SPEED_EXTRA) | {'modelpath', 'log_file_dir', 'inference_output_dir', 'train_ratio',
                                            'encoder_modelpath'}
 PATHS = ('dataset_dir', 'cache_dir', 'modelpath', 'log_file_dir', 'inference_output_dir', 'encoder_modelpath')
 POSITIVE_INT = ('latent_dim', 'encoder_blocks', 'decoder_blocks', 'head_size', 'training_epochs',
@@ -103,7 +112,7 @@ NUMBER = ('time0_share', 'dataset_sampling_power', 'lambda_vbar', 'lambda_ell', 
           'max_grad_norm', 'resume_interval_minutes', 'train_ratio', 'augment_shift', 'kl_weight', 'physical_weight',
           'consistency_weight', 'presence_weight', 'ema_decay', 'encoder_lr_scale')
 BOOL = ('use_amp', 'use_compile', 'resume_training', 'use_data_cache', 'augment_rotation', 'channel_subset',
-        'subset_pair', 'processor_checkpointing')
+        'subset_pair', 'processor_checkpointing', 'use_tf32')
 INPUT_LAYERS = ('layernorm', 'linear')
 OPTIMIZERS = ('adamw', 'lion')
 
@@ -143,6 +152,11 @@ def _stage2_errors(config):
     scale = config.get('encoder_lr_scale', 0.1)
     if isinstance(scale, (int, float)) and not isinstance(scale, bool) and scale <= 0:
         errors.append(f"encoder_lr_scale must be > 0, got {scale!r}")
+    grad_nodes = config.get('encoder_grad_nodes', 0)
+    if not isinstance(grad_nodes, int) or isinstance(grad_nodes, bool) or grad_nodes < 0:
+        errors.append(f"encoder_grad_nodes must be an integer >= 0, got {grad_nodes!r}")
+    elif grad_nodes and config.get('encoder_train', 'frozen') == 'frozen':
+        errors.append("encoder_grad_nodes needs encoder_train finetune or scratch (a frozen encoder gets no gradient)")
     if config.get('mode') in ('train', 'inference'):
         for key in STAGE2_EXTRA:
             if key in config:

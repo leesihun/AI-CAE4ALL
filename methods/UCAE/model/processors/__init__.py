@@ -31,6 +31,7 @@ A core (CORES) is an nn.Module over the nodes of one analysis:
   forward(h, pos, mesh=None)    h (N, width), pos (N, 3), mesh = the dict of prepare -> (N, width).
 """
 import importlib
+import os
 
 import torch
 from torch import nn
@@ -50,12 +51,27 @@ def core_class(name):
 
 
 class MeshPreparer:
-    """A core's `prepare` as a small picklable object, so DataLoader workers do not carry the model."""
-    def __init__(self, name, core_settings):
-        self.name, self.core_settings = name, dict(core_settings)
+    """A core's `prepare` as a small picklable object, so DataLoader workers do not carry the model.
+    cache_dir (optional): a core with `level_cache` (himgn) keeps what it finds per analysis on disk under
+    cache_dir/himgn_levels; a call with key = (file stem, analysis id, node count) uses it, with level_pos = the
+    positions in the original frame (array, or a function without arguments called only on a miss)."""
+    def __init__(self, name, core_settings, cache_dir=None):
+        self.name, self.core_settings, self.cache_dir = name, dict(core_settings), cache_dir
+        self._cache = None
 
-    def __call__(self, pos, edges):
-        return core_class(self.name).prepare(pos, edges, self.core_settings)
+    def cache(self):
+        cls = core_class(self.name)
+        if self.cache_dir and hasattr(cls, 'level_cache'):
+            if self._cache is None:
+                self._cache = cls.level_cache(os.path.join(self.cache_dir, 'himgn_levels'), self.core_settings)
+            return self._cache
+        return None
+
+    def __call__(self, pos, edges, key=None, level_pos=None):
+        cache = self.cache() if key is not None else None
+        if cache is None:
+            return core_class(self.name).prepare(pos, edges, self.core_settings)
+        return core_class(self.name).prepare(pos, edges, self.core_settings, cache=cache, key=key, level_pos=level_pos)
 
 
 class Processor(nn.Module):
@@ -81,9 +97,10 @@ class Processor(nn.Module):
     def needs_mesh(self):
         return self.core.needs_mesh
 
-    def preparer(self):
-        """prepare(pos, edges) -> what the core needs of the mesh (CPU tensors); None for a core without mesh."""
-        return MeshPreparer(self.name, self.core_settings) if self.needs_mesh else None
+    def preparer(self, cache_dir=None):
+        """prepare(pos, edges[, key, level_pos]) -> what the core needs of the mesh (CPU tensors); None for a core
+        without mesh. cache_dir: see MeshPreparer."""
+        return MeshPreparer(self.name, self.core_settings, cache_dir) if self.needs_mesh else None
 
     def prepare(self, pos, edges):
         return MeshPreparer(self.name, self.core_settings)(pos, edges)

@@ -433,8 +433,8 @@ def test_training_check(tmp_path):
     assert os.path.exists(training_check.plot(good)) and (good / "loss_curve.png").stat().st_size > 1000
 
 
-@pytest.mark.parametrize("mode", ["finetune", "scratch"])
-def test_encoder_train_one_stage_controls(folder, mode, capsys):
+@pytest.mark.parametrize("mode,grad_nodes", [("finetune", 0), ("scratch", 0), ("finetune", 16)])
+def test_encoder_train_one_stage_controls(folder, mode, grad_nodes, capsys):
     """encoder_train finetune / scratch: the encoder-decoder trains with the processor and the checkpoint holds it;
     a cut-off run resumes (state of both), mode predict reads the trained encoder-decoder."""
     out = (folder / "out").as_posix()
@@ -446,7 +446,7 @@ def test_encoder_train_one_stage_controls(folder, mode, capsys):
             "processor_heads 4\ntraining_epochs 3\nwarmup_epochs 1\nbatch_size 2\n"
             "grad_accum_steps 1\nval_interval 2\nval_batches 1\nmax_nodes 96\nema_decay 0.5\n"
             "resume_training True\nresume_interval_minutes 0\n"
-            f"encoder_train {mode}\nencoder_lr_scale 0.5\n")
+            f"encoder_train {mode}\nencoder_lr_scale 0.5\nencoder_grad_nodes {grad_nodes}\n")
     train.write_text(text, encoding="utf-8")
     processor_training.processor_worker(with_defaults(load_config(str(train))), str(train))
     ck = torch.load(folder / "out" / "processor.pth", weights_only=False)
@@ -458,6 +458,7 @@ def test_encoder_train_one_stage_controls(folder, mode, capsys):
     printed = capsys.readouterr().out
     assert re.search(r"encoder-decoder trained too: [\d,]+ weights at learningr x " + ("0.5" if mode == "finetune"
                                                                                          else "1"), printed)
+    assert ("from 16 random node rows" in printed) == (grad_nodes == 16)
 
     infer = folder / "config_predict_ucae.txt"
     infer.write_text(f"model ucae\nmode predict\ngpu_ids -1\ndataset_dir {folder.as_posix()}\ndatasets plate, steps\n"
@@ -502,7 +503,12 @@ def test_encoder_train_keys_are_checked():
     assert any("encoder_lr_scale must be > 0" in e for e in _errors(dict(base, encoder_lr_scale=0.0)))
     assert any("read by mode train_processor only" in e
                for e in _errors(dict(base, mode="train", encoder_train="scratch")))
+    assert any("encoder_grad_nodes needs encoder_train" in e for e in _errors(dict(base, encoder_grad_nodes=64)))
+    assert any("encoder_grad_nodes must be" in e
+               for e in _errors(dict(base, encoder_train="scratch", encoder_grad_nodes=-1)))
+    assert not [e for e in _errors(dict(base, encoder_train="scratch", encoder_grad_nodes=64)) if "encoder" in e]
     assert "encoder_train" not in with_defaults({})         # not a default: old resume fingerprints stay valid
+    assert "encoder_grad_nodes" not in with_defaults({})
 
 
 def test_only_the_processor_is_trained(folder):
@@ -551,3 +557,212 @@ def test_trained_encoder_runs_in_checkpointed_pieces(folder, monkeypatch):
     assert torch.allclose(grads[0][0], grads[1][0], rtol=1e-5, atol=1e-7)
     assert all((a - b).abs().max() <= 1e-5 * a.abs().max() for a, b in zip(grads[0][1], grads[1][1]))  # rounding
     assert any(g.abs().sum() > 0 for g in grads[1][1])
+
+
+def test_sampled_encoder_gradient(folder):
+    """encoder_grad_nodes m: tokens exact; the encoder's weight gradient from m random rows scaled to all rows equals
+    the exact one when m covers every row, and on average over draws when it does not (unbiased)."""
+    import model.stage2 as stage2
+    out = (folder / "out").as_posix()
+    stage1(folder, out)
+    ucae = processor_training.load_frozen(f"{out}/stage1.pth", "cpu").requires_grad_(True)
+    sets = {"plate": data.open_dataset("plate", str(folder), "train")}
+    pack = processor_training.StepSampler(sets, None, max_nodes=64).sample(np.random.default_rng(0)).pack_a
+    n = pack.n_rows
+    weight = torch.randn(64, ucae.settings["d"], generator=torch.Generator().manual_seed(1))   # loss = <weight, tokens>
+    params = list(ucae.encoder.parameters())
+
+    def grads(m):
+        ucae.zero_grad(set_to_none=True)
+        tokens = stage2.encode_tokens(ucae, pack, 64, grad=True, grad_nodes=m)
+        (tokens * weight).sum().backward()
+        return tokens.detach(), [p.grad.clone() if p.grad is not None else torch.zeros_like(p) for p in params]
+
+    exact_tokens, exact = grads(0)
+    tokens, full = grads(n)                                   # every row drawn, scale 1
+    assert torch.allclose(tokens, exact_tokens, atol=1e-6)
+    assert all((a - b).abs().max() <= 1e-5 * a.abs().max() + 1e-9 for a, b in zip(exact, full))
+    torch.manual_seed(0)
+    draws = 300
+    mean = [torch.zeros_like(p) for p in params]
+    for _ in range(draws):
+        for acc, g in zip(mean, grads(max(1, n // 4))[1]):
+            acc += g / draws
+    flat = lambda xs: torch.cat([x.flatten() for x in xs])
+    err = (flat(mean) - flat(exact)).norm() / flat(exact).norm()
+    one = (flat(grads(max(1, n // 4))[1]) - flat(exact)).norm() / flat(exact).norm()
+    assert err < 0.15 and err < one / 5                       # averaging draws converges to the exact gradient
+
+
+# ------------------------------------------------------------------------------- precision and optimizer speed-ups
+AMP_CORES = {
+    "ab_upt": dict(layers=1, heads=4, mlp_ratio=2, nodes=48, infer_nodes=0, supernodes=16, neighbors=4),
+    "transolver": dict(layers=1, heads=4, mlp_ratio=2, slices=8),
+    "himgn": dict(mp_per_level=[1, 1, 1], clusters=[0.2], checkpointing=False),
+}
+
+
+@pytest.mark.parametrize("name", PROCESSORS)
+def test_stage2_loss_under_bf16_autocast(folder, name):
+    """use_amp: frozen encoder, core and frozen decoder under bf16 autocast give a finite 32-bit loss, a gradient
+    for every processor weight and 32-bit predicted tokens, close to the 32-bit run."""
+    import model.stage2 as stage2
+    pytest.importorskip(CORES[name][0])
+    out = (folder / "out").as_posix()
+    stage1(folder, out)
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    ucae = processor_training.load_frozen(f"{out}/stage1.pth", dev)
+    torch.manual_seed(0)
+    processor = Processor(name, 16, 48, AMP_CORES[name]).to(dev).train()
+    sets = {"plate": data.open_dataset("plate", str(folder), "train")}
+    sampler = processor_training.StepSampler(sets, processor.preparer(), max_nodes=0 if processor.needs_mesh else 64)
+    sample = sampler.sample(np.random.default_rng(0)).to(dev)
+    losses = {}
+    for amp in (False, True):
+        processor.zero_grad(set_to_none=True)
+        with torch.autocast(dev, dtype=torch.bfloat16, enabled=amp):
+            torch.manual_seed(1)                                    # the same anchors / supernodes in both runs
+            tokens = stage2.predict_tokens(ucae, processor, sample)
+            torch.manual_seed(1)
+            loss, parts = stage2_loss(ucae, processor, sample, 1.0, 10.0, 1.0)
+        loss.backward()
+        assert tokens.dtype == torch.float32 and loss.dtype == torch.float32 and torch.isfinite(loss)
+        assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in processor.parameters())
+        losses[amp] = float(loss.detach())
+    assert abs(losses[True] - losses[False]) <= 0.05 * abs(losses[False]) + 1e-3, losses
+
+
+def test_himgn_scatter_sum_half_in_fp32():
+    """The himgn message sums: 32-bit input is the plain index_add; bf16 is summed in fp32 and given back in bf16."""
+    from model.processors.himgn import scatter_sum
+    torch.manual_seed(0)
+    src, index = torch.randn(500, 8), torch.randint(0, 3, (500,))
+    assert torch.equal(scatter_sum(src, index, 3), torch.zeros(3, 8).index_add_(0, index, src))
+    half = scatter_sum(src.bfloat16(), index, 3)
+    exact = torch.zeros(3, 8, dtype=torch.float64).index_add_(0, index, src.bfloat16().double())
+    assert half.dtype == torch.bfloat16 and torch.equal(half, exact.float().bfloat16())
+
+
+def test_lion_multi_tensor_is_the_per_weight_update():
+    """Lion.step (multi-tensor) gives the weights and momenta of the per-weight loop bit for bit; a weight without a
+    gradient is left alone."""
+    from training_profiles.lion import Lion
+    devices = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
+    for dev in devices:
+        torch.manual_seed(0)
+        a = [torch.randn(5, 3, device=dev, requires_grad=True), torch.randn(7, device=dev, requires_grad=True),
+             torch.randn(2, device=dev, requires_grad=True)]
+        b = [p.detach().clone().requires_grad_(True) for p in a]
+        oa, ob = Lion(a, lr=1e-2, weight_decay=0.1), Lion(b, lr=1e-2, weight_decay=0.1)
+        for _ in range(5):
+            for p, q in zip(a[:2], b[:2]):
+                g = torch.randn_like(p)
+                p.grad, q.grad = g.clone(), g.clone()
+            oa.step()
+            ob.step_reference()
+        assert all(torch.equal(p, q) for p, q in zip(a, b)), dev
+        assert all(torch.equal(oa.state[p]['exp_avg'], ob.state[q]['exp_avg']) for p, q in zip(a[:2], b[:2]))
+        assert not oa.state[a[2]]
+
+
+def test_weight_average_multi_tensor_is_the_per_weight_lerp():
+    import copy
+    torch.manual_seed(0)
+    p = Processor("transolver", 16, 32, dict(layers=1, heads=2, mlp_ratio=1, slices=4))
+    avg = processor_training.WeightAverage(p, 0.9)
+    ref = copy.deepcopy(avg.model)
+    for t in range(1, 6):
+        with torch.no_grad():
+            for w in p.parameters():
+                w.add_(torch.randn_like(w))
+        avg.update(p)
+        g = min(0.9, (1 + t) / (10 + t))
+        with torch.no_grad():
+            for r, w in zip(ref.parameters(), p.parameters()):
+                r.lerp_(w, 1 - g)
+    assert all(torch.equal(x, y) for x, y in zip(avg.model.parameters(), ref.parameters()))
+
+
+def test_adamw_is_fused_on_cuda_only():
+    p = Processor("transolver", 16, 32, dict(layers=1, heads=2, mlp_ratio=1, slices=4))
+    cfg = dict(optimizer="adamw", learningr="0.001", weight_decay=0.0)
+    assert not processor_training.build_optimizer(cfg, p.parameters()).defaults["fused"]
+    groups = [{'params': list(p.in_a.parameters())}, {'params': list(p.out.parameters()), 'lr': 1e-5}]
+    assert not processor_training.build_optimizer(cfg, groups).defaults["fused"]
+    if torch.cuda.is_available():
+        p.cuda()
+        opt = processor_training.build_optimizer(cfg, p.parameters())
+        assert opt.defaults["fused"]
+        for w in p.parameters():
+            w.grad = torch.ones_like(w)
+        opt.step()
+        state = opt.state_dict()                                    # what a resume state carries
+        plain = torch.optim.AdamW(p.parameters(), lr=1e-3, weight_decay=0.0)
+        plain.load_state_dict(state)
+        assert set(state["state"][0]) == {"step", "exp_avg", "exp_avg_sq"}
+
+
+def test_compiled_encoder_only_without_gradient(folder):
+    """compile_encoder: _encode uses the compiled forward pass when no gradient is recorded, the eager one otherwise
+    (here a stand-in for torch.compile)."""
+    import model.stage2 as stage2
+    out = (folder / "out").as_posix()
+    stage1(folder, out)
+    ucae = processor_training.load_frozen(f"{out}/stage1.pth", "cpu")
+    sets = {"plate": data.open_dataset("plate", str(folder), "train")}
+    pack = processor_training.StepSampler(sets).sample(np.random.default_rng(0)).pack_a
+    calls = []
+    ucae.compiled_encode = lambda p: calls.append(p) or ucae.encode(p)
+    with torch.no_grad():
+        frozen = stage2._encode(ucae, pack)
+    assert len(calls) == 1
+    eager = stage2._encode(ucae, pack)
+    assert len(calls) == 1 and torch.equal(frozen, eager.detach())
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="bf16 autocast in training needs CUDA")
+@pytest.mark.parametrize("name", PROCESSORS)
+def test_train_processor_with_amp_on_cuda(folder, name, capsys):
+    pytest.importorskip(CORES[name][0])
+    out = (folder / "out").as_posix()
+    stage1(folder, out)
+    train = folder / "config_train_processor_ucae.txt"
+    train.write_text(
+        f"model ucae\nmode train_processor\ngpu_ids 0\ndataset_dir {folder.as_posix()}\ndatasets plate, steps\n"
+        f"cache_dir {out}/cache\nencoder_modelpath {out}/stage1.pth\nmodelpath {out}/processor.pth\n"
+        f"log_file_dir {out}/processor.log\nprocessor {name}\nprocessor_width 48\nprocessor_layers 2\n"
+        "processor_heads 4\ntraining_epochs 2\nwarmup_epochs 1\nbatch_size 2\nval_interval 1\nval_batches 1\n"
+        "physical_weight 1.0\nphysical_start_epoch 1\nuse_amp True\n" + CORE_KEYS[name], encoding="utf-8")
+    processor_training.processor_worker(with_defaults(load_config(str(train))), str(train))
+    assert "(bf16 autocast: True)" in capsys.readouterr().out
+    log = (folder / "out" / "processor.log").read_text()
+    epochs = re.findall(r"^Elapsed: [\d.]+s Epoch (\d+) TrainOpt (\S+) Valid (\S+) LR", log, re.M)
+    assert len(epochs) == 2 and all(np.isfinite(float(e[1])) and np.isfinite(float(e[2])) for e in epochs)
+
+
+def test_same_rows_are_encoded_once(folder):
+    """Table A at n = 0 of a static analysis (the unloaded state, every value 0): every node gives the encoder the same
+    input, so encode_tokens runs one row and copies its token; the result equals encoding every row."""
+    import model.stage2 as stage2
+    out = (folder / "out").as_posix()
+    stage1(folder, out)
+    ucae = processor_training.load_frozen(f"{out}/stage1.pth", "cpu")
+    a = data.open_dataset("plate", str(folder), "train")[0]
+    sample = processor_training.StepSampler({"plate": [a]}, None).build(a, 0)
+    assert stage2.same_rows(sample.pack_a) and not stage2.same_rows(sample.pack_b)
+    calls = []
+    real = stage2._encode
+    def counting(model, pack):
+        calls.append(pack.n_rows)
+        return real(model, pack)
+    for pack in (sample.pack_a, sample.pack_b):
+        with torch.no_grad():
+            full = torch.zeros(sample.n_nodes, ucae.settings["d"])
+            full[pack.row_node] = ucae.encode(pack)
+        stage2._encode, calls[:] = counting, []
+        try:
+            tokens = stage2.encode_tokens(ucae, pack, sample.n_nodes)
+        finally:
+            stage2._encode = real
+        assert calls == ([1] if pack is sample.pack_a else [pack.n_rows])
+        assert torch.allclose(tokens, full, rtol=1e-5, atol=1e-6)

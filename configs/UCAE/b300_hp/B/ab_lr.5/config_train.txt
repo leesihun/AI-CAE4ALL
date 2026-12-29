@@ -69,3 +69,7 @@ val_batches            16      # x batch_size fixed analyses per dataset, all no
 infer_chunk_size       131072
 resume_training        True
 resume_interval_minutes 15
+
+% added by b300_hp/make_sweep.py
+use_amp                True
+use_compile            True

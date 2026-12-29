@@ -95,10 +95,11 @@ decks and audits are in `output/ucae/archive/`.
   | --- | --- | --- |
   | `ab_upt` | the body of AB-UPT with the code of `methods/AB_UPT`: geometry encoder, geometry cross-attention block, anchor attention blocks with 3D rotary embedding, in the reference size (192 wide, 3 heads, 12 blocks); one branch | `max_nodes` random nodes, `anchor_nodes` of them anchors (a new random draw in every pass); the reference trains on anchors only |
   | `transolver` | Transolver-3 slice attention, ported from `methods/Transolver`; the blocks only (positions reach them through token B, as through the embedding MLP in the original) | `max_nodes` random nodes |
-  | `himgn` | hierarchical MeshGraphNets, ported from `methods/MeshGraphNets`; coarse levels built per analysis; keeps its edge encoders | all nodes, with the mesh edges |
+  | `himgn` | hierarchical MeshGraphNets, ported from `methods/MeshGraphNets`; coarse levels built once per analysis (cached in `cache_dir/himgn_levels/` with `use_data_cache`); keeps its edge encoders | all nodes, with the mesh edges |
 
 - [`training_profiles/processor_training.py`](../../methods/UCAE/training_profiles/processor_training.py):
-  one GPU, 32-bit, warmup + cosine, one analysis per forward pass,
+  one GPU, 32-bit with TF32 products or bf16 (`use_amp`, frozen encoder
+  compiled with `use_compile`), warmup + cosine, one analysis per forward pass,
   validation on fixed analyses with all nodes, mid-training resume. Each
   processor trains with the optimizer recipe of its own method (`optimizer`
   `adamw` | `lion`, `learningr`, `weight_decay`, `max_grad_norm`, `ema_decay`

@@ -46,6 +46,13 @@ class Pack:
             out[name] = out[name][start:stop]
         return Pack(**out)
 
+    def take(self, index):
+        """The rows `index` (long tensor, any order; channel tensors unchanged): a random part of the rows."""
+        out = {f.name: getattr(self, f.name) for f in fields(self)}
+        for name in ("row_ch", "row_v", "row_mask", "row_table", "row_node"):
+            out[name] = out[name][index]
+        return Pack(**out)
+
 
 def make_pack(tables, table_sample=None):
     """tables: list of Normalized (one kind, A or B). table_sample: sample index of every table (default 0, 1, ...)."""

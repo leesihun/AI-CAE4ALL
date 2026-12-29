@@ -15,6 +15,21 @@ def device_of(config):
     return torch.device(f'cuda:{gpu}')
 
 
+def set_matmul_precision(config, device, default=True):
+    """`use_tf32` (default: `default`; stage 2 True, stage 1 False because there, with use_amp, TF32 on top of bf16
+    measured slower on a 3090, README "Training speed"): 32-bit matrix products on the tensor cores in
+    TF32 (10-bit mantissa inputs, 32-bit sums) instead of full 32 bit on the plain CUDA cores; several times faster on
+    Ampere and later. The layers whose precision matters (model/ucae.exact_linear: the input layers MLP_v / MLP_c and
+    the decoder's output layer, which carry the scale exponent ell) stay at about full 32 bit through a split
+    product. bf16 products under autocast are not affected. -> whether TF32 is on."""
+    on = bool(config.get('use_tf32', default)) and device.type == 'cuda'
+    torch.backends.cuda.matmul.allow_tf32 = on
+    torch.backends.cudnn.allow_tf32 = on
+    from model.ucae import set_tf32_split
+    set_tf32_split(on)
+    return on
+
+
 def set_threads(config):
     if config['num_threads']:
         torch.set_num_threads(config['num_threads'])

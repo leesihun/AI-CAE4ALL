@@ -48,7 +48,8 @@ UCAE_KEYS = frozenset(
         "processor_mlp_ratio", "processor_checkpointing", "loss_nodes", "optimizer", "ema_decay",
         "anchor_nodes", "anchor_infer_nodes", "geometry_supernodes", "geometry_neighbors",
         "transolver_slices", "himgn_mp_per_level", "himgn_clusters",
-        "encoder_train", "encoder_lr_scale",          # one-stage control (train_processor); native validates
+        "encoder_train", "encoder_lr_scale", "encoder_grad_nodes",          # one-stage control (train_processor); native validates
+        "use_tf32",                                                          # TF32 matrix products (both trainers; default true)
     }
 )
 

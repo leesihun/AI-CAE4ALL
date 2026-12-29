@@ -8,6 +8,10 @@ The AB-UPT paper trains with Lion. Written from the published update rule:
 
 Defaults beta1 = 0.9, beta2 = 0.99 (the Lion paper's). Lion's sign update has a larger norm than Adam's, so its
 learning rate is usually 3-10x smaller (and its weight decay 3-10x larger) for the same effect.
+
+The update runs as multi-tensor (torch._foreach_*) operations, one kernel per operation for all weights of the same
+device and dtype instead of one per weight: the same arithmetic in the same order as the per-weight loop
+(`step_reference`, kept for the test), so the same result; the state (`exp_avg` per weight) is unchanged.
 """
 
 import torch
@@ -31,6 +35,34 @@ class Lion(Optimizer):
         for group in self.param_groups:
             beta1, beta2 = group['betas']
             lr, wd = group['lr'], group['weight_decay']
+            lists = {}                                           # (device, dtype) -> (weights, gradients, momenta)
+            for p in group['params']:
+                if p.grad is None:
+                    continue
+                state = self.state[p]
+                if not state:
+                    state['exp_avg'] = torch.zeros_like(p, memory_format=torch.preserve_format)
+                ps, gs, ms = lists.setdefault((p.device, p.dtype), ([], [], []))
+                ps.append(p)
+                gs.append(p.grad)
+                ms.append(state['exp_avg'])
+            for ps, gs, ms in lists.values():
+                if wd:
+                    torch._foreach_mul_(ps, 1.0 - lr * wd)
+                c = torch._foreach_mul(ms, beta1)
+                torch._foreach_add_(c, gs, alpha=1.0 - beta1)
+                torch._foreach_sign_(c)
+                torch._foreach_add_(ps, c, alpha=-lr)
+                torch._foreach_mul_(ms, beta2)
+                torch._foreach_add_(ms, gs, alpha=1.0 - beta2)
+        return loss
+
+    @torch.no_grad()
+    def step_reference(self):
+        """The same update, one weight at a time (the first implementation; tests compare the two)."""
+        for group in self.param_groups:
+            beta1, beta2 = group['betas']
+            lr, wd = group['lr'], group['weight_decay']
             for p in group['params']:
                 if p.grad is None:
                     continue
@@ -42,4 +74,3 @@ class Lion(Optimizer):
                     p.mul_(1.0 - lr * wd)
                 p.add_(torch.sign(m.mul(beta1).add_(p.grad, alpha=1.0 - beta1)), alpha=-lr)
                 m.mul_(beta2).add_(p.grad, alpha=1.0 - beta2)
-        return loss

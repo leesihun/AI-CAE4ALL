@@ -9,6 +9,8 @@ encoder_train (a one-stage control, read with config.get, see config_validation.
             together at learningr: the processor's method trained end to end on our tables.
   Both keep the encoder in inference mode (the token is its mean, no variational noise, no KL term): the only loss
   is the stage-2 loss on the decoded table A at n+1. The checkpoint holds the trained encoder-decoder.
+  encoder_grad_nodes (finetune / scratch): 0 = the encoder's weight gradient from every node row, exactly; m > 0 =
+  from m random rows per table, scaled to all rows (model/stage2.encode_tokens).
 
 A sample: a dataset drawn with P ~ (its number of analyses)^dataset_sampling_power, an analysis, a step n -> n+1
 (uniform over the stored steps; a static analysis has the one step 0 -> 1, unloaded to loaded):
@@ -22,7 +24,18 @@ frame (augment_rotation, augment_shift), the three tables turned together (augme
 One epoch = one pass over the training data (every training analysis once, in a new random order every epoch,
 general_modules/epoch_order.py; datasets pooled, dataset_sampling_power not used in training); a step = batch_size x grad_accum_steps samples, one analysis per forward
 pass (gradients added up). Sample number i is fixed by (seed, i), so a resumed run sees the same samples. Warmup then
-cosine to 0, per step; 32-bit throughout (use_amp is not used here).
+cosine to 0, per step.
+
+Precision: `use_amp` True (CUDA) runs the frozen encoder, the processor and the frozen decoder under bf16 autocast,
+as stage 1 trains with it; the parts that stage 1 keeps in 32 bit stay there (the encoder's input layers, the decoder's
+output layer, the slice attention of the transolver core, the cluster sums of the himgn core, positions and RoPE of
+the ab_upt core), the processor's output token is 32-bit and the loss is computed in 32 / 64 bit. Under autocast the
+attention of the ab_upt core gets bf16 inputs and so the flash kernel. No loss scaling (bf16). Weights, optimizer
+state and the weight average stay 32-bit. `use_amp` False: 32-bit throughout (matrix products in TF32 unless
+use_tf32 False, training_profiles/setup.set_matmul_precision). `use_compile` True (CUDA, frozen encoder only):
+the encoder's forward pass is compiled (torch.compile, dynamic shapes; model/stage2.compile_encoder); the processor
+and the decoder stay eager. AdamW runs fused on CUDA, Lion and the weight average as multi-tensor operations (the
+same arithmetic as one weight at a time).
 
 The recipe is the processor's own method's (configs/UCAE/stage2): `optimizer` adamw | lion (training_profiles/lion.py),
 learningr, weight_decay, max_grad_norm, and `ema_decay` > 0 for an exponential moving average of the weights
@@ -60,10 +73,10 @@ from general_modules.config_validation import STAGE2_EXTRA
 from general_modules.epoch_order import EpochOrder
 from inference_profiles.reconstruction import load_model
 from model.processors import Processor
-from model.stage2 import StepSample, stage2_loss, token_statistics
+from model.stage2 import StepSample, compile_encoder, stage2_loss, token_statistics
 from model.ucae import UCAE
 from training_profiles.lion import Lion
-from training_profiles.setup import device_of, init_log_file, open_sets, set_threads
+from training_profiles.setup import device_of, init_log_file, open_sets, set_matmul_precision, set_threads
 from training_profiles.single_training import schedule
 
 TOKEN_STAT_SAMPLES = 32
@@ -103,11 +116,19 @@ class StepSampler:
         count = self.max_nodes if train and self.prepare is None else 0
         start = int(rng.integers(a.n_nodes)) if 0 < count < a.n_nodes else 0
         tables, stats, nodes = a.stage2_step(n, start, count)
-        if train and (self.rotate or self.shift):
+        original = tables[1], stats[1]                                   # table B in the frame of the file
+        turned = train and (self.rotate or self.shift)
+        if turned:
             tables, stats = augment_step(tables, stats, a.step_moments(n), rng, self.rotate, self.shift)
         now, step, nxt = (normalize(t, nodes, s) for t, s in zip(tables, stats))
         pos = positions(step)
-        mesh = self.prepare(pos, a.edges()) if self.prepare is not None else None
+        mesh = None
+        if self.prepare is not None:
+            # the coarse levels are found in the original frame (as for validation and inference) and, with a level
+            # cache, once per analysis; the edge inputs come from pos, the frame of this sample
+            level_pos = (lambda: positions(normalize(original[0], nodes, original[1]))) if turned else pos
+            key = (os.path.splitext(os.path.basename(a.path))[0], a.group, a.n_nodes)
+            mesh = self.prepare(pos, a.edges(), key=key, level_pos=level_pos)
         loss_rows = None
         if train and 0 < self.loss_nodes < nxt.N:
             loss_rows = np.sort(rng.choice(nxt.N, self.loss_nodes, replace=False))
@@ -160,11 +181,15 @@ def load_frozen(path, device):
 
 def build_optimizer(config, params):
     """`optimizer adamw` or `optimizer lion` (the AB-UPT paper's; betas 0.9, 0.99) with learningr and weight_decay.
-    params: parameters, or parameter groups (a group may carry its own lr)."""
+    params: parameters, or parameter groups (a group may carry its own lr). AdamW runs fused (one kernel for all
+    weights, the same update to rounding, same state) when every weight is a 32-bit CUDA tensor."""
     lr, wd = float(config['learningr']), float(config['weight_decay'])
+    params = list(params)
     if config['optimizer'] == 'lion':
         return Lion(params, lr=lr, weight_decay=wd)
-    return torch.optim.AdamW(params, lr=lr, weight_decay=wd)
+    tensors = [p for g in params for p in (g['params'] if isinstance(g, dict) else [g])]
+    fused = bool(tensors) and all(p.is_cuda and p.dtype == torch.float32 for p in tensors)
+    return torch.optim.AdamW(params, lr=lr, weight_decay=wd, fused=fused)
 
 
 class WeightAverage:
@@ -180,8 +205,8 @@ class WeightAverage:
     def update(self, processor):
         self.updates += 1
         g = min(self.decay, (1 + self.updates) / (10 + self.updates))
-        for avg, p in zip(self.model.parameters(), processor.parameters()):
-            avg.lerp_(p, 1 - g)
+        # one multi-tensor lerp over all weights: the same w_avg + (1 - g) (w - w_avg) as one weight at a time
+        torch._foreach_lerp_(list(self.model.parameters()), list(processor.parameters()), 1 - g)
 
     def state(self):
         return {'model': self.model.state_dict(), 'updates': self.updates}
@@ -202,19 +227,33 @@ def save_checkpoint(path, processor, ucae, config, epoch, train_loss, valid_loss
 def processor_worker(config, config_filename):
     set_threads(config)
     device = device_of(config)
+    set_matmul_precision(config, device)
     torch.manual_seed(config['seed'])
-    print(f'Device: {device}  (32-bit)')
+    amp = bool(config['use_amp']) and device.type == 'cuda'
+    # the frozen encoder's channel attention runs on the plain (math) kernel (model/stage2._encode); since torch 2.5
+    # that kernel turns bf16 into 32 bit unless allowed (as in stage 1). The other kernels stay enabled: under
+    # autocast the ab_upt core's attention gets bf16 inputs and so the flash kernel, in 32 bit the memory-efficient one.
+    if hasattr(torch.backends.cuda, 'allow_fp16_bf16_reduction_math_sdp'):
+        torch.backends.cuda.allow_fp16_bf16_reduction_math_sdp(amp)
+    print(f'Device: {device}  (bf16 autocast: {amp})')
+
+    def autocast():
+        return torch.autocast(device.type, dtype=torch.bfloat16, enabled=amp)
 
     ucae = load_frozen(config['encoder_modelpath'], device)
     d = ucae.settings['d']
     encoder_train = config.get('encoder_train', STAGE2_EXTRA['encoder_train'])
     train_encoder = encoder_train != 'frozen'
+    grad_nodes = int(config.get('encoder_grad_nodes', STAGE2_EXTRA['encoder_grad_nodes'])) if train_encoder else 0
     if encoder_train == 'scratch':
         torch.manual_seed(config['seed'] + 17)
         ucae = UCAE(**ucae.settings).to(device)
         torch.manual_seed(config['seed'])
     if train_encoder:
         ucae.eval().requires_grad_(True)       # inference mode: the token is the mean, as in validation
+    elif config['use_compile'] and device.type == 'cuda':
+        compile_encoder(ucae)
+        print('torch.compile: frozen encoder (the first steps are slow while it compiles)')
     print(f"{ {'frozen': 'frozen', 'finetune': 'fine-tuned', 'scratch': 'new (random weights), trained'}[encoder_train]}"
           f" encoder-decoder: {config['encoder_modelpath']}, settings {ucae.settings}")
     train_sets, val_sets = open_sets(config, 'train'), open_sets(config, 'infer')
@@ -231,6 +270,8 @@ def processor_worker(config, config_filename):
         groups = [{'params': list(processor.parameters())},
                   {'params': list(ucae.parameters()), 'lr': float(config['learningr']) * scale}]
         print(f'encoder-decoder trained too: {sum(p.numel() for p in ucae.parameters()):,} weights at learningr x {scale:g}')
+        print('encoder weight gradient: ' + (f'from {grad_nodes} random node rows per table, scaled to all rows'
+                                             if grad_nodes else 'from every node row (exact, checkpointed pieces)'))
         opt = build_optimizer(config, groups)
     else:
         opt = build_optimizer(config, processor.parameters())
@@ -275,7 +316,7 @@ def processor_worker(config, config_filename):
     rotate, shift = config['augment_rotation'], float(config['augment_shift'])
     if rotate or shift:
         data.ensure_moments([a for analyses in train_sets.values() for a in analyses])
-    prepare = processor.preparer()
+    prepare = processor.preparer(config.get('cache_dir') if config['use_data_cache'] else None)   # level cache
     max_nodes = 0 if processor.needs_mesh else config['max_nodes']
     train_sampler = StepSampler(train_sets, prepare, max_nodes, config['loss_nodes'],
                                 config['dataset_sampling_power'], rotate, shift)
@@ -286,7 +327,7 @@ def processor_worker(config, config_filename):
 
     if not start_epoch:                                           # a resumed run has them in its state
         rng = np.random.default_rng([config['seed'] + 3, 0])
-        with torch.no_grad():
+        with torch.no_grad(), autocast():                          # the tokens as training will see them
             stats = token_statistics(ucae, (train_sampler.sample(rng).to(device) for _ in range(TOKEN_STAT_SAMPLES)),
                                      config['infer_chunk_size'])
         processor.set_token_statistics(*stats)
@@ -316,7 +357,7 @@ def processor_worker(config, config_filename):
     def validate():
         """-> (mean over datasets of the validation loss, {dataset: parts}, {dataset: parts of train_fixed})."""
         processor.eval()
-        with torch.no_grad():
+        with torch.no_grad(), autocast():
             val = {k: mean_loss(s) for k, s in val_data.items()}
             fit = {k: mean_loss(s) for k, s in train_check.items()}
         processor.train()
@@ -346,8 +387,9 @@ def processor_worker(config, config_filename):
                 opt.zero_grad(set_to_none=True)
                 for _ in range(per_step):                                # one analysis per forward pass
                     sample = next(samples).to(device, non_blocking=True)
-                    loss, parts = stage2_loss(ucae, processor, sample, **lam, physical_weight=physical,
-                                              grad_encoder=train_encoder)
+                    with autocast():
+                        loss, parts = stage2_loss(ucae, processor, sample, **lam, physical_weight=physical,
+                                                  grad_encoder=train_encoder, grad_nodes=grad_nodes)
                     (loss / per_step).backward()
                     row = torch.stack([loss.detach()] + [p.detach() for p in parts.values()])
                     sums = row if sums is None else sums + row

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Queue runner of the b300_hp round (standard library only; Python 3.8+ on Linux). README.md says what runs where.
 
-    bash configs/UCAE/b300_hp/run.sh A     node A: stage-1 arms (A, 23 jobs), then C (3 jobs) on the best of A
-    bash configs/UCAE/b300_hp/run.sh B     node B (the node of b300_dabc2, after that round): A/base again (the
-                                           encoder of B), then the stage-2 arms (B, 29)
+    bash configs/UCAE/b300_hp/run_135.sh   node 135 (role in NODES of run_135.sh / run_136.sh, README.md)
+    bash configs/UCAE/b300_hp/run_136.sh   node 136
+    bash configs/UCAE/b300_hp/kill_all.sh  ends everything of this round on this node
+
+Roles: A = stage-1 arms (A, 23 jobs), then C (3 jobs) on the best of A; B = the node of b300_dabc2 (after that
+round): A/base again (the encoder of B), then the stage-2 arms (B, 29). run.py A | B does the same by role.
 
 Options:
     --check          only the checks, start nothing
-    --gpus 0,2,3     cards to use (default: all but BROKEN_GPUS, card 1: faulty since 2026-12-28)
+    --gpus 0,2,3     cards to use (default: every card but BROKEN_GPUS, none since card 1 was repaired)
     --slots N        jobs per card at most (default 3); a job starts on a card only while it has --gate GiB free
     --gate G         free GiB a card needs before one more job starts on it (default 60), and at most one start per
                      card every 3 minutes (a job takes its memory in its first minutes)
@@ -61,7 +64,8 @@ if ms.SMOKE:
     FILES = dict.fromkeys(FILES)
 DISK_GB = 1 if ms.SMOKE else 480   # data cache of deformed_abc_v2: ~316 GB train + ~33 GB infer, the writer wants room to spare
 RAMP_S = 5 if ms.SMOKE else 180   # at most one start per card in this time
-BROKEN_GPUS = (1,)     # never used unless --gpus names it (user, 2026-12-28); numbers = the node's own (PCI order)
+BROKEN_GPUS = ()       # cards never used unless --gpus names them, node numbering (PCI order); card 1 was faulty
+                       # 2026-12-28 and works again since 2026-12-29 (user)
 NODE_CARDS = 8
 LOCK = threading.Lock()
 SETS = tuple(ms.SETS)
@@ -532,17 +536,34 @@ def pick_cards(n):
 
 
 def kill():
-    pid = runner_pid()
-    if pid is None:
-        print('no b300_hp runner is running')
-        return
-    kids = {}
+    """Ends everything of this round on this node: the runner's process tree and any process of the round left over
+    from an earlier runner (a python whose command line names b300_hp and one of the round's programs); then removes
+    the data-cache locks such a kill leaves."""
+    if os.name == 'nt':
+        die('--kill works on Linux only')
+    kids, me = {}, {os.getpid(), os.getppid()}
     for line in subprocess.check_output(['ps', '-eo', 'pid=,ppid='], universal_newlines=True).splitlines():
         a, b = map(int, line.split())
         kids.setdefault(b, []).append(a)
-    tree, todo = [], [pid]
+    roots = [runner_pid()] if runner_pid() else []
+    programs = (b'UCAE_main.py', b'AI_CAE4ALL_main.py', b'b300_hp/run.py', b'b300_hp/tools.py')
+    for d in Path('/proc').iterdir():
+        if not d.name.isdigit() or int(d.name) in me:
+            continue
+        try:
+            cmd = (d / 'cmdline').read_bytes()
+        except OSError:
+            continue
+        if b'python' in cmd and b'b300_hp' in cmd and any(p in cmd for p in programs):
+            roots.append(int(d.name))
+    if not roots:
+        print('nothing of b300_hp is running on this node')
+        return
+    tree, todo = [], list(dict.fromkeys(roots))
     while todo:
         p = todo.pop()
+        if p in tree or p in me:
+            continue
         tree.append(p)
         todo += kids.get(p, [])
 
@@ -583,7 +604,7 @@ def kill():
 def main():
     global ARGS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('node', choices=('A', 'B'))
+    ap.add_argument('node', nargs='?', choices=('A', 'B'))
     ap.add_argument('--gpus')
     ap.add_argument('--slots', type=int, default=3)
     ap.add_argument('--gate', type=float, default=60.0)
@@ -593,13 +614,15 @@ def main():
         ap.add_argument(f'--{f}', action='store_true')
     ap.add_argument('--queue', help=argparse.SUPPRESS)   # internal: the detached second start
     ARGS = ap.parse_args()
+    if ARGS.kill:
+        return kill()
     node = ARGS.node
+    if node is None:
+        die('give the role of this node: run.py A | run.py B (or run_135.sh / run_136.sh)')
     known = {j['job'] for j in jobs_of(node)}
     if ARGS.jobs and set(ARGS.jobs.split(',')) - known:
         die(f"not jobs of node {node}: {sorted(set(ARGS.jobs.split(',')) - known)}; known: {', '.join(sorted(known))}")
     jobs = [j for j in jobs_of(node) if not ARGS.jobs or j['job'] in ARGS.jobs.split(',')]
-    if ARGS.kill:
-        return kill()
     if ARGS.stop:
         (RUN / 'stop').touch()
         print('no new job starts; the running ones finish. The run command removes this mark.')

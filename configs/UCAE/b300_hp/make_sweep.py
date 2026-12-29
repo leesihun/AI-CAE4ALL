@@ -93,7 +93,9 @@ A_WHAT = {
 # warmup 1 epoch; validation every epoch (16 fixed analyses, all nodes).
 CORES = {'ab': 'ab_upt', 'tr': 'transolver', 'hm': 'himgn'}
 B_BASE = dict(COMMON, training_epochs='10', warmup_epochs='1', physical_start_epoch='1', val_interval='1',
-              infer_chunk_size='131072', num_workers='12')
+              infer_chunk_size='131072', num_workers='12',
+              use_amp='True',        # bf16 autocast in stage 2 (FlashAttention for ab_upt); decoder output + loss 32/64-bit
+              use_compile='True')    # torch.compile of the frozen encoder (the processors run eagerly)
 B_CORE = {                                             # as in b300_dabc2 (memory is no limit on B300)
     'ab': {},                                          # base config = reference AB-UPT layout, 16,384 random anchors
     'tr': {'max_nodes': '0'},                          # all nodes: no train / inference slice mismatch
@@ -102,7 +104,7 @@ B_CORE = {                                             # as in b300_dabc2 (memor
 if SMOKE:                                              # a few steps per job, no compile (smoke test only)
     A_BASE.update(training_epochs='2', physical_start_epoch='1', val_interval='1', use_compile='False',
                   num_workers='2', batch_size='4')                     # an 8 GB card
-    B_BASE.update(training_epochs='1', physical_start_epoch='0', num_workers='2')
+    B_BASE.update(training_epochs='1', physical_start_epoch='0', num_workers='2', use_compile='False')
 B_LR = {'ab': 0.00005, 'tr': 0.001, 'hm': 0.0001}
 B_WIDTH = {'ab': 192, 'tr': 256, 'hm': 128}
 

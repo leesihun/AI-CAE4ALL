@@ -28,9 +28,40 @@ A_NAME_MASK[[INDEX[n] for n in TABLE_A_NAMES]] = True
 B_NAME_MASK = ~A_NAME_MASK                                           # names of table B (coordinates + condition)
 
 
+TF32_SPLIT = False     # set by training_profiles/setup.set_matmul_precision: True while TF32 products are on
+
+
+def set_tf32_split(on):
+    global TF32_SPLIT
+    TF32_SPLIT = bool(on)
+
+
+def _tf32_head(x):
+    """x with the low 13 mantissa bits cleared: the 10 mantissa bits a TF32 product keeps, so exact in TF32."""
+    return (x.view(torch.int32) & -8192).view(torch.float32)
+
+
+def exact_linear(x, linear):
+    """linear(x) of a 32-bit x that stays at about full 32-bit precision while TF32 products are on (TF32_SPLIT).
+    TF32 rounds the inputs of a product to 10 mantissa bits (~5e-4 relative): an input or output exponent ell near 10
+    would then move by ~1e-2, i.e. ~2 % in the scale 10^ell. Split product (as cuBLAS' 3xTF32): x = xh + xl and
+    W = Wh + Wl with TF32-exact heads, x W^T = xh Wh^T + xh Wl^T + xl Wh^T; the dropped xl Wl^T and the rounding of the
+    remainders are ~2^-22 relative. Three tensor-core products, still several times faster than one plain 32-bit
+    product. The gradients are those of the plain product (the heads pass the gradient straight through). With TF32
+    off or on the CPU: linear(x)."""
+    if not (TF32_SPLIT and x.is_cuda):
+        return linear(x)
+    w = linear.weight
+    xl = (x - _tf32_head(x.detach())).detach()
+    wl = (w - _tf32_head(w.detach())).detach()
+    xh, wh = x - xl, w - wl                                 # values: the heads; gradient: straight to x and W
+    out = nn.functional.linear(xh, wh) + nn.functional.linear(xh, wl) + nn.functional.linear(xl, wh)
+    return out if linear.bias is None else out + linear.bias
+
+
 class SmallMLP(nn.Module):
     """MLP_v (1 -> d) and MLP_c (2 -> d). Always 32-bit: in bf16 the rounding of an input ell alone changes the scale
-    10^ell by up to 7 %.
+    10^ell by up to 7 % (with TF32 products on, exact_linear keeps them at ~32-bit precision).
       'layernorm': fc2(GELU(LN(fc1 x))), the first models. With only 1 or 2 inputs, LN(fc1 x) tends to one fixed
                    direction as |x| grows, so large ell (stress, Young's modulus) are told apart several times less
                    well than ell near 0 (measured on the trained models 2026-12-26).
@@ -48,9 +79,10 @@ class SmallMLP(nn.Module):
 
     def forward(self, x):
         with torch.autocast(x.device.type, enabled=False):
+            x = x.float()
             if self.kind == 'layernorm':
-                return self.fc2(nn.functional.gelu(self.norm(self.fc1(x))))
-            return self.fc2(nn.functional.gelu(self.fc1(x))) + self.lin(x)
+                return exact_linear(nn.functional.gelu(self.norm(exact_linear(x, self.fc1))), self.fc2)
+            return exact_linear(nn.functional.gelu(exact_linear(x, self.fc1)), self.fc2) + exact_linear(x, self.lin)
 
 
 def pad_bias(pad, dtype):
@@ -146,7 +178,7 @@ class Decoder(nn.Module):
         for block in self.blocks:
             z = block(z)
         with torch.autocast(z.device.type, enabled=False):          # 32-bit output, same reason as SmallMLP
-            return self.out(self.norm(z.float())).reshape(t.shape[0], self.n_name, self.n_out)
+            return exact_linear(self.norm(z.float()), self.out).reshape(t.shape[0], self.n_name, self.n_out)
 
 
 @dataclass

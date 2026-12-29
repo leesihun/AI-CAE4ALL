@@ -58,28 +58,91 @@ class StepSample:
 GRAD_CHUNK = 4096   # node rows per encoder call when the encoder trains (encoder_train finetune / scratch)
 
 
+def compile_encoder(ucae):
+    """use_compile with a frozen encoder: _encode then runs the encoder's forward pass compiled (torch.compile,
+    dynamic shapes: the node rows and channels change from sample to sample) whenever no gradient is recorded; the
+    model and its weights are unchanged. A trained encoder (encoder_train finetune / scratch) stays eager."""
+    ucae.compiled_encode = torch.compile(ucae.encode, dynamic=True)
+
+
 def _encode(ucae, pack):
     with sdpa_kernel([SDPBackend.MATH]):        # also in the recomputation of the backward pass (same saved tensors)
+        compiled = getattr(ucae, 'compiled_encode', None)
+        if compiled is not None and not torch.is_grad_enabled():
+            return compiled(pack)
         return ucae.encode(pack)
 
 
-def encode_tokens(ucae, pack, n_nodes, chunk=0, grad=False):
+class _SampledEncoderGradient(torch.autograd.Function):
+    """Tokens of every row from the encoder without a graph; in the backward pass the encoder's weights get the
+    gradient of `m` rows drawn at random, scaled by rows / m.
+
+    The encoder treats every row (node) on its own, so its weight gradient is a sum over the rows of what each row
+    gives for the gradient its token receives; m rows drawn without replacement, times rows / m, give that sum in
+    expectation (unbiased, with noise that falls as m grows). The tokens and the gradient every token receives are
+    exact; only the encoder's weight gradient is sampled. Cost: one encoder pass without a graph over all rows (as
+    with a frozen encoder) plus one pass with a graph over m rows."""
+
+    @staticmethod
+    def forward(ctx, anchor, ucae, pack, m, chunk):
+        ctx.ucae, ctx.pack, ctx.m = ucae, pack, m
+        kind = pack.row_v.device.type                   # the backward pass encodes again with the same autocast
+        ctx.amp = (torch.is_autocast_enabled(kind), torch.get_autocast_dtype(kind))
+        step = chunk if chunk > 0 else max(pack.n_rows, 1)
+        with torch.no_grad():
+            return torch.cat([_encode(ucae, pack.rows(s, s + step)) for s in range(0, pack.n_rows, step)], 0)
+
+    @staticmethod
+    def backward(ctx, g):
+        n = ctx.pack.n_rows
+        m = min(ctx.m, n)
+        rows = torch.randperm(n, device=g.device)[:m]
+        with torch.enable_grad(), torch.autocast(g.device.type, dtype=ctx.amp[1], enabled=ctx.amp[0]):
+            part = _encode(ctx.ucae, ctx.pack.take(rows))
+        torch.autograd.backward(part, (g[rows] * (n / m)).to(part.dtype))
+        return None, None, None, None, None
+
+
+def same_rows(pack):
+    """True when every node row of `pack` gives the encoder the same input (values, mask and channels): then they all
+    get the same token, since the encoder sees one node at a time. Table A at n = 0 of a static analysis is such a
+    table (the unloaded state: every value 0, checked 2026-12-29 on deformed_abc_v2, static, openhw_v2), so the frozen
+    encoder runs one row instead of all nodes for half of every stage-2 sample. One small GPU -> CPU read."""
+    if pack.n_rows < 2:
+        return False
+    return bool(torch.stack([(pack.row_v == pack.row_v[:1]).all(), (pack.row_mask == pack.row_mask[:1]).all(),
+                             (pack.row_ch == pack.row_ch[:1]).all()]).all())
+
+
+def encode_tokens(ucae, pack, n_nodes, chunk=0, grad=False, grad_nodes=0):
     """(n_nodes, d) tokens of one table from the encoder (frozen unless grad: encoder_train finetune / scratch); a
     node without any value in the table gets the zero token. chunk > 0: that many node rows per encoder call (memory
-    only). With grad the encoder runs in GRAD_CHUNK row pieces under activation checkpointing: only the tokens are
-    kept, each piece is computed again in the backward pass, so the memory is that of one piece whatever the number
-    of nodes (all nodes of an analysis, up to ~86k, would need hundreds of GB otherwise). The channel attention has
-    few channels per node: the plain attention kernel is the fast one there."""
-    if grad:
+    only). The channel attention has few channels per node: the plain attention kernel is the fast one there.
+
+    With grad, two ways to give the encoder its gradient (config key encoder_grad_nodes):
+      grad_nodes 0   exact: the encoder runs in GRAD_CHUNK row pieces under activation checkpointing (only the tokens
+                     are kept, each piece is computed again in the backward pass): memory of one piece whatever the
+                     number of nodes (one channel token per channel of every node: est. ~40 GB for a 26k-node
+                     analysis, ~120 GB for 86k, at once), but about 4x the encoder work of a frozen encoder;
+      grad_nodes m   sampled: _SampledEncoderGradient, the weight gradient of m random rows scaled to all rows
+                     (unbiased): about the cost of a frozen encoder plus m rows."""
+    if grad and grad_nodes > 0:
+        anchor = next(ucae.parameters())                # a weight that trains: the backward pass reaches the Function
+        tokens = _SampledEncoderGradient.apply(anchor, ucae, pack, int(grad_nodes), chunk)
+    elif grad:
         step = GRAD_CHUNK
         with torch.enable_grad():
             parts = [checkpoint(_encode, ucae, pack.rows(s, s + step), use_reentrant=False)
                      for s in range(0, pack.n_rows, step)]
+    elif same_rows(pack):
+        with torch.no_grad():                           # one encoder row, the same token for every node
+            parts = [_encode(ucae, pack.rows(0, 1)).expand(pack.n_rows, -1)]
     else:
         step = chunk if chunk > 0 else max(pack.n_rows, 1)
         with torch.no_grad():
             parts = [_encode(ucae, pack.rows(s, s + step)) for s in range(0, pack.n_rows, step)]
-    tokens = torch.cat(parts, 0)
+    if not (grad and grad_nodes > 0):
+        tokens = torch.cat(parts, 0)
     out = tokens.new_zeros(n_nodes, tokens.shape[1])
     out[pack.row_node] = tokens
     return out
@@ -93,26 +156,27 @@ def decode_rows(ucae, tokens, pack):
     return Reconstruction(v_hat, vbar_node, ell_node, channel_mean(vbar_node, pack), channel_mean(ell_node, pack))
 
 
-def predict_tokens(ucae, processor, sample, chunk=0, grad=False):
-    """Token A' (K, d) of every kept node of the sample (grad: the encoder is trained too)."""
-    a = encode_tokens(ucae, sample.pack_a, sample.n_nodes, chunk, grad)
-    b = encode_tokens(ucae, sample.pack_b, sample.n_nodes, chunk, grad)
+def predict_tokens(ucae, processor, sample, chunk=0, grad=False, grad_nodes=0):
+    """Token A' (K, d) of every kept node of the sample (grad: the encoder is trained too; grad_nodes: encode_tokens)."""
+    a = encode_tokens(ucae, sample.pack_a, sample.n_nodes, chunk, grad, grad_nodes)
+    b = encode_tokens(ucae, sample.pack_b, sample.n_nodes, chunk, grad, grad_nodes)
     return processor(a, b, sample.pos, sample.mesh)
 
 
-def predict(ucae, processor, sample, chunk=0, grad=False):
+def predict(ucae, processor, sample, chunk=0, grad=False, grad_nodes=0):
     """Reconstruction of table A at n+1 at the loss nodes, from the predicted tokens."""
-    tokens = predict_tokens(ucae, processor, sample, chunk, grad)
+    tokens = predict_tokens(ucae, processor, sample, chunk, grad, grad_nodes)
     if sample.loss_rows is not None:
         tokens = tokens[sample.loss_rows]
     return decode_rows(ucae, tokens[sample.pack_y.row_node], sample.pack_y)
 
 
 def stage2_loss(ucae, processor, sample, lambda_vbar=1.0, lambda_ell=1.0, physical_weight=0.0, chunk=0,
-                grad_encoder=False):
+                grad_encoder=False, grad_nodes=0):
     """-> (loss, parts v / vbar / ell / phys as in table_losses). grad_encoder: the gradient reaches the encoder
-    too (encoder_train finetune / scratch); the decoder always passes it on, and gets it when its weights train."""
-    rec = predict(ucae, processor, sample, chunk, grad_encoder and torch.is_grad_enabled())
+    too (encoder_train finetune / scratch), all rows exactly (grad_nodes 0) or sampled (grad_nodes m: encode_tokens);
+    the decoder always passes it on, and gets it when its weights train."""
+    rec = predict(ucae, processor, sample, chunk, grad_encoder and torch.is_grad_enabled(), grad_nodes)
     loss, parts = table_losses(rec, sample.pack_y, lambda_vbar, lambda_ell, physical_weight)
     return loss.mean(), parts
 

@@ -1,6 +1,7 @@
 """Hierarchical MeshGraphNets core (HI-MGN = methods/MeshGraphNets with use_multiscale; ported, nothing imported).
 
-Level 0 is the mesh, levels 1 .. L are coarse graphs that `prepare` builds once per analysis
+Level 0 is the mesh, levels 1 .. L are coarse graphs that `prepare` builds for every sample (seeds and clusters from a
+per-analysis disk cache when training with one)
 (model/processors/himgn_hierarchy.py: seeds by farthest point sampling, clusters by hops, edge inputs divided by the
 mean edge length of their level). Every level has directed edges with a latent e; the node latent x of level 0 is
 the input h. MLP = Linear - SiLU - Linear - SiLU - Linear - LayerNorm, all `width` wide.
@@ -31,7 +32,7 @@ import torch.nn.functional as F
 from torch import nn
 from torch.utils.checkpoint import checkpoint
 
-from model.processors.himgn_hierarchy import build
+from model.processors.himgn_hierarchy import LevelCache, build
 
 MP_PER_LEVEL, CLUSTERS = (4, 6, 8, 6, 4), (0.1, 100)
 EDGE_DIM = 4
@@ -95,6 +96,10 @@ def mlp_split(net, parts):
 
 
 def scatter_sum(src, index, n):
+    """Sum of the rows of src into n rows. Half precision is summed in fp32 and given back in its own type (bf16
+    atomic adds round at every edge); 32-bit input: the plain index_add."""
+    if src.dtype in (torch.bfloat16, torch.float16):
+        return src.new_zeros(n, src.shape[1], dtype=torch.float32).index_add_(0, index, src.float()).to(src.dtype)
     return src.new_zeros(n, src.shape[1]).index_add_(0, index, src)
 
 
@@ -153,10 +158,23 @@ class HIMGNCore(nn.Module):
         return dict(mp_per_level=mp, clusters=clusters, checkpointing=bool(config['processor_checkpointing']))
 
     @staticmethod
-    def prepare(pos, edges, settings):
-        """-> the levels as a flat dict of CPU tensors; keys and sizes in himgn_hierarchy.build."""
+    def prepare(pos, edges, settings, cache=None, key=None, level_pos=None):
+        """-> the levels as a flat dict of CPU tensors; keys and sizes in himgn_hierarchy.build.
+        cache (himgn_hierarchy.LevelCache, from level_cache) and key (file stem, analysis id, node count): the seeds
+        and clusters come from the cache, found on a miss from level_pos (array or function without arguments;
+        None = pos), the positions of the analysis in its original frame. Coarse edges and edge inputs always from
+        pos."""
         _, clusters = checked(settings.get('mp_per_level', MP_PER_LEVEL), settings.get('clusters', CLUSTERS))
-        return {key: torch.from_numpy(value) for key, value in build(pos, edges, clusters).items()}
+        found = None
+        if cache is not None and key is not None:
+            found = cache.get(key, edges, pos if level_pos is None else level_pos)
+        return {k: torch.from_numpy(v) for k, v in build(pos, edges, clusters, found).items()}
+
+    @staticmethod
+    def level_cache(folder, settings):
+        """The disk cache of the levels for these settings (prepare's `cache`)."""
+        _, clusters = checked(settings.get('mp_per_level', MP_PER_LEVEL), settings.get('clusters', CLUSTERS))
+        return LevelCache(folder, clusters)
 
     def run(self, fn, *args):
         if self.checkpointing and self.training:

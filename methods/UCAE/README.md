@@ -69,7 +69,7 @@ python misc/sweep.py --stage 1                                                 #
 | Loss | `lambda_vbar`, `lambda_ell`, `kl_weight`, `physical_weight`, `physical_start_epoch`, `consistency_weight` (needs `subset_pair`), `presence_weight` |
 | Training | `training_epochs` (passes over the training data; `steps_per_epoch` was removed 2026-12-29 and is refused), `warmup_epochs`, `batch_size`, `grad_accum_steps` (one step = `grad_accum_steps` × `batch_size` samples), `learningr`, `weight_decay`, `max_grad_norm`, `use_amp`, `use_compile`, `num_workers`, `prefetch_factor`, `num_threads`, `val_interval`, `val_batches`, `resume_training`, `resume_interval_minutes` |
 | Inference | `inference_output_dir`, `infer_max_analyses`, `infer_max_times`, `infer_chunk_size` |
-| Stage 2 | `encoder_modelpath` (frozen stage-1 checkpoint), `processor` (`ab_upt` \| `transolver` \| `himgn`), `processor_width`, `loss_nodes`; ab_upt and transolver: `processor_layers`, `processor_heads`, `processor_mlp_ratio`; ab_upt: `anchor_nodes`, `anchor_infer_nodes`, `geometry_supernodes`, `geometry_neighbors`; transolver: `transolver_slices`; himgn: `himgn_mp_per_level`, `himgn_clusters`, `processor_checkpointing`; optimizer recipe: `optimizer` (`adamw` \| `lion`), `ema_decay` (0 = no weight average); comparison controls (not part of the method): `encoder_train` (`frozen` default \| `finetune`: encoder and decoder trained too from the stage-1 weights at `learningr` x `encoder_lr_scale`, default 0.1 \| `scratch`: from random weights at `learningr`; the encoder then runs in 4,096-row pieces under activation checkpointing, so its memory does not grow with the nodes of an analysis). Stage 2 also reads the Common, Data, Training and Inference keys, `augment_rotation`, `augment_shift`, `lambda_vbar`, `lambda_ell`, `physical_weight`, `physical_start_epoch` |
+| Stage 2 | `encoder_modelpath` (frozen stage-1 checkpoint), `processor` (`ab_upt` \| `transolver` \| `himgn`), `processor_width`, `loss_nodes`; ab_upt and transolver: `processor_layers`, `processor_heads`, `processor_mlp_ratio`; ab_upt: `anchor_nodes`, `anchor_infer_nodes`, `geometry_supernodes`, `geometry_neighbors`; transolver: `transolver_slices`; himgn: `himgn_mp_per_level`, `himgn_clusters`, `processor_checkpointing`; optimizer recipe: `optimizer` (`adamw` \| `lion`), `ema_decay` (0 = no weight average); comparison controls (not part of the method): `encoder_train` (`frozen` default \| `finetune`: encoder and decoder trained too from the stage-1 weights at `learningr` x `encoder_lr_scale`, default 0.1 \| `scratch`: from random weights at `learningr`), `encoder_grad_nodes` (with finetune / scratch: 0 = the encoder's weight gradient from every node row, exactly, in 4,096-row pieces under activation checkpointing, about 3.4x the step time of a frozen encoder; m > 0 = from m random rows per table, scaled to all rows, unbiased, +13 % at m = 1,024 and +40 % at m = 4,096 on a 26k-node analysis). Stage 2 also reads the Common, Data, Training and Inference keys, `augment_rotation`, `augment_shift`, `lambda_vbar`, `lambda_ell`, `physical_weight`, `physical_start_epoch` |
 
 Outputs: `modelpath` (latest model at every `val_interval` epoch and at the end), `log_file_dir` (AI-CAE4ALL epoch
 log: `Elapsed: ...s Epoch k TrainOpt ... Valid ... LR: ...`), `loss_parts.log` beside it (loss terms per table),
@@ -125,7 +125,9 @@ Measured 2026-12-28 on a 3090 with the s16_best batches (d 128, 8 + 8 blocks, 2 
 - Input layers, the decoder output layer and the channel means stay 32/64-bit on purpose: ell (log10 of the scale,
   -12 ... 11) rounded to bf16 moves the scale by up to 7 %.
 - `pick_rows` (gather) instead of advanced indexing and the physical-value loss from per-channel node sums avoid
-  the sorting / 64-bit index_put backward; fused AdamW. TF32 on top of bf16 was slower.
+  the sorting / 64-bit index_put backward; fused AdamW. TF32 on top of bf16 was slower, so stage 1 leaves `use_tf32`
+  off unless the config sets it (with it on, the input layers and the decoder output layer use `ucae.exact_linear`,
+  a split product of three TF32 products that keeps them at ~32-bit precision).
 
 ## Stage 2: the processor
 
@@ -197,7 +199,11 @@ three are not matched in weights.
   | `transolver` | `adamw` | 0.001 | 0.05 | 1 | off | 5 | Transolver-3 (arXiv 2602.04940, A.4): batch 1, warmup over 5 %, 500 epochs x 400 samples; Transolver and Transolver++ use lr 0.001 and batch 1 on ShapeNet-Car / DrivAerNet++ too; no EMA in any of them |
   | `himgn` | `adamw` | 0.0001 | 0 | 3 | 0.99 | 3 | HI-MGN (training-settings table of its paper): AdamW, lr 1e-4 with linear warmup over 3 epochs and cosine annealing, clipping at 3, EMA 0.99, batch 1; weight decay 0 as in every `config_train_himgn` (the paper lists none) |
 
-  Not followed: mixed precision (AB-UPT float16, Transolver-3 float16 / bf16, HI-MGN bf16; here 32-bit) and the end
+  Mixed precision: `use_amp true` (since 2026-12-29) runs encoder, processor and decoder blocks in bf16 autocast
+  (AB-UPT float16, Transolver-3 float16 / bf16, HI-MGN bf16 in their papers); the input layers, the decoder output
+  layer, Transolver's physics attention, the channel means and the loss stay 32/64-bit; under autocast ab_upt's
+  attention gets bf16 inputs and so the FlashAttention kernel. 32-bit products use TF32 (`use_tf32`, default on in
+  stage 2). `use_compile true` compiles the frozen encoder (the processors run eagerly). Not followed: the end
   learning rate 1e-6 of AB-UPT and Transolver-3 (here 0).
   `ema_decay` > 0 keeps an exponential moving average of the weights, updated after every optimizer step with
   g = min(`ema_decay`, (1 + t) / (10 + t)) so that the first steps are not held at the random start. Validation,
@@ -231,7 +237,7 @@ Limits (2026-12-28):
   training (a new draw each pass) and at inference (one fixed draw). `anchor_infer_nodes 0` would use every node as an
   anchor, more than in training. There is one branch: the reference model's separate surface and volume branches need
   a surface label, which the files do not have. The geometry points are the anchors, not a separate denser sample as
-  in the reference. Precision is 32-bit, the reference trains with mixed precision.
+  in the reference. Precision: 32-bit, or bf16 with `use_amp true` (the reference trains with mixed precision).
 - `transolver`: the slices are built from the nodes of the call, so training on `max_nodes` nodes and inference on
   all nodes differ slightly.
 - `himgn`: the coarse levels start from node 0, so they depend on the numbering of the nodes; a mesh in several parts
