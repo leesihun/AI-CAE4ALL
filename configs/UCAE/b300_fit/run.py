@@ -3,19 +3,20 @@
 
     bash configs/UCAE/b300_fit/run_135.sh   node 135
     bash configs/UCAE/b300_fit/run_136.sh   node 136
+    bash configs/UCAE/b300_fit/run_137.sh   node 137
     bash configs/UCAE/b300_fit/kill_all.sh  ends everything of this round on this node
 
-Node 136: the stage-1 jobs A (make_sweep.A_JOBS), then C = the three processors on the best of them. Node 135: its own
-`base` (the encoder of B), then the stage-2 jobs B. The nodes share no storage, so each writes its own data cache
-first. run.py 135 | 136 does the same as the two scripts.
+Jobs per node: make_sweep.jobs_of (135: base, ref, stage 2 on base; 136: ep, size, stage 2 on d256; 137: all,
+all_d256, bat, stage 2 on all), shortest first. The nodes share no storage, so each writes its own data cache first.
+run.py 135 | 136 | 137 does the same as the three scripts.
 
 Options:
     --check          only the checks, start nothing
     --gpus 0,2,3     cards to use (default: every card but BROKEN_GPUS)
-    --slots N        jobs per card at most (default 3); a job starts on a card only while it has --gate GiB free
+    --slots N        jobs per card at most (default 2); a job starts on a card only while it has --gate GiB free
     --gate G         free GiB a card needs before one more job starts on it (default 60), and at most one start per
                      card every 3 minutes (a job takes its memory in its first minutes)
-    --jobs a,b       only these jobs (base, e400, tr_b8, ...; a stage-2 job waits for base)
+    --jobs a,b       only these jobs (base, e400, tr_b8, ...; a stage-2 job waits for its encoder)
     --no-mps         without NVIDIA MPS (the jobs of one card then take turns). By default MPS is started; when it
                      cannot be started the round runs without it and says so
     --cache-workers  processes that write the data cache per split (default: 3/8 of the CPU cores, at most 48)
@@ -57,17 +58,21 @@ CONF = ms.HERE
 OUT = method_path(ms.OUT)
 RUN = OUT / '_runner'
 DATA = method_path(ms.DATA)
-# data files of the round (the training file and the test file of every set of make_sweep.SETS) with their size in
-# bytes; a file without a size here is only checked for being there. Sizes: the files frozen by the data session
-# 2026-12-30 (README.md "Data").
-SIZES = {'static_infer.h5': 1312794925, 'openhw_v2_infer.h5': 204304563, 'own158_v2_infer.h5': 3661845443,
-         'cadfs_v2_infer.h5': 4741275601, 'thingi10k_v2_infer.h5': 2475887999}
-FILES = {f'{ms.TRAIN}.h5': None, **{f'{stem}_infer.h5': None for stem, _, needed in ms.SETS.values() if needed}}
+# data files of the round (the training files of a node and the test file of every set of make_sweep.SETS) with their
+# size in bytes; a file without a size here is only checked for being there. Sizes: the files as finished on the local
+# PC 2026-12-30 (F:\CAE_datasets\foundation_model\structural\static; Deformed-ABC v2 merged 14:42 / 14:47).
+SIZES = {'deformed_abc_v2.h5': 148656633311, 'deformed_abc_v2_infer.h5': 15630777153,
+         'static.h5': 10723032964, 'static_infer.h5': 1312794925,
+         'openhw_v2.h5': 2801015091, 'openhw_v2_infer.h5': 204304563,
+         'own158_v2.h5': 33619871996, 'own158_v2_infer.h5': 3661845443,
+         'cadfs_v2.h5': 42129299664, 'cadfs_v2_infer.h5': 4741275601,
+         'thingi10k_v2.h5': 22308739148, 'thingi10k_v2_infer.h5': 2475887999,
+         'deepjeb_3d.h5': 86117537486, 'deepjeb_3d_infer.h5': 22229730758,   # DeepJEB 3D: finished 12-30 21:13
+         'bendfm_v2_infer.h5': 12469328703}    # BenDFM: finished 12-31 07:54; test set only (user: not trained on)
 OPTIONAL_FILES = {f'{stem}_infer.h5': None for stem, _, needed in ms.SETS.values() if not needed}
 if not ms.SMOKE:
-    FILES = {k: SIZES.get(k) for k in FILES}
     OPTIONAL_FILES = {k: SIZES.get(k) for k in OPTIONAL_FILES}
-DISK_GB = 1 if ms.SMOKE else 300  # compressed data cache of deformed_abc_v2 (~40 % of the plain one), with room
+DISK_GB = 1 if ms.SMOKE else 300  # compressed data caches (~40 % of the plain files), with room
 RAMP_S = 5 if ms.SMOKE else 180   # at most one start per card in this time
 BROKEN_GPUS = ()       # cards never used unless --gpus names them, node numbering (PCI order)
 NODE_CARDS = 8
@@ -79,11 +84,19 @@ OLD_TAG = b'b300_hp'        # the round this one replaces: kill_all.sh ends its 
 OLD_CACHES = ('../../output/ucae/b300_hp/cache', '../../output/ucae/b300_dabc2/cache')
 
 
+def files_of(node):
+    """{file: size or None} a node needs: the training files of its jobs (node 137 = make_sweep.ALL_NODE also those of `all`) and the test
+    file of every needed set."""
+    train = ms.TRAIN_ALL if node == ms.ALL_NODE else (ms.TRAIN,)
+    names = [f'{t}.h5' for t in train] + [f'{stem}_infer.h5' for stem, _, needed in ms.SETS.values() if needed]
+    return {n: None if ms.SMOKE else SIZES.get(n) for n in names}
+
+
 def jobs_of(node):
-    """[{job, node, kind, dir, after}] in start order (make_sweep.jobs_of): kind s1 / s2; the stage-2 jobs wait for
-    `base` (their frozen encoder)."""
-    return [dict(job=j, node=node, kind=kind, dir=CONF / 'jobs' / j, after='base' if kind == 's2' else None)
-            for j, kind in ms.jobs_of(node)]
+    """[{job, node, kind, dir, after}] in start order (make_sweep.jobs_of): kind s1 / s2; a stage-2 job waits for
+    the stage-1 job `after` (its frozen encoder: `base` on node 135, `d256` on node 136, `all` on node 137)."""
+    return [dict(job=j, node=node, kind=kind, dir=CONF / 'jobs' / j, after=after)
+            for j, kind, after in ms.jobs_of(node)]
 
 
 def say(*a):
@@ -423,8 +436,9 @@ def step(py, job, gpu, kind, s=None):
 
 
 def prepare_cache(py, node, workers):
-    """Both splits of deformed_abc_v2 at once (the compressed cache, make_sweep: cache_compress)."""
-    cfg = train_cfg(dict(dir=CONF / 'jobs' / 'base'))
+    """Both splits of the node's training files at once (the compressed cache, make_sweep: cache_compress): node 137
+    from the config of `all` (seven files, Deformed-ABC v2 among them), nodes 135 and 136 from `base`."""
+    cfg = train_cfg(dict(dir=CONF / 'jobs' / ('all' if node == ms.ALL_NODE else 'base')))
     set_status('_cache', state='building', err='')
     say(f'data cache: building with {workers} processes per split (seconds if it exists already)')
     rc, logs = {}, {s: RUN / 'logs' / f'cache_{s}.log' for s in ('infer', 'train')}
@@ -459,10 +473,11 @@ def run_queue(py, jobs, gpus, slots, gate):
     def ready(j):
         if j['after'] is None:
             return True
-        if trained(by_name['base']):           # node 135: the stage-2 jobs wait for their encoder
+        enc = j['after']                       # a stage-2 job waits for its encoder
+        if trained(by_name[enc]):
             return True
-        if 'base' in failed or ('base' not in names and 'base' not in running):
-            give_up(j, 'base not trained')
+        if enc in failed or (enc not in names and enc not in running):
+            give_up(j, f'{enc} not trained')
         return False
 
     def take(gpu):
@@ -518,9 +533,9 @@ def run_queue(py, jobs, gpus, slots, gate):
     for j in jobs:
         if not scored(j):
             set_status(key(j), state='queued', err='')
-    # The jobs are in order of length. First round of slots: one job per card, cards in order, so the longest jobs
-    # each get a card. Every further round starts after the cards' ramp time and walks the cards backwards, so the
-    # shortest jobs share a card with the longest ones last (and the longest job with the fewest others).
+    # The jobs are in start order (shortest first, the node's stage-2 encoder before all). First round of slots: one
+    # job per card, cards in order; every further round starts after the cards' ramp time and walks the cards
+    # backwards. A free slot takes the first job that is ready (a stage-2 job once its encoder is trained).
     ts = [threading.Thread(target=slot, args=(g, 5.0 * i + k * (RAMP_S + 20.0)))
           for k in range(slots) for i, g in enumerate(gpus if k == 0 else gpus[::-1])]
     [t.start() for t in ts]
@@ -569,7 +584,7 @@ def checks(py, node, jobs):
             '(bash configs/UCAE/b300_fit/kill_all.sh ends it too)')
     print('2. data files')
     bad = []
-    for name, size in FILES.items():
+    for name, size in files_of(node).items():
         p = DATA / name
         if not p.exists():
             print(f'  MISSING  {p}')
@@ -622,14 +637,14 @@ def checks(py, node, jobs):
     print('  ' + '\n  '.join(x for x in lines if x.startswith('card ')))
     if r.returncode or seen != len(gpus):
         die(f'{seen} of the cards {gpus} answer: {r.stdout[-600:]}')
-    print("5. UCAE config validator on every config of this node's jobs (C: written after A, checked then)")
-    cfgs = [c for j in jobs if j['after'] != 'A' for c in [train_cfg(j)] + [score_cfg(j, s) for s in SETS]]
+    print("5. UCAE config validator on every config of this node's jobs")
+    cfgs = [c for j in jobs for c in [train_cfg(j)] + [score_cfg(j, s) for s in SETS]]
     r = tools(py, 'validate', *cfgs)
     fails = [x.strip() for x in r.stdout.splitlines() if x.strip().startswith('FAILED')]
     print(f"  {sum(x.strip().startswith('ok') for x in r.stdout.splitlines())} ok" + ''.join(f'\n  {x}' for x in fails))
     if r.returncode:
         die('a config fails the UCAE validator (above)')
-    first = next(j for j in jobs if j['after'] != 'A')
+    first = jobs[0]
     print(f"6. launcher --check of {first['job']} (the others are checked by the launcher when it starts them)")
     r = subprocess.run([sys.executable, '-B', 'AI_CAE4ALL_main.py', '--python', py, '--config', str(train_cfg(first)),
                         '--check'], cwd=str(REPO), env=environment(gpus[0]), stdout=subprocess.PIPE,
@@ -735,7 +750,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('node', nargs='?', choices=ms.NODES)
     ap.add_argument('--gpus')
-    ap.add_argument('--slots', type=int, default=3)
+    ap.add_argument('--slots', type=int, default=2)
     ap.add_argument('--gate', type=float, default=60.0)
     ap.add_argument('--jobs')
     ap.add_argument('--cache-workers', type=int, default=max(1, min(48, (os.cpu_count() or 2) * 3 // 8)))
@@ -753,7 +768,7 @@ def main():
         try:
             node = (RUN / 'node').read_text().strip()
         except OSError:
-            die('give the node: run.py 135 | run.py 136 (or run_135.sh / run_136.sh)')
+            die('give the node: run.py 135 | 136 | 137 (or run_135.sh / run_136.sh / run_137.sh)')
     every = jobs_of(node)
     known = {j['job'] for j in every}
     if ARGS.jobs and set(ARGS.jobs.split(',')) - known:

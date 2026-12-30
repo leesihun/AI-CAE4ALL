@@ -1,0 +1,20 @@
+% b300_fit all_ab_w256b1: stage 2 on the seven training files, ab_upt on the frozen `all`, width 256 (4 heads), batch 1, 10 epochs (written by configs/UCAE/b300_fit/make_sweep.py; edit that, not this file) - scoring on shell_v2_infer.h5
+% stage 2 - prediction error of encoder -> processor -> decoder on every <file>_infer.h5 (processor: ab_upt).
+% Needs the checkpoint of config_train_ab_upt_ucae.txt (it holds the frozen encoder-decoder too).
+% Writes results.json and summary.txt: table A predicted, and the same table only encoded + decoded (floor).
+
+model                  ucae
+mode                   predict
+gpu_ids                0
+dataset_dir            ../../dataset/foundation_model/structural/static
+datasets               shell_v2
+cache_dir              ../../output/ucae/b300_fit/cache
+use_data_cache         False
+modelpath              ../../output/ucae/b300_fit/all_ab_w256b1/model.pth
+inference_output_dir   ../../output/ucae/b300_fit/all_ab_w256b1/predict_sh
+infer_max_analyses     0       # 0 = all validation analyses
+infer_max_times        10      # evenly spaced steps per analysis (a static analysis has one)
+infer_chunk_size       131072
+
+% added by b300_fit/make_sweep.py
+channels               displacement_x, displacement_y, displacement_z, stress_xx, stress_yy, stress_zz, stress_xy, stress_yz, stress_zx, strain_xx, strain_yy, strain_zz, strain_xy, strain_yz, strain_zx, equivalent_plastic_strain, von_mises_stress, prescribed_displacement_x, prescribed_displacement_y, prescribed_displacement_z, traction_x, traction_y, traction_z, body_acceleration_x, body_acceleration_y, body_acceleration_z, temperature_change, time_step, youngs_modulus, poisson_ratio, thermal_expansion, density, rayleigh_alpha, rayleigh_beta, yield_strength, hardening_modulus, hyperelastic_c10, hyperelastic_d1, friction_coefficient, node_area, node_volume

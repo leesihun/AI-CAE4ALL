@@ -8,8 +8,8 @@
 Per job, in the block: `<name> g<gap> <one number per test set> <h>h <G>G`.
   test-set numbers  relative L2 of table A (displacement, stress, strain) reconstructed, in %, with the decoded mean
                     and scale; an analysis's value = mean over the table's channels, MEDIAN over the set's analyses.
-                    Order (the head line repeats it): dabc st hw own cad thi sh ben = the <name>_infer.h5 of
-                    deformed_abc_v2, static, openhw_v2, own158_v2, cadfs_v2, thingi10k_v2, shell_v2 (shared
+                    Order (the head line repeats it): dabc st hw own cad thi djb sh ben = the <name>_infer.h5 of
+                    deformed_abc_v2, static, openhw_v2, own158_v2, cadfs_v2, thingi10k_v2, deepjeb_3d, shell_v2 (shared
                     channels), bendfm_v2. Two significant digits, a leading 0 left out (.58 = 0.58 %).
   g                 error on new analyses / error on training analyses at the last validation (the relative L2
                     behind the physical-value loss of table A; stage 1: 512 fixed analyses of deformed_abc_v2_infer.h5
@@ -18,7 +18,8 @@ Per job, in the block: `<name> g<gap> <one number per test set> <h>h <G>G`.
                     the training set better than new shapes (more data helps).
 
     UCAE fit <node> <date> | done D/N run R F<failures> | mps <on|off> | left ~<h>h | <order of the sets>
-    node 136: one line per stage-1 group (make_sweep.A_GROUPS: ep, bat, size)
+    node 136: the lines ep and size, then  d256 s2: ab_w128b1 ... | ...
+    node 137: the lines bat and all, then  all s2: ab_w128b1 ... | ...
     node 135: base: ..., the line `ref: ...`, then one line per processor  ab: w128b1 ... | tr: b1 ... | hm: b1 ...
 
   <h>h <G>G         hours of the training (setup + every epoch's training and validation) and its peak GPU memory
@@ -220,6 +221,10 @@ def block(node):
         mine = [by_name[ms.b_name(core, a)] for a in ms.b_arms(core) if ms.b_name(core, a) in by_name]
         if mine:
             lines.append(f'{core}: ' + ' | '.join(one(j, j['job'][len(core) + 1:]) for j in mine))
+    enc, arms = ms.STAGE2[node]
+    mine = [by_name[ms.s2_name(enc, c, a)] for c, a in arms if enc != 'base' and ms.s2_name(enc, c, a) in by_name]
+    if mine:                                                          # nodes 136 / 137: stage 2 on `d256` / `all`
+        lines.append(f'{enc} s2: ' + ' | '.join(one(j, j['job'][len(enc) + 1:]) for j in mine))
     lines.append('========================')
     return '\n'.join(lines)
 
@@ -259,7 +264,7 @@ def this_node():
     try:
         return (RUN / 'node').read_text().strip()
     except OSError:
-        sys.exit('no run command was given on this node yet (or say: brief.py 135 | brief.py 136)')
+        sys.exit('no run command was given on this node yet (or say: brief.py 135 | 136 | 137)')
 
 
 if __name__ == '__main__':

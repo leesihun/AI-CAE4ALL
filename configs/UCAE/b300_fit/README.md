@@ -1,4 +1,4 @@
-# b300_fit: the first UCAE hyperparameter sweep (B300, both nodes)
+# b300_fit: the first UCAE hyperparameter sweep (B300, nodes 135, 136, 137)
 
 Stage 1 (encoder + decoder) and stage 2 (processor between the frozen encoder and decoder), trained on
 `deformed_abc_v2.h5` alone (the file with `node_area` / `node_volume`, 63,992 analyses after the merge of
@@ -8,10 +8,29 @@ undertrained, can larger batches fill the cards without losing accuracy, is the 
 earlier round `b300_hp` are kept as references. Every job records its time and GPU memory. This round replaces
 `b300_hp` (configs removed; copies in `output/ucae/archive/configs_b300_hp_20261229/` on the local PC).
 
-| node | jobs |
-| --- | --- |
-| 136 | stage 1: 14 (groups `ep`, `bat`, `size`) |
-| 135 | stage 1 `base` (the encoder of stage 2; the nodes share no storage) + 7 references (`ref`), then stage 2: 14 |
+Beside it, group `all`: the stage-1 `base` recipe trained on **seven finished training files**
+(`deformed_abc_v2`, `static`, `openhw_v2`, `own158_v2`, `cadfs_v2`, `thingi10k_v2`, `deepjeb_3d`), also at width
+256 (`all_d256`), then four stage-2 runs on the encoder of `all` (`all_ab_w128b1`, `all_ab_w256b1`, `all_tr_b1`,
+`all_hm_b1`: each processor's own recipe, batch 1, 10 epochs, same files; HI-MGN recomputes its activations,
+DeepJEB 3D analyses have 240k-980k nodes). Same test sets, so `all` against `base` says what the other files add,
+`all_d256` against `all` whether more data wants a larger model. `bendfm_v2.h5` is left out (user 12-31; its `_infer.h5`
+is still a test set), `shell_v2` too (not final on 2026-12-31). And the same four stage-2 runs on the encoder of `d256` (`d256_*`, Deformed-ABC v2): does a better
+encoder give a better processor?
+
+The goal is every job trained to its end; nothing is cut for time. 24 cards, **two jobs per card, shortest job
+first** (the encoder of a node's stage-2 jobs before everything else). The nodes share no storage.
+
+| node | jobs | training files |
+| --- | --- | --- |
+| 135 | 22: stage 1 `base` (the encoder of its stage 2) + 7 references (`ref`), then stage 2 on `base`: 14 | Deformed-ABC v2 |
+| 136 | 14: stage 1 groups `ep` (6) and `size` (4), then stage 2 on `d256`: 4 | Deformed-ABC v2 |
+| 137 | 10: stage 1 groups `all` (`all`, `all_d256`) and `bat` (4), then stage 2 on `all`: 4 | seven |
+
+At most 2 jobs per card = 16 per node at the same time. Everything of `all` is on 137 (user 12-31), so only 137
+needs every training file; `bat` went with it so that 136 and 137 have about the same work.
+
+Node 135 has more jobs than its 16 slots, but its stage-2 jobs wait for `base` while `base` and `ref` train (8 jobs);
+after that 14-15 run at once.
 
 ## The bases
 
@@ -24,7 +43,7 @@ earlier round `b300_hp` are kept as references. Every job records its time and G
 | epochs | 100 | 10 | 10 | 10 |
 | optimizer steps | 400k | 640k | 640k | 640k |
 
-Stage 2 freezes the encoder and decoder of node 135's `base`. All runs: bf16 autocast, the frozen encoder compiled.
+Stage 2 freezes the encoder and decoder of node 135's `base` (`d256_*` on node 136: of `d256`; `all_*` on 137: of `all`). All runs: bf16 autocast, the frozen encoder compiled.
 
 ## Jobs: `b300_hp` and this round side by side
 
@@ -36,8 +55,9 @@ Stage 1 (each arm one change from `base`):
 | undertrained? | `e50`, `e200` | `e50`, `e200`, `e400` | 200k / 800k / 1.6M | 50 / 200 / 400 |
 | larger batch at the steps of base | `B1`, `B8`, `B32` (same epochs) | `b32` (batch 32, 200 epochs, lr 0.0014), `b64` (batch 64, 400 epochs, lr 0.002), `b64lr1` (lr 0.001), `b64lr4` (lr 0.004) | 400k | 200 / 400 |
 | model size | `L12`, `L16`, `L8M4`, `L4M8`, `h8`, `h32` | `d64`, `d256` (lr 0.0005), `L4`, `L12` | 400k | 100 |
+| seven training files | - | `all`, `all_d256` (width 256, lr 0.0005) | ~920k | 100 |
 | references (`ref`, node 135) | `lr4`, `wd5`, `ell1`, `ell100`, `kl10`, `kl4`, `c.3`, `c3`, `n2k` | `ell1`, `ell100` (scale term 10 -> 1, 100), `kl10`, `kl4` (KL 1e-6 -> 1e-10, 1e-4), `c.3`, `c3` (consistency 1 -> 0.3, 3), `n2k` (nodes per sample 512 -> 2048) | 400k | 100 |
-| total | 23 | 21 (`base` on both nodes) | | |
+| total | 23 | 24 (`base` on 135 and 136) | | |
 
 Stage 2 (per processor):
 
@@ -48,8 +68,8 @@ Stage 2 (per processor):
 | undertrained? | `e5`, `e20` | read from `b8` / `b32` (their 10 kept copies) | | |
 | lr, width | `lr.5`, `lr2`, `w.5`, `w2` | ab_upt widths 128 and 256 instead | | |
 | transolver slices | `sl32`, `sl128` | `sl32`, `sl128` (batch 1) | 640k | 10 |
-| C (on the best stage-1 encoder) | 3 | none (next round, once stage 1 is read) | | |
-| total | 29 + 3 | 14 (ab_upt 6, transolver 5, HI-MGN 3) | | |
+| C (on another stage-1 encoder) | 3 (on the best) | `b1` of each processor on `all` and on `d256` (`all_*`, `d256_*`) | 640k / ~1.5M on `all` | 10 |
+| total | 29 + 3 | 14 + 4 + 4 |
 
 A batch of several analyses goes through the encoder, the processor and the decoder **together** (one call each;
 `methods/UCAE` `model/stage2.StepBatch`): the same loss and gradients as one analysis at a time, more work per GPU
@@ -59,9 +79,9 @@ validations in stage 2 and 20 in stage 1, 10 kept model copies (`model_ep<N>.pth
 config from `configs/UCAE/structural/` and `configs/UCAE/stage2/`; edit it and run it again rather than editing a
 config.
 
-**Cost.** `b64*` and `e400` see the data 4 times as often as `base`; stage 2 `b32` 32 times as often as `b1`. How
-much of that the larger batches win back is not known before the first epochs: `brief.py --jobs` shows minutes per
-epoch then, and a job that is too long can be left out (`--jobs`).
+**Cost.** `b64*` and `e400` see the data 4 times as often as `base`; stage 2 `b32` 32 times as often as `b1`;
+`all` and its stage 2 read ~2.3 times the data of `base` (by file size). How much of that the larger batches win
+back is seen after the first epochs (`brief.py --jobs`: minutes per epoch). Every job runs to its end.
 
 ## How the result is read
 
@@ -90,7 +110,7 @@ shows scoring time and memory.
 
 ## Test sets: one number each
 
-Order of the numbers: `dabc st hw own cad thi sh ben`.
+Order of the numbers: `dabc st hw own cad thi djb sh ben`.
 
 | short | file | needed | read |
 | --- | --- | --- | --- |
@@ -100,36 +120,46 @@ Order of the numbers: `dabc st hw own cad thi sh ben`.
 | `own` | `own158_v2_infer.h5` | yes | file |
 | `cad` | `cadfs_v2_infer.h5` | yes | file |
 | `thi` | `thingi10k_v2_infer.h5` | yes | file |
+| `djb` | `deepjeb_3d_infer.h5` | yes | file (tet4 volume, 240k-980k nodes per analysis) |
 | `sh` | `shell_v2_infer.h5` | when there | file, on the channels shared with the solid files |
-| `ben` | `bendfm_v2_infer.h5` | when there | file |
+| `ben` | `bendfm_v2_infer.h5` | yes | file |
 
 The number: relative L2 error of table A (displacement, stress, strain) in %, decoded and denormalized, mean over
 the channels of an analysis, median over the analyses. Stage 1 = reconstruction, stage 2 = prediction of the loaded
-state from the unloaded one. A node without `sh` / `ben` prints `-`; copy the file later and run the same command
+state from the unloaded one. A node without `sh` prints `-`; copy the file later and run the same command
 again, and every finished job is scored on it.
 
 ## Before the first start
 
-1. `bash configs/UCAE/b300_hp/kill_all.sh` on both nodes **before** `git pull` (the pull removes that folder;
+1. `bash configs/UCAE/b300_hp/kill_all.sh` on 135 and 136 **before** `git pull` (the pull removes that folder;
    afterwards `bash configs/UCAE/b300_fit/kill_all.sh` ends `b300_hp` leftovers too). Then `git pull`.
-2. Data (not in git), all in `dataset/foundation_model/structural/static/` (the layout of `F:\CAE_datasets`), on
-   both nodes:
+2. Data (not in git), all in `dataset/foundation_model/structural/static/` (the layout of `F:\CAE_datasets`). Every
+   node needs `deformed_abc_v2.h5` and every `_infer.h5`; node 137 also six other training files (group
+   `all`). `run.py` checks each size (`SIZES`):
 
-| file | bytes |
-| --- | --- |
-| `deformed_abc_v2.h5` | set in `run.py` `SIZES` when the data session freezes the file (~138 GB) |
-| `deformed_abc_v2_infer.h5` | same (~14 GB) |
-| `static_infer.h5` | 1,312,794,925 |
-| `openhw_v2_infer.h5` | 204,304,563 |
-| `own158_v2_infer.h5` | 3,661,845,443 |
-| `cadfs_v2_infer.h5` | 4,741,275,601 |
-| `thingi10k_v2_infer.h5` | 2,475,887,999 |
-| `shell_v2_infer.h5`, `bendfm_v2_infer.h5` | later, when final |
+| file | bytes | node |
+| --- | --- | --- |
+| `deformed_abc_v2.h5` | 148,656,633,311 | all |
+| `deformed_abc_v2_infer.h5` | 15,630,777,153 | all |
+| `static.h5` | 10,723,032,964 | 137 |
+| `openhw_v2.h5` | 2,801,015,091 | 137 |
+| `own158_v2.h5` | 33,619,871,996 | 137 |
+| `cadfs_v2.h5` | 42,129,299,664 | 137 |
+| `thingi10k_v2.h5` | 22,308,739,148 | 137 |
+| `deepjeb_3d.h5` | 86,117,537,486 | 137 |
+| `static_infer.h5` | 1,312,794,925 | all |
+| `openhw_v2_infer.h5` | 204,304,563 | all |
+| `own158_v2_infer.h5` | 3,661,845,443 | all |
+| `cadfs_v2_infer.h5` | 4,741,275,601 | all |
+| `thingi10k_v2_infer.h5` | 2,475,887,999 | all |
+| `deepjeb_3d_infer.h5` | 22,229,730,758 | all |
+| `bendfm_v2_infer.h5` | 12,469,328,703 | all |
+| `shell_v2_infer.h5` | later, when final (~01-01) | all |
 
    The `deformed_abc_v2*.h5` of the earlier rounds (86.5 GB, without `node_area`) are a different file with the same
    name: the size check refuses them.
 3. Disk: each node writes its own data cache, compressed, under `output/ucae/b300_fit/cache` (about 40 % of a plain
-   cache; up to ~300 GB with room to spare). The caches of the earlier rounds are not used:
+   cache; up to ~300 GB with room to spare on nodes 135 and 136, ~700 GB on node 137, which caches seven files). The caches of the earlier rounds are not used:
    `rm -rf output/ucae/b300_hp/cache output/ucae/b300_dabc2/cache` frees ~350 GB on a node. When every job of the
    node is trained and scored, the runner deletes `b300_fit/cache` (`--keep-cache` keeps it).
 
@@ -137,9 +167,10 @@ again, and every finished job is scored on it.
 
 ```bash
 bash configs/UCAE/b300_fit/run_136.sh --check   # checks only (also tries MPS), nothing started
-bash configs/UCAE/b300_fit/run_136.sh           # node 136: checks, data cache, stage 1, in the background
-bash configs/UCAE/b300_fit/run_135.sh           # node 135: checks, data cache, base + ref, then stage 2
-bash configs/UCAE/b300_fit/kill_all.sh          # either node: ends everything of this round (and of b300_hp) there
+bash configs/UCAE/b300_fit/run_135.sh           # node 135: checks, data cache, base + ref, then stage 2 on base
+bash configs/UCAE/b300_fit/run_136.sh           # node 136: checks, data cache, ep + size, then d256_* stage 2
+bash configs/UCAE/b300_fit/run_137.sh           # node 137: checks, data cache, all + all_d256 + bat, then all_* stage 2
+bash configs/UCAE/b300_fit/kill_all.sh          # any node: ends everything of this round (and of b300_hp) there
 python3 configs/UCAE/b300_fit/brief.py          # the block to type back, at any time
 python3 configs/UCAE/b300_fit/brief.py --jobs   # on the screen: state, card, epoch, min/epoch, hours, GiB, errors
 ```
@@ -152,7 +183,8 @@ the round runs without it (`--no-mps` skips the attempt). The head line of the b
 A fatal GPU error in one job can end the other jobs of the node under MPS; the runner starts the daemon again and
 tries the jobs again (they resume). Not tested on a real MPS node before this round: the first `--check` is the test.
 
-Up to 3 jobs per card on all 8 cards. The jobs start longest first. A job starts on a card only while it has 60 GiB
+Up to 2 jobs per card on all 8 cards. The jobs start shortest first (the encoder of the node's stage-2 jobs before
+everything else; a stage-2 job when its encoder is trained). A job starts on a card only while it has 60 GiB
 free, at most one per card every 3 minutes (`--slots`, `--gate`). The same command again is always right: finished
 work is skipped, a cut-off training resumes (at most ~15 min lost), failed work is tried again. `--stop` starts
 nothing new; `--jobs base,e400` runs a part. Logs: `output/ucae/b300_fit/_runner/` (`run.log`,
@@ -161,14 +193,21 @@ nothing new; `--jobs base,e400` runs a part. Logs: `output/ucae/b300_fit/_runner
 ## What to type back
 
 ```
-UCAE fit 136 01-02 10:00 | done 14/14 run 0 F0 | mps on | left ~0h | g dabc st hw own cad thi sh ben
-ep: base g1.1 1.2 .58 .91 1.4 1.3 1.6 - - 9.1h 41G | s1 ... | s2 ... | e50 ... | e200 ... | e400 ...
-bat: b32 ... | b64 ... | b64lr1 ... | b64lr4 ...
+UCAE fit 136 01-03 10:00 | done 14/14 run 0 F0 | mps on | left ~0h | g dabc st hw own cad thi djb sh ben
+ep: base g1.1 1.2 .58 .91 1.4 1.3 1.6 1.9 - - 9.1h 41G | s1 ... | s2 ... | e50 ... | e200 ... | e400 ...
 size: d64 ... | d256 ... | L4 ... | L12 ...
+d256 s2: ab_w128b1 ... | ab_w256b1 ... | tr_b1 ... | hm_b1 ...
 ```
 
 ```
-UCAE fit 135 01-08 10:00 | done 22/22 run 0 F0 | mps on | left ~0h | g dabc st hw own cad thi sh ben
+UCAE fit 137 01-03 10:00 | done 10/10 run 0 F0 | mps on | left ~0h | g dabc st hw own cad thi djb sh ben
+bat: b32 ... | b64 ... | b64lr1 ... | b64lr4 ...
+all: all ... | all_d256 ...
+all s2: ab_w128b1 ... | ab_w256b1 ... | tr_b1 ... | hm_b1 ...
+```
+
+```
+UCAE fit 135 01-08 10:00 | done 22/22 run 0 F0 | mps on | left ~0h | g dabc st hw own cad thi djb sh ben
 base: base g1.1 ...
 ref: ell1 ... | ell100 ... | kl10 ... | kl4 ... | c.3 ... | c3 ... | n2k ...
 ab: w128b1 ... | w128b8 ... | w128b32 ... | w256b1 ... | w256b8 ... | w256b32 ...

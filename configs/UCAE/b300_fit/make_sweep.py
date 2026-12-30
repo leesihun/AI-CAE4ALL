@@ -9,7 +9,10 @@ Round (README.md), the first hyperparameter sweep of UCAE on B300 (user 2026-12-
 analyses after the merge of 2026-12-30); one epoch = one pass over them. Every model is scored on the
 <name>_infer.h5 of every structural static dataset (SETS).
 
-  A  stage 1 (encoder + decoder), node 136 (group `ref` on node 135, beside its `base`): base = configs/UCAE/structural
+  Nodes (NODE_GROUPS, STAGE2; user 2026-12-30: 24 cards, two jobs per card, shortest first): 135 = base, ref, then B;
+  136 = ep, size, then stage 2 on `d256` (does a better encoder give a better processor?); 137 = all (seven
+  training files, also at width 256; user 12-31: "all은 일단 137로 몰아둬"), bat, then stage 2 on `all`.
+  A  stage 1 (encoder + decoder): base = configs/UCAE/structural
      (the s17_best recipe: width 128, blocks 8/8, lr 0.001, bf16 + torch.compile, 512 random nodes per sample) at 100
      epochs of 16 samples per step; seeds, epochs, larger batches at the optimizer steps of base, model size, and
      seven arms of b300_hp as references (A_JOBS, groups A_GROUPS).
@@ -32,6 +35,11 @@ OUT = os.environ.get('FIT_OUT', '../../output/ucae/b300_fit')               # pa
 DATA = os.environ.get('FIT_DATA', '../../dataset/foundation_model/structural/static')
 TRAIN = 'deformed_abc_v2'
 ENCODER_B = f'{OUT}/base/model.pth'                    # B's frozen encoder: `base`, trained on node 135 too
+# group `all` (node 137 = ALL_NODE; user 2026-12-30 "다른 모든 데이터셋에 대해 훈련하는 것도"): the training files of every
+# finished structural static dataset together (one epoch = one pass over all their analyses). Not in it: bendfm_v2
+# (user 12-31 "bendfm_v2.h5은 빼자"; its _infer.h5 is still a test set) and shell_v2 (not final when written).
+TRAIN_ALL = ('deformed_abc_v2', 'static', 'openhw_v2', 'own158_v2', 'cadfs_v2', 'thingi10k_v2', 'deepjeb_3d')
+ENCODER_ALL = f'{OUT}/all/model.pth'
 
 # test sets: short name -> (file stem, extra keys, needed), in the order of the typed-back numbers. Only
 # deformed_abc_v2 trains; its own inference split is read from the data cache, the others straight from their
@@ -52,8 +60,9 @@ SETS = {
     'own': ('own158_v2', {'use_data_cache': 'False'}, True),
     'cad': ('cadfs_v2', {'use_data_cache': 'False'}, True),
     'thi': ('thingi10k_v2', {'use_data_cache': 'False'}, True),
+    'djb': ('deepjeb_3d', {'use_data_cache': 'False'}, True),        # tet4 volume, 240k-980k nodes
     'sh': ('shell_v2', {'use_data_cache': 'False', 'channels': ', '.join(SHELL_CHANNELS)}, False),
-    'ben': ('bendfm_v2', {'use_data_cache': 'False'}, False),
+    'ben': ('bendfm_v2', {'use_data_cache': 'False'}, True),         # final 12-31 07:54
 }
 DATA_KEYS = dict(dataset_dir=DATA, datasets=TRAIN, cache_dir=f'{OUT}/cache', use_data_cache='True',
                  cache_compress='True', progress_minutes='10')
@@ -86,7 +95,7 @@ def lr_for(batch, base_lr=0.001, base_batch=16):
     return round(base_lr * (batch / base_batch) ** 0.5, 6)
 
 
-# arm: (group, cost in units of `base` (start order only, longest first), what it changes, keys, also in b300_hp)
+# arm: (group, cost in units of `base` (start order only, shortest first), what it changes, keys, also in b300_hp)
 # Every arm that changes the batch also changes the epochs so that the number of optimizer steps stays that of base
 # (user 2026-12-30: a larger batch at the same epochs would also mean 4x fewer steps).
 A_JOBS = {
@@ -116,8 +125,13 @@ A_JOBS = {
     'c.3': ('ref', 1, 'consistency 1 -> 0.3', recipe(consistency_weight='0.3'), True),
     'c3': ('ref', 1, 'consistency 1 -> 3', recipe(consistency_weight='3.0'), True),
     'n2k': ('ref', 4, 'nodes per sample 512 -> 2048', recipe(max_nodes=2048), True),
+    # ---- all: every finished training file, not Deformed-ABC alone (node 137, with stage 2 on it: ALL_B) ----
+    'all': ('all', 2.3, 'trained on seven training files (Deformed-ABC v2, static, openhw_v2, own158_v2, cadfs_v2, '
+            'thingi10k_v2, deepjeb_3d)', recipe(datasets=', '.join(TRAIN_ALL)), False),
+    'all_d256': ('all', 5, 'the seven training files of all, width 128 -> 256, lr 0.0005 (more data, larger model)',
+                 recipe(lr=0.0005, latent_dim=256, datasets=', '.join(TRAIN_ALL)), False),
 }
-A_GROUPS = ('ep', 'bat', 'size', 'ref')
+A_GROUPS = ('ep', 'bat', 'size', 'ref', 'all')
 
 # ---- B: stage 2 -------------------------------------------------------------------------------------------------
 # Per processor its own method's recipe at batch 1 for 10 epochs (640k optimizer steps), and batch 8 / 32 at the
@@ -173,25 +187,44 @@ def b_arms(core):
     return arms
 
 
-NODES = {'136': 'A', '135': 'base, ref, then B'}
-# Stage-1 groups trained on node 135 instead of 136: they run there while `base` trains (the B jobs wait for it
-# anyway), so cards idle less on 135 and node 136 has fewer jobs.
-A_ON_135 = ('ref',)
+# Stage 2 on another encoder: every processor at its own recipe (batch 1, 10 epochs). On `all` (node 137) trained on
+# the same seven files, HI-MGN recomputing its activations (DeepJEB 3D analyses have up to 980k nodes); on `d256`
+# (node 136) on Deformed-ABC v2 like B.
+ALL_B = (('ab', 'w128b1'), ('ab', 'w256b1'), ('tr', 'b1'), ('hm', 'b1'))
+
+NODES = {'135': 'base, ref, then stage 2 on base', '136': 'ep, size, then stage 2 on d256',
+         '137': 'all, all_d256, bat, then stage 2 on all'}
+ALL_NODE = '137'                                       # the node with every training file (group all)
+# stage-1 groups per node (`base` also on 135: the encoder of B; the nodes share no storage) and stage 2 per node:
+# (encoder job, [(core, arm)]). Node 135 runs `ref` while its `base` trains (the B jobs wait for it anyway).
+NODE_GROUPS = {'135': ('ref',), '136': ('ep', 'size'), '137': ('all', 'bat')}
+STAGE2 = {'135': ('base', [(c, a) for c in CORES for a in b_arms(c)]), '136': ('d256', list(ALL_B)),
+          '137': ('all', list(ALL_B))}
 
 
 def b_name(core, arm):
     return f'{core}_{arm}'
 
 
+def s2_name(enc, core, arm):
+    """Job name of a stage-2 job on encoder `enc`: <core>_<arm> on base (B), <enc>_<core>_<arm> otherwise."""
+    return b_name(core, arm) if enc == 'base' else f'{enc}_{core}_{arm}'
+
+
+def all_name(core, arm):
+    return s2_name('all', core, arm)
+
+
 def jobs_of(node):
-    """[(job, kind)] of a node in start order: kind s1 (stage 1), s2 (stage 2 after `base`)."""
-    a = sorted(A_JOBS, key=lambda j: (-A_JOBS[j][1], list(A_JOBS).index(j)))
-    if node == '136':
-        return [(j, 's1') for j in a if A_JOBS[j][0] not in A_ON_135]
-    b = [(core, arm, cost) for core in CORES for arm, (_, _, cost) in b_arms(core).items()]
-    b.sort(key=lambda x: -x[2])
-    return ([('base', 's1')] + [(j, 's1') for j in a if A_JOBS[j][0] in A_ON_135]
-            + [(b_name(c, arm), 's2') for c, arm, _ in b])
+    """[(job, kind, after)] of a node in start order: kind s1 (stage 1) or s2 (stage 2), after = the stage-1 job whose
+    frozen encoder a stage-2 job needs (None for stage 1). Shortest first (user 2026-12-30), the encoder of the node's
+    stage-2 jobs before everything else; the runner starts the first job that is ready."""
+    s1 = [(j, 's1', None, A_JOBS[j][1]) for j in A_JOBS
+          if A_JOBS[j][0] in NODE_GROUPS[node] or (node == '135' and j == 'base')]
+    enc, arms = STAGE2[node]
+    s2 = [(s2_name(enc, c, a), 's2', enc, b_arms(c)[a][2]) for c, a in arms]
+    order = sorted(enumerate(s1 + s2), key=lambda ix: (ix[1][0] != enc, ix[1][3], ix[0]))
+    return [(j, kind, after) for _, (j, kind, after, _) in order]
 
 
 # ---- writing ----------------------------------------------------------------------------------------------------
@@ -228,7 +261,8 @@ def score_keys(short, run, kind):
 def a_job(arm):
     """{config name: text} of stage-1 job <arm>."""
     run = f'{OUT}/{arm}'
-    head = (f'% b300_fit {arm}: stage 1 on Deformed-ABC v2, {A_JOBS[arm][2]} '
+    data = 'the seven training files' if A_JOBS[arm][0] == 'all' else 'Deformed-ABC v2'
+    head = (f'% b300_fit {arm}: stage 1 on {data}, {A_JOBS[arm][2]} '
             f'(written by configs/UCAE/b300_fit/make_sweep.py; edit that, not this file)')
     base = CONFIGS / 'structural'
     out = {'config_train.txt': rewrite(base / 'config_train_ucae.txt',
@@ -240,14 +274,14 @@ def a_job(arm):
     return out
 
 
-def b_job(core, arm, encoder, run, title):
+def b_job(core, arm, encoder, run, title, **more):
     """{config name: text} of a stage-2 job: processor CORES[core], arm `arm` (b_arms), frozen encoder `encoder`,
-    outputs in `run` (paths relative to methods/UCAE)."""
+    outputs in `run` (paths relative to methods/UCAE); `more` = further training keys (datasets of `all`)."""
     p = CORES[core]
     base = CONFIGS / 'stage2'
     head = f'% b300_fit {title} (written by configs/UCAE/b300_fit/make_sweep.py; edit that, not this file)'
     train = dict(b_arms(core)[arm][0], encoder_modelpath=encoder, modelpath=f'{run}/model.pth',
-                 log_file_dir=f'{run}/train.log')
+                 log_file_dir=f'{run}/train.log', **more)
     out = {'config_train.txt': rewrite(base / f'config_train_{p}_ucae.txt', train, head)}
     for short in SETS:
         out[f'score_{short}.txt'] = rewrite(base / f'config_predict_{p}_ucae.txt', score_keys(short, run, 'predict'),
@@ -269,11 +303,22 @@ def main():
             for name, text in texts.items():
                 write(HERE / 'jobs' / job / name, text)
                 n += 1
-    nb = sum(len(b_arms(c)) for c in CORES)
-    n135 = sum(v[0] in A_ON_135 for v in A_JOBS.values())
-    print(f'{n} configs written under {HERE}: stage 1 {len(A_JOBS)} jobs ({sum(v[4] for v in A_JOBS.values())} as '
-          f'in b300_hp; base on both nodes), stage 2 {nb} jobs; node 136: {len(A_JOBS) - n135}; node 135: base + '
-          f'{n135} + {nb} = {1 + n135 + nb}')
+    for enc, arms in (STAGE2['136'], STAGE2['137']):
+        for core, arm in arms:
+            job = s2_name(enc, core, arm)
+            if enc == 'all':
+                texts = b_job(core, arm, ENCODER_ALL, f'{OUT}/{job}',
+                              f'{job}: stage 2 on the seven training files, {CORES[core]} on the frozen `all`, '
+                              f'{b_arms(core)[arm][1]}', datasets=', '.join(TRAIN_ALL),
+                              **({'processor_checkpointing': 'True'} if core == 'hm' else {}))
+            else:
+                texts = b_job(core, arm, f'{OUT}/{enc}/model.pth', f'{OUT}/{job}',
+                              f'{job}: stage 2, {CORES[core]} on the frozen `{enc}`, {b_arms(core)[arm][1]}')
+            for name, text in texts.items():
+                write(HERE / 'jobs' / job / name, text)
+                n += 1
+    print(f'{n} configs written under {HERE}; jobs per node: '
+          + ', '.join(f'{node} {len(jobs_of(node))}' for node in NODES))
 
 
 if __name__ == '__main__':

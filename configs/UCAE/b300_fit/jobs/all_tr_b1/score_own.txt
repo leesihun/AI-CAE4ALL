@@ -1,0 +1,17 @@
+% b300_fit all_tr_b1: stage 2 on the seven training files, transolver on the frozen `all`, batch 1, 10 epochs, lr x 1 (written by configs/UCAE/b300_fit/make_sweep.py; edit that, not this file) - scoring on own158_v2_infer.h5
+% stage 2 - prediction error of encoder -> processor -> decoder on every <file>_infer.h5 (processor: transolver).
+% Needs the checkpoint of config_train_transolver_ucae.txt (it holds the frozen encoder-decoder too).
+% Writes results.json and summary.txt: table A predicted, and the same table only encoded + decoded (floor).
+
+model                  ucae
+mode                   predict
+gpu_ids                0
+dataset_dir            ../../dataset/foundation_model/structural/static
+datasets               own158_v2
+cache_dir              ../../output/ucae/b300_fit/cache
+use_data_cache         False
+modelpath              ../../output/ucae/b300_fit/all_tr_b1/model.pth
+inference_output_dir   ../../output/ucae/b300_fit/all_tr_b1/predict_own
+infer_max_analyses     0       # 0 = all validation analyses
+infer_max_times        10      # evenly spaced steps per analysis (a static analysis has one)
+infer_chunk_size       131072

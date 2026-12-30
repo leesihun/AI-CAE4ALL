@@ -8,8 +8,8 @@ seed-42 runs on aarl. Replaces `../gdo/` (surface graphs, 12-23).
 
 | command (from the repo root) | jobs | per card | data to copy | disk while running |
 | --- | --- | --- | --- | --- |
-| `bash configs/MeshGraphNets/hyperparameter_sweep/gdo_vol/run_bracket.sh` | 7 settings x 3 seeds = 21 | 3 | BRACKET_GB, 7 files | 60 GB |
-| `bash configs/MeshGraphNets/hyperparameter_sweep/gdo_vol/run_wheel.sh` | 4 settings x 3 seeds = 12 | 3 | WHEEL_GB, 7 files | 250 GB |
+| `bash configs/MeshGraphNets/hyperparameter_sweep/gdo_vol/run_bracket.sh` | 7 settings x 3 seeds = 21 | 3 | 27 GB, 7 files | 60 GB |
+| `bash configs/MeshGraphNets/hyperparameter_sweep/gdo_vol/run_wheel.sh` | 4 settings x 3 seeds = 12 | 3 | 62 GB, 7 files | 250 GB |
 
 The two commands are independent: one node or two, any order, also at the same time on
 different cards (`--gpus`).
@@ -19,7 +19,22 @@ different cards (`--gpus`).
 1. `git pull` on the node.
 2. Copy the data files into `dataset/deterministic/`. They are not in git.
 
-FILE_TABLE
+| file | bytes | md5 | used by |
+| --- | --- | --- | --- |
+| `ex10_deepjeb_vol.h5` | 1,196,332,128 | `092e6bbb0da404eea4ce937bccfa4c65` | bracket training |
+| `ex10_deepjeb_vol_fxcl.h5` | 4,075,130,454 | `c409fa78b409f2bd3a1e4e300291c987` | bracket training |
+| `ex10_deepjeb_vol_fxmx.h5` | 4,131,734,335 | `05b5aa2f00b38c1492b9c29b63e5b20f` | bracket training |
+| `ex10_deepjeb_vol_infer.h5` | 302,767,812 | `8f412dedef2471834ed7cb726ef6c64f` | bracket scoring |
+| `ex10_deepjeb_vol_infer_fxcl.h5` | 5,122,581,353 | `adfd20fd9096c67828575fb62f44e610` | bracket scoring |
+| `ex10_deepjeb_vol_infer_fxmx.h5` | 5,209,965,569 | `190da712e4cb68716c7d65040480978a` | bracket scoring |
+| `ex10_deepjeb_vol_fxboth.h5` | 7,010,709,676 | `f686f65502c95b4555bcd11badad3c46` | bracket training |
+| `ex11_deepwheel_vol.h5` | 2,479,657,883 | `113833feeeccb64dc038c7d7be98b724` | wheel training |
+| `ex11_deepwheel_vol_fxcl.h5` | 9,918,335,269 | `dcb694f5c766d4ef6cd855fdbe3c91e2` | wheel training |
+| `ex11_deepwheel_vol_fxmx.h5` | 9,998,853,065 | `48e69ed6ab6113321ec78cb78f185c63` | wheel training |
+| `ex11_deepwheel_vol_fxboth.h5` | 17,437,503,074 | `e815c021b30605fbf756fe662add67a8` | wheel training |
+| `ex11_deepwheel_vol_infer.h5` | 623,239,182 | `2e8422ad5c9304927688114c938f022b` | wheel scoring |
+| `ex11_deepwheel_vol_infer_fxcl.h5` | 10,594,787,062 | `e1afd041d9fd7dde586ff5a2c8a3e17e` | wheel scoring |
+| `ex11_deepwheel_vol_infer_fxmx.h5` | 10,756,411,588 | `430f8306961c9579b4e7c2f17b560c5c` | wheel scoring |
 
 The run command checks presence and size of every file, free disk, the cards and the launcher's
 `--check` of every setting before it starts anything; `--check` does only that. Then it leaves

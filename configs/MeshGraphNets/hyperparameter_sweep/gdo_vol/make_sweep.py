@@ -26,20 +26,20 @@ O = '../../output/b300_gdo_vol/'
 
 # file (in dataset/deterministic/) -> bytes
 FILES = {   # bytes: filled in by make_sweep.py --sizes once the files exist
-    'ex10_deepjeb_vol.h5': 0,
-    'ex10_deepjeb_vol_fxcl.h5': 0,
-    'ex10_deepjeb_vol_fxmx.h5': 0,
-    'ex10_deepjeb_vol_infer.h5': 0,
-    'ex10_deepjeb_vol_infer_fxcl.h5': 0,
-    'ex10_deepjeb_vol_infer_fxmx.h5': 0,
-    'ex10_deepjeb_vol_fxboth.h5': 0,
-    'ex11_deepwheel_vol.h5': 0,
-    'ex11_deepwheel_vol_fxcl.h5': 0,
-    'ex11_deepwheel_vol_fxmx.h5': 0,
-    'ex11_deepwheel_vol_fxboth.h5': 0,
-    'ex11_deepwheel_vol_infer.h5': 0,
-    'ex11_deepwheel_vol_infer_fxcl.h5': 0,
-    'ex11_deepwheel_vol_infer_fxmx.h5': 0,
+    'ex10_deepjeb_vol.h5': 1196332128,
+    'ex10_deepjeb_vol_fxcl.h5': 4075130454,
+    'ex10_deepjeb_vol_fxmx.h5': 4131734335,
+    'ex10_deepjeb_vol_infer.h5': 302767812,
+    'ex10_deepjeb_vol_infer_fxcl.h5': 5122581353,
+    'ex10_deepjeb_vol_infer_fxmx.h5': 5209965569,
+    'ex10_deepjeb_vol_fxboth.h5': 7010709676,
+    'ex11_deepwheel_vol.h5': 2479657883,
+    'ex11_deepwheel_vol_fxcl.h5': 9918335269,
+    'ex11_deepwheel_vol_fxmx.h5': 9998853065,
+    'ex11_deepwheel_vol_fxboth.h5': 17437503074,
+    'ex11_deepwheel_vol_infer.h5': 623239182,
+    'ex11_deepwheel_vol_infer_fxcl.h5': 10594787062,
+    'ex11_deepwheel_vol_infer_fxmx.h5': 10756411588,
 }
 J1 = O + 'data/ex10_deepjeb_vol_fxcl1.h5'   # built on the node by run.py from _fxcl
 
