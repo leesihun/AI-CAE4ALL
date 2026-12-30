@@ -12,8 +12,11 @@
     tools.py parts SRC.h5 OUTDIR N KEEP0
         Splits an inference file into parts of N samples that hold only links to SRC (no data is copied), so
         several inference processes can share the work. KEEP0 = 0 leaves out the samples with remesh == 0.
-    tools.py rows bracket|vehicle PART.h5 ROLLOUT_DIR OUT.csv
+    tools.py rows bracket|wheel|vehicle PART.h5 ROLLOUT_DIR OUT.csv
         One line per sample: the quantity of interest from the FEA/CFD label and from the predicted fields.
+        wheel: for q in dR (radial deflection), cC (cornering compliance), sR, sC (volume-weighted von Mises
+        p99.9 per load case): f_q = FEA label, g_q = the true fields on this graph, p_q = the prediction
+        (wheelq.py, the measures of the GDO paper's wheel scripts).
 """
 import csv
 import json
@@ -111,7 +114,10 @@ def drag(V, F, cp, cfx):
 def rows(lane, part, rollouts, out):
     import h5py
     import numpy as np
+    WQ = (('dR', 'dR_mm', 'fea_vol_dR_mm', 'graph_dR_mm'), ('cC', 'compC_J', 'fea_vol_compC_J', 'graph_compC_J'),
+          ('sR', 'vm999R', 'fea_vol_vm999R', 'graph_vm999R'), ('sC', 'vm999C', 'fea_vol_vm999C', 'graph_vm999C'))
     head = {'bracket': ['id', 'mesh', 'ref', 'pred'],
+            'wheel': ['id', 'mesh'] + [f'{a}_{q}' for q, *_ in WQ for a in 'fgp'],
             'vehicle': ['id', 'mesh', 'ref', 'pred', 'fields', 'l2_cp', 'l2_cfx']}[lane]
     tmp = f'{out}.part'
     with h5py.File(part, 'r') as f, open(tmp, 'w', newline='') as fo:
@@ -120,14 +126,21 @@ def rows(lane, part, rollouts, out):
         for sid in sorted(f['data'], key=int):
             g = f['data'][sid]
             m = g['metadata'].attrs
+            nf = 8 if lane == 'wheel' else 4
             with h5py.File(Path(rollouts) / f'rollout_sample{sid}_steps1.h5', 'r') as r:
-                p = r['data'][sid]['nodal_data'][3:7, -1].astype(np.float64)
+                p = r['data'][sid]['nodal_data'][3:3 + nf, -1].astype(np.float64)
             if not np.isfinite(p).all():
                 raise SystemExit(f'sample {sid}: prediction is not finite')
             name = text(m['filename_id'])
-            if lane == 'bracket':
+            if lane == 'wheel':
+                import wheelq
+                v = text(m['mesh_variant'])
+                k = 0 if v == 'base' else int(v[2:])
+                q = wheelq.metrics(g['nodal_data'][0:3, 0].T, g['tets'][()], p)
+                w.writerow([name, k] + [repr(float(x)) for _, key, fk, gk in WQ for x in (m[fk], m[gk], q[key])])
+            elif lane == 'bracket':
                 v = text(m['mesh_variant']) if 'mesh_variant' in m else 'fixed_base'
-                k = 0 if v == 'fixed_base' else int(v.replace('fixed_cl', '').replace('fixed_mx', ''))
+                k = 0 if v in ('base', 'fixed_base') else int(v.replace('fixed_cl', '').replace('fixed_mx', ''))   # volume files: 'base'
                 w.writerow([name, k, repr(float(m['abs_max_uz_mm'])), repr(float(np.abs(p[2]).max()))])
             else:
                 k = int(m['remesh']) if 'remesh' in m else 0

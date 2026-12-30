@@ -20,7 +20,7 @@ import torch
 from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.utils.checkpoint import checkpoint
 
-from general_modules.batch import Pack
+from general_modules.batch import Pack, merge_packs
 from model.ucae import Reconstruction, channel_mean, table_losses
 
 
@@ -103,8 +103,9 @@ class _SampledEncoderGradient(torch.autograd.Function):
         return None, None, None, None, None
 
 
-def encode_tokens(ucae, pack, n_nodes, chunk=0, grad=False, grad_nodes=0):
-    """(n_nodes, d) tokens of one table from the encoder (frozen unless grad: encoder_train finetune / scratch); a
+def encode_tokens(ucae, pack, n_nodes, chunk=0, grad=False, grad_nodes=0, index=None):
+    """(n_nodes, d) tokens of one table (index given: of the tables of several analyses, row r at node index[r]) from
+    the encoder (frozen unless grad: encoder_train finetune / scratch); a
     node without any value in the table gets the zero token. chunk > 0: that many node rows per encoder call (memory
     only). The channel attention has few channels per node: the plain attention kernel is the fast one there.
 
@@ -130,7 +131,7 @@ def encode_tokens(ucae, pack, n_nodes, chunk=0, grad=False, grad_nodes=0):
     if not (grad and grad_nodes > 0):
         tokens = torch.cat(parts, 0)
     out = tokens.new_zeros(n_nodes, tokens.shape[1])
-    out[pack.row_node] = tokens
+    out[pack.row_node if index is None else index] = tokens
     return out
 
 
@@ -164,6 +165,88 @@ def stage2_loss(ucae, processor, sample, lambda_vbar=1.0, lambda_ell=1.0, physic
     the decoder always passes it on, and gets it when its weights train."""
     rec = predict(ucae, processor, sample, chunk, grad_encoder and torch.is_grad_enabled(), grad_nodes)
     loss, parts = table_losses(rec, sample.pack_y, lambda_vbar, lambda_ell, physical_weight)
+    return loss.mean(), parts
+
+
+@dataclass
+class StepBatch:
+    """Several StepSamples in one forward pass (batch_size > 1 in training, model/stage2 combine): their nodes one
+    after the other (sample b = nodes offset_b ... offset_b + sizes[b] - 1), their tables merged (batch.merge_packs).
+      pack_a, pack_b, pack_y   the merged packs of tables A at n, B and A at n+1 (table b = sample b)
+      index_a, index_b         (R,) long: the node of every row of pack_a / pack_b among all the nodes
+      index_y                  (R_y,) long: the node every row of pack_y is read from (the loss nodes of its sample)
+      pos                      (sum of sizes, 3)
+      sizes                    (B,) long node counts, kept on the CPU (the cores split by them without a GPU wait)
+      mesh                     the meshes joined into one (the core's join), or None"""
+    pack_a: Pack
+    pack_b: Pack
+    pack_y: Pack
+    index_a: torch.Tensor
+    index_b: torch.Tensor
+    index_y: torch.Tensor
+    pos: torch.Tensor
+    sizes: torch.Tensor
+    mesh: dict = None
+
+    @property
+    def n_nodes(self):
+        return self.pos.shape[0]
+
+    def _map(self, f):
+        out = {}
+        for fl in fields(self):
+            x = getattr(self, fl.name)
+            if fl.name == 'sizes':
+                pass
+            elif isinstance(x, dict) and '_parts' in x:                  # meshes that could not be joined
+                x = {'_parts': [{k: f(v) for k, v in m.items()} for m in x['_parts']]}
+            elif isinstance(x, dict):
+                x = {k: f(v) for k, v in x.items()}
+            elif x is not None:
+                x = f(x)
+            out[fl.name] = x
+        return StepBatch(**out)
+
+    def to(self, device, non_blocking=False):
+        return self._map(lambda x: x.to(device, non_blocking=non_blocking))
+
+    def pin_memory(self):
+        return self._map(lambda x: x.pin_memory())
+
+
+def combine(samples, join=None):
+    """StepSamples (CPU) -> one StepBatch. join: the core's join of meshes (needs_mesh), or None."""
+    sizes = torch.tensor([s.n_nodes for s in samples], dtype=torch.long)
+    offset = torch.cat([sizes.new_zeros(1), sizes.cumsum(0)[:-1]])
+
+    def index(packs, rows=None):
+        out = []
+        for b, p in enumerate(packs):
+            node = p.row_node if rows is None or rows[b] is None else rows[b][p.row_node]
+            out.append(node + offset[b])
+        return torch.cat(out)
+
+    pa, pb, py = ([getattr(s, k) for s in samples] for k in ('pack_a', 'pack_b', 'pack_y'))
+    mesh = None
+    if samples[0].mesh is not None:
+        mesh = join([s.mesh for s in samples], sizes.tolist())
+    return StepBatch(merge_packs(pa), merge_packs(pb), merge_packs(py), index(pa), index(pb),
+                     index(py, [s.loss_rows for s in samples]), torch.cat([s.pos for s in samples]), sizes, mesh)
+
+
+def stage2_loss_batch(ucae, processor, batch, lambda_vbar=1.0, lambda_ell=1.0, physical_weight=0.0, chunk=0,
+                      grad_encoder=False, grad_nodes=0):
+    """stage2_loss of a StepBatch: the mean over its samples of their losses (the parts too), in one encoder call per
+    kind of table, one processor call and one decoder call. The same loss and gradients as the samples one at a time
+    with their losses averaged, up to the order of floating-point sums (the AB-UPT core in training draws its
+    random anchors and supernodes per sample in the same order)."""
+    grad = grad_encoder and torch.is_grad_enabled()
+    n = batch.n_nodes
+    a = encode_tokens(ucae, batch.pack_a, n, chunk, grad, grad_nodes, batch.index_a)
+    b = encode_tokens(ucae, batch.pack_b, n, chunk, grad, grad_nodes, batch.index_b)
+    tokens = processor(a, b, batch.pos, batch.mesh, sizes=batch.sizes)
+    rec = decode_rows(ucae, tokens[batch.index_y], batch.pack_y)
+    loss, parts = table_losses(rec, batch.pack_y, lambda_vbar, lambda_ell, physical_weight)
     return loss.mean(), parts
 
 

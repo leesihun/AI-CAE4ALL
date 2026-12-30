@@ -1,0 +1,75 @@
+% b300_fit tr_b1: stage 2, transolver on the frozen base, batch 1, 10 epochs, lr x 1 (written by configs/UCAE/b300_fit/make_sweep.py; edit that, not this file)
+% stage 2 - processor between the frozen encoder and decoder of a stage-1 model (methods/UCAE/model/stage2.py).
+% Processor: Transolver-3 blocks, slice attention (methods/UCAE/model/processors/transolver.py).
+% One sample = one step of one analysis (static files: the step 0 -> 1, unloaded to loaded):
+%   token A (physics field now) + token B (coordinates + conditions) -> processor -> token A' -> frozen decoder.
+% Run from methods/UCAE (paths are relative to it). Only the processor is trained.
+% The three files config_train_{ab_upt,transolver,himgn}_ucae.txt differ only in the processor block, the nodes per
+% sample, the optimizer block (with warmup_epochs) and the output paths: the same frozen tokens, the same
+% budget (analyses seen, warmup + cosine schedule, 32-bit). Each processor has the size and the optimizer recipe of its own method;
+% they are not matched in weights.
+
+model                  ucae
+mode                   train_processor
+gpu_ids                0
+seed                   0
+dataset_dir            ../../dataset/foundation_model/structural/static
+datasets               deformed_abc_v2
+cache_dir              ../../output/ucae/b300_fit/cache
+use_data_cache         True
+dataset_sampling_power 0.5     # P(dataset) ~ (number of analyses)^0.5; 0 = equal, 1 = proportional
+encoder_modelpath      ../../output/ucae/b300_fit/base/model.pth
+modelpath              ../../output/ucae/b300_fit/tr_b1/model.pth
+log_file_dir           ../../output/ucae/b300_fit/tr_b1/train.log
+
+% processor
+processor              transolver
+processor_width        256
+processor_layers       8
+processor_heads        8
+processor_mlp_ratio    2
+transolver_slices      64      # slices per head
+% The slices are built from the nodes of the call, so training on max_nodes nodes and inference on all nodes
+% differ slightly for this processor.
+max_nodes              0
+loss_nodes             0       # 0 = every node of the sample enters the loss
+
+% training samples in another frame, as in the stage-1 run of encoder_modelpath
+augment_rotation       True
+augment_shift          2.0
+
+% loss: the stage-1 table loss on what the decoder gives for token A'
+lambda_vbar            1.0
+lambda_ell             10.0
+physical_weight        1.0
+physical_start_epoch   1
+
+% training: one epoch = one pass over the training analyses, a step = batch_size x grad_accum_steps analyses
+training_epochs        10
+warmup_epochs          1
+batch_size             1
+grad_accum_steps       1
+% optimizer recipe = the Transolver-3 paper's for all its 3D cases (arXiv 2602.04940, A.4): AdamW, lr 1e-3, weight
+% decay 0.05, clipping at 1, batch 1, warmup over 5 % then cosine, 500 epochs x 400 samples = 200,000 updates, as
+% here; no EMA (none in the Transolver papers or codes). Transolver and Transolver++ also use lr 1e-3 and batch 1
+% on meshes of this size (ShapeNet-Car, 32,186 points). Not followed: float16 / bf16, end lr 1e-6 (here 0).
+optimizer              adamw
+learningr              0.001
+weight_decay           0.05
+max_grad_norm          1.0
+% no ema_decay line: no moving average of the weights (the key is only written when it is on)
+num_workers            12
+prefetch_factor        4
+num_threads            0       # 0 = torch default
+val_interval           1
+val_batches            16    # x batch_size fixed analyses per dataset, all nodes
+infer_chunk_size       131072
+resume_training        True
+resume_interval_minutes 15
+
+% added by b300_fit/make_sweep.py
+cache_compress         True
+progress_minutes       10
+use_amp                True
+use_compile            True
+keep_checkpoint_every  1

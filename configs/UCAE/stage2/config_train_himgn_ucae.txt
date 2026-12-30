@@ -12,12 +12,12 @@ model                  ucae
 mode                   train_processor
 gpu_ids                0
 seed                   0
-dataset_dir            ../../dataset/foundation_model/structural
+dataset_dir            ../../dataset/foundation_model/structural/static
 datasets               static                  # file stems: <name>.h5, <name>_infer.h5
 cache_dir              D:/ucae_cache/structural    # the same data cache as stage 1
 use_data_cache         True
 dataset_sampling_power 0.5     # P(dataset) ~ (number of analyses)^0.5; 0 = equal, 1 = proportional
-encoder_modelpath      ../../output/ucae/sweep/s13_ep200_phys1/model.pth    # frozen stage-1 model
+encoder_modelpath      ../../output/ucae/structural/model.pth    # frozen stage-1 model (configs/UCAE/structural)
 modelpath              ../../output/ucae/stage2/himgn/model.pth
 log_file_dir           ../../output/ucae/stage2/himgn/train.log
 

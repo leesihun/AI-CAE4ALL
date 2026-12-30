@@ -53,6 +53,7 @@ UCAE_KEYS = frozenset(
         "use_cudagraphs",                                                    # stage 1: fixed-shape batches + CUDA graphs
         "progress_minutes", "keep_checkpoint_every",                          # report only: progress line, kept model copies
         "cache_compress", "delete_cache_at_end",                              # data cache: compressed blocks, deleted at the end
+        "train_subset",                                                       # share of the training analyses used (data-amount study)
     }
 )
 

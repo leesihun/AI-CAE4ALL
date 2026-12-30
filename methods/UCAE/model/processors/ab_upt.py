@@ -49,6 +49,8 @@ import torch.nn.functional as F
 from torch import nn
 from torch.utils.checkpoint import checkpoint
 
+from model.processors.batching import one_at_a_time, pad, pad_index, sizes_list, unpad
+
 QUERY_CHUNK = 16384
 COORDINATE_SCALE = 1000.0        # model coordinates = pos * this (the reference: coordinates in [0, 1000])
 TRANSFORMER_BASE = 10000.0
@@ -319,3 +321,73 @@ class ABUPTCore(nn.Module):
                 u = block.queries(u, table_q, k)
             out[part] = u
         return out
+
+    def forward_batch(self, h, pos, mesh, sizes):
+        """Several analyses in training, each with every node an anchor (its node count <= `nodes`, as with
+        max_nodes = anchor_nodes): padded to (B, N_max), the padding masked out of every attention as a key. The
+        supernodes are drawn per analysis in the order of a loop over them, so the random draws are those of
+        forward called on each in turn. Otherwise (queries, or inference): one analysis at a time."""
+        n = sizes_list(sizes)
+        if not self.training or 0 < self.nodes < max(n):
+            return one_at_a_time(self.forward, h, pos, n)
+        B = len(n)
+        flat, n_max, mask = pad_index(n, h.device)
+        coords = pos.float() * COORDINATE_SCALE                         # positions and RoPE stay 32-bit
+        table = padded_rope_table(pad(coords, flat, B, n_max), self.freqs)
+        x = pad(h, flat, B, n_max)
+        if self.geometry is not None:
+            tokens, centres, start = [], [], 0
+            for k in n:                                                 # the geometry points are the anchors
+                c = coords[start:start + k]
+                t, centre = self.geometry.pool(c, self.geometry.select(k, c.device))
+                tokens.append(t)
+                centres.append(centre)
+                start += k
+            s_flat, s_max, s_mask = pad_index([len(t) for t in tokens], h.device)
+            tokens = pad(torch.cat(tokens), s_flat, B, s_max)
+            geo_table = padded_rope_table(pad(torch.cat(centres), s_flat, B, s_max), self.freqs)
+            for block in self.geometry.blocks:
+                tokens = padded_anchors(block, tokens, geo_table, s_mask)
+            x = padded_cross(self.geometry_block, x, table, tokens, geo_table, s_mask)
+        for block in self.blocks:
+            x = padded_anchors(block, x, table, mask)
+        return unpad(x, flat)
+
+
+# ------------------------------------------------------------------------ several analyses per call (padded)
+# The blocks above on (B, L, width) with a key mask (B, L) for the padding (None: no padding); the same weights and
+# the same arithmetic per analysis (core forward_batch).
+def padded_rope_table(coords, freqs):
+    """coords (B, L, 3) -> rope_table per node, each (B, L, 3 m)."""
+    B, L = coords.shape[:2]
+    return tuple(t.unflatten(0, (B, L)) for t in rope_table(coords.flatten(0, 1), freqs))
+
+
+def _turn(x, table):
+    """x (B, L, heads, head_dim) turned by rope_turn, node by node."""
+    B, L = x.shape[:2]
+    return rope_turn(x.flatten(0, 1), tuple(t.flatten(0, 1) for t in table)).unflatten(0, (B, L))
+
+
+def _attend(q, k, v, key_mask):
+    """q (B, Lq, heads, head_dim), k, v (B, Lk, heads, head_dim), key_mask (B, Lk) bool or None -> (B, Lq, width)."""
+    mask = None if key_mask is None else key_mask[:, None, None, :]
+    out = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), attn_mask=mask)
+    return out.transpose(1, 2).flatten(2)
+
+
+def padded_anchors(block, x, table, key_mask):
+    """AnchorBlock.anchors on (B, L, width) (the anchors' updated tokens; no queries read the keys here)."""
+    src = block.norm1(x)
+    k, v = block.kv(src).unflatten(-1, (2, block.heads, -1)).unbind(2)
+    q = _turn(block.q(src).unflatten(-1, (block.heads, -1)), table)
+    x = x + block.o(_attend(q, _turn(k, table), v, key_mask))
+    return x + block.mlp(block.norm2(x))
+
+
+def padded_cross(block, u, table, src, src_table, src_mask):
+    """CrossBlock.forward with CrossBlock.keys(src, src_table), on (B, L, width) and (B, S, width)."""
+    k, v = block.kv(block.norm_kv(src)).unflatten(-1, (2, block.heads, -1)).unbind(2)
+    q = _turn(block.q(block.norm_q(u)).unflatten(-1, (block.heads, -1)), table)
+    u = u + block.o(_attend(q, _turn(k, src_table), v, src_mask))
+    return u + block.mlp(block.norm2(u))

@@ -1,0 +1,309 @@
+{
+ "files": {
+  "ex10_deepjeb_vol.h5": 0,
+  "ex10_deepjeb_vol_fxcl.h5": 0,
+  "ex10_deepjeb_vol_fxmx.h5": 0,
+  "ex10_deepjeb_vol_infer.h5": 0,
+  "ex10_deepjeb_vol_infer_fxcl.h5": 0,
+  "ex10_deepjeb_vol_infer_fxmx.h5": 0,
+  "ex10_deepjeb_vol_fxboth.h5": 0,
+  "ex11_deepwheel_vol.h5": 0,
+  "ex11_deepwheel_vol_fxcl.h5": 0,
+  "ex11_deepwheel_vol_fxmx.h5": 0,
+  "ex11_deepwheel_vol_fxboth.h5": 0,
+  "ex11_deepwheel_vol_infer.h5": 0,
+  "ex11_deepwheel_vol_infer_fxcl.h5": 0,
+  "ex11_deepwheel_vol_infer_fxmx.h5": 0
+ },
+ "j1": {
+  "src": "ex10_deepjeb_vol_fxcl.h5",
+  "dst": "../../output/b300_gdo_vol/data/ex10_deepjeb_vol_fxcl1.h5",
+  "attr": "mesh_variant",
+  "value": "fixed_cl1"
+ },
+ "lanes": {
+  "bracket": {
+   "slots": 3,
+   "disk_gb": 60,
+   "jobs": [
+    {
+     "job": "orig_s42",
+     "setting": "orig",
+     "seed": 42,
+     "data": "ex10_deepjeb_vol.h5",
+     "epochs": 160
+    },
+    {
+     "job": "orig_s43",
+     "setting": "orig",
+     "seed": 43,
+     "data": "ex10_deepjeb_vol.h5",
+     "epochs": 160
+    },
+    {
+     "job": "orig_s44",
+     "setting": "orig",
+     "seed": 44,
+     "data": "ex10_deepjeb_vol.h5",
+     "epochs": 160
+    },
+    {
+     "job": "seed_s42",
+     "setting": "seed",
+     "seed": 42,
+     "data": "ex10_deepjeb_vol_fxcl.h5",
+     "epochs": 40
+    },
+    {
+     "job": "seed_s43",
+     "setting": "seed",
+     "seed": 43,
+     "data": "ex10_deepjeb_vol_fxcl.h5",
+     "epochs": 40
+    },
+    {
+     "job": "seed_s44",
+     "setting": "seed",
+     "seed": 44,
+     "data": "ex10_deepjeb_vol_fxcl.h5",
+     "epochs": 40
+    },
+    {
+     "job": "nodes_s42",
+     "setting": "nodes",
+     "seed": 42,
+     "data": "ex10_deepjeb_vol_fxmx.h5",
+     "epochs": 40
+    },
+    {
+     "job": "nodes_s43",
+     "setting": "nodes",
+     "seed": 43,
+     "data": "ex10_deepjeb_vol_fxmx.h5",
+     "epochs": 40
+    },
+    {
+     "job": "nodes_s44",
+     "setting": "nodes",
+     "seed": 44,
+     "data": "ex10_deepjeb_vol_fxmx.h5",
+     "epochs": 40
+    },
+    {
+     "job": "both_s42",
+     "setting": "both",
+     "seed": 42,
+     "data": "ex10_deepjeb_vol_fxboth.h5",
+     "epochs": 23
+    },
+    {
+     "job": "both_s43",
+     "setting": "both",
+     "seed": 43,
+     "data": "ex10_deepjeb_vol_fxboth.h5",
+     "epochs": 23
+    },
+    {
+     "job": "both_s44",
+     "setting": "both",
+     "seed": 44,
+     "data": "ex10_deepjeb_vol_fxboth.h5",
+     "epochs": 23
+    },
+    {
+     "job": "seed1_s42",
+     "setting": "seed1",
+     "seed": 42,
+     "data": "../../output/b300_gdo_vol/data/ex10_deepjeb_vol_fxcl1.h5",
+     "epochs": 80
+    },
+    {
+     "job": "seed1_s43",
+     "setting": "seed1",
+     "seed": 43,
+     "data": "../../output/b300_gdo_vol/data/ex10_deepjeb_vol_fxcl1.h5",
+     "epochs": 80
+    },
+    {
+     "job": "seed1_s44",
+     "setting": "seed1",
+     "seed": 44,
+     "data": "../../output/b300_gdo_vol/data/ex10_deepjeb_vol_fxcl1.h5",
+     "epochs": 80
+    },
+    {
+     "job": "flat_orig_s42",
+     "setting": "flat_orig",
+     "seed": 42,
+     "data": "ex10_deepjeb_vol.h5",
+     "epochs": 160
+    },
+    {
+     "job": "flat_orig_s43",
+     "setting": "flat_orig",
+     "seed": 43,
+     "data": "ex10_deepjeb_vol.h5",
+     "epochs": 160
+    },
+    {
+     "job": "flat_orig_s44",
+     "setting": "flat_orig",
+     "seed": 44,
+     "data": "ex10_deepjeb_vol.h5",
+     "epochs": 160
+    },
+    {
+     "job": "flat_seed_s42",
+     "setting": "flat_seed",
+     "seed": 42,
+     "data": "ex10_deepjeb_vol_fxcl.h5",
+     "epochs": 40
+    },
+    {
+     "job": "flat_seed_s43",
+     "setting": "flat_seed",
+     "seed": 43,
+     "data": "ex10_deepjeb_vol_fxcl.h5",
+     "epochs": 40
+    },
+    {
+     "job": "flat_seed_s44",
+     "setting": "flat_seed",
+     "seed": 44,
+     "data": "ex10_deepjeb_vol_fxcl.h5",
+     "epochs": 40
+    }
+   ],
+   "sets": [
+    {
+     "name": "base",
+     "file": "ex10_deepjeb_vol_infer.h5",
+     "part": 500,
+     "keep0": true
+    },
+    {
+     "name": "cl",
+     "file": "ex10_deepjeb_vol_infer_fxcl.h5",
+     "part": 900,
+     "keep0": true
+    },
+    {
+     "name": "mx",
+     "file": "ex10_deepjeb_vol_infer_fxmx.h5",
+     "part": 900,
+     "keep0": true
+    }
+   ]
+  },
+  "wheel": {
+   "slots": 3,
+   "disk_gb": 250,
+   "jobs": [
+    {
+     "job": "w_orig_s42",
+     "setting": "w_orig",
+     "seed": 42,
+     "data": "ex11_deepwheel_vol.h5",
+     "epochs": 378
+    },
+    {
+     "job": "w_orig_s43",
+     "setting": "w_orig",
+     "seed": 43,
+     "data": "ex11_deepwheel_vol.h5",
+     "epochs": 378
+    },
+    {
+     "job": "w_orig_s44",
+     "setting": "w_orig",
+     "seed": 44,
+     "data": "ex11_deepwheel_vol.h5",
+     "epochs": 378
+    },
+    {
+     "job": "w_seed_s42",
+     "setting": "w_seed",
+     "seed": 42,
+     "data": "ex11_deepwheel_vol_fxcl.h5",
+     "epochs": 94
+    },
+    {
+     "job": "w_seed_s43",
+     "setting": "w_seed",
+     "seed": 43,
+     "data": "ex11_deepwheel_vol_fxcl.h5",
+     "epochs": 94
+    },
+    {
+     "job": "w_seed_s44",
+     "setting": "w_seed",
+     "seed": 44,
+     "data": "ex11_deepwheel_vol_fxcl.h5",
+     "epochs": 94
+    },
+    {
+     "job": "w_nodes_s42",
+     "setting": "w_nodes",
+     "seed": 42,
+     "data": "ex11_deepwheel_vol_fxmx.h5",
+     "epochs": 94
+    },
+    {
+     "job": "w_nodes_s43",
+     "setting": "w_nodes",
+     "seed": 43,
+     "data": "ex11_deepwheel_vol_fxmx.h5",
+     "epochs": 94
+    },
+    {
+     "job": "w_nodes_s44",
+     "setting": "w_nodes",
+     "seed": 44,
+     "data": "ex11_deepwheel_vol_fxmx.h5",
+     "epochs": 94
+    },
+    {
+     "job": "w_both_s42",
+     "setting": "w_both",
+     "seed": 42,
+     "data": "ex11_deepwheel_vol_fxboth.h5",
+     "epochs": 54
+    },
+    {
+     "job": "w_both_s43",
+     "setting": "w_both",
+     "seed": 43,
+     "data": "ex11_deepwheel_vol_fxboth.h5",
+     "epochs": 54
+    },
+    {
+     "job": "w_both_s44",
+     "setting": "w_both",
+     "seed": 44,
+     "data": "ex11_deepwheel_vol_fxboth.h5",
+     "epochs": 54
+    }
+   ],
+   "sets": [
+    {
+     "name": "base",
+     "file": "ex11_deepwheel_vol_infer.h5",
+     "part": 100,
+     "keep0": true
+    },
+    {
+     "name": "cl",
+     "file": "ex11_deepwheel_vol_infer_fxcl.h5",
+     "part": 300,
+     "keep0": true
+    },
+    {
+     "name": "mx",
+     "file": "ex11_deepwheel_vol_infer_fxmx.h5",
+     "part": 300,
+     "keep0": true
+    }
+   ]
+  }
+ }
+}

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Queue runner of the gdo sweep (standard library only; Python 3.8+ on Linux).
 
-    bash configs/MeshGraphNets/hyperparameter_sweep/gdo_vol/run_bracket.sh          18 jobs, 3 per card
-    bash configs/MeshGraphNets/hyperparameter_sweep/gdo_vol/run_vehicle.sh           9 jobs, 1 per card
+    bash configs/MeshGraphNets/hyperparameter_sweep/gdo_vol/run_bracket.sh          21 jobs, 3 per card
+    bash configs/MeshGraphNets/hyperparameter_sweep/gdo_vol/run_wheel.sh            12 jobs, 3 per card
 
 Options (after either command):
     --check          only the checks, start nothing
@@ -20,7 +20,7 @@ The two lanes are independent: same node or different nodes, any order.
 
 Running the same command again is always right: finished jobs are skipped, a cut-off training goes on from its
 last resume state (at most ~30 min lost), failed jobs are tried again, and scoring files that were copied to
-the node later (the vehicle re-mesh files) are scored then.
+the node later are scored then.
 
 Everything is written to output/b300_gdo_vol/. Interpreter: MGN_PYTHON, else ai_cae4all.local.toml (meshgraphnets,
 then meshgraphnets-v), else the one that runs this script.
@@ -234,7 +234,7 @@ def score(py, lane, job, gpu):
             continue
         set_status(job, state='score', stage=s['name'], gpu=gpu, err='')
         rows_dir(job, s).mkdir(parents=True, exist_ok=True)
-        folder = OUT / 'parts' / s['name'] if lane == 'bracket' else OUT / 'parts' / f"v_{s['name']}"
+        folder = OUT / 'parts' / s['name'] if lane == 'bracket' else OUT / 'parts' / f"{lane[0]}_{s['name']}"
         names = json.loads((folder / 'parts.json').read_text())['parts']
         todo, errors = queue.Queue(), []
         for n in names:
@@ -271,7 +271,7 @@ def prepare(py, lane, say=say):
             die(f'subset file: {r.stdout[-600:]}')
         print('  ' + r.stdout.strip())
     for s in wanted_sets(lane):
-        folder = OUT / 'parts' / (s['name'] if lane == 'bracket' else f"v_{s['name']}")
+        folder = OUT / 'parts' / (s['name'] if lane == 'bracket' else f"{lane[0]}_{s['name']}")
         r = tools(py, 'parts', data_file(s['file']), folder, s['part'], int(s['keep0']))
         if r.returncode:
             die(f"parts of {s['file']}: {r.stdout[-600:]}")

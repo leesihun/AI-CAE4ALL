@@ -4,7 +4,7 @@ model                  ucae
 mode                   train
 gpu_ids                -1      # CPU
 seed                   0
-dataset_dir            ../../dataset/foundation_model/structural
+dataset_dir            ../../dataset/foundation_model/structural/static
 datasets               static               # file stems: <name>.h5, <name>_infer.h5 (max_analyses keeps it to ~1.5 min on CPU)
 max_analyses           4
 cache_dir              ../../output/ucae/cache

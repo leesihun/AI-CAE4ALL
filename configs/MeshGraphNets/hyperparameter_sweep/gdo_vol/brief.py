@@ -7,11 +7,11 @@
 
     ==== TYPE THIS BACK ====
     GDOV B 9h D18/18 F0 r0 q0
-    orig 8.0~.2/+5.8 8.2 7.7~.2/+5.8 o7.7 s4.1 | 10.1 9.5~.3/+7.9 s5.9 | e 7.9 7.6 | F 4.4~.1/+0.1
+    orig 8.0~.2/+5.8 8.2 7.7~.2/+5.8 o7.7 s4.1 | 10.1 9.5~.3/+7.9 s5.9 | e 7.9 7.6
     ...
     ==== END ====
 
-First line of a lane: B bracket, V vehicle; hours since the first start; finished / all jobs; F failed, r running,
+First line of a lane: B bracket, W wheel; hours since the first start; finished / all jobs; F failed, r running,
     q not started, 'eta' = hours until the last running training ends (scoring comes on top);
     STOPPED = the runner is gone with jobs left: run the same command again.
     A line '!<job> <stage> <text>' names the first failure (stage T = training, else the scoring set).
@@ -24,8 +24,10 @@ Bracket (largest vertical displacement against the solid FEA, 423 geometries tha
                                 geometries that were not used to choose the method | s = median spread over 16
     | re-meshes of 3500-7000    one re-mesh | mean of 16 | s
     | e                         the 3 seeds averaged: search mesh, mean of 16 re-meshes
-    | F                         the FEA surface mesh, the kind of mesh the training labels come from
-Vehicle (drag coefficient against the label, 805 test vehicles):
+Wheel (against our FEA, 182 held-out wheels), four blocks dR (radial deflection), cC (cornering compliance),
+sR, sC (volume-weighted von Mises p99.9 per load case), each:
+    base mesh (mean~sd/bias) | mean of 16 re-meshes of the same size | mean of 16 re-meshes of 0.87-1.15x size
+Vehicle (dropped; drag coefficient against the label, 805 test vehicles):
     dataset mesh | f = the same against the drag of the true fields on that mesh | r rank correlation |
     p, t = relative L2 error of pressure and streamwise friction
     | re-meshes of 50,000       one | mean of 4 | s
@@ -151,8 +153,32 @@ def plain(ms, key, n=1):
     return num(mean(v), n) if v else '-'
 
 
+WQ = ('dR', 'cC', 'sR', 'sC')
+
+
+def wheel_view(rows, q):
+    return None if rows is None else {k: {'ref': r['f_' + q], 'pred': r['p_' + q]} for k, r in rows.items()}
+
+
+def wheel_line(name, seeds, seed_only):
+    out, count = [name + (f'_s{seeds[0]}' if seed_only else '')], 0
+    raw = {s: {f: load(f'{name}_s{s}', f) for f in ('base', 'cl', 'mx')} for s in seeds}
+    count = sum(raw[s]['base'] is not None for s in seeds)
+    if not count and not any(v for d in raw.values() for v in d.values()):
+        return None
+    for q in WQ:
+        B = [measures(table(wheel_view(raw[s]['base'], q))) for s in seeds if raw[s]['base'] is not None]
+        A = {f: [measures(table(wheel_view(raw[s][f], q))) for s in seeds if raw[s][f] is not None] for f in ('cl', 'mx')}
+        out += ['|', q, cell(B, 'first', n=2) if B else '-', plain(A['cl'], 'avg', 2), plain(A['mx'], 'avg', 2)]
+    if not seed_only and count < len(CFG_SEEDS['wheel']):
+        out.append(f':{count}')
+    return ' '.join(out)
+
+
 def setting_line(lane, name, seeds, seed_only=False):
     """One line, or None when no seed has a scoring set yet."""
+    if lane == 'wheel':
+        return wheel_line(name, seeds, seed_only)
     forms = ('cl', 'mx') if lane == 'bracket' else ('fx', 'fxmx')
     T, M, base = {f: [] for f in forms}, {f: [] for f in forms}, []
     count = 0
@@ -179,8 +205,6 @@ def setting_line(lane, name, seeds, seed_only=False):
         if len(T[forms[0]]) > 1:
             e = measures(ensemble(T[forms[0]]))
             out += ['| e', num(e['first'], 2), num(e['avg'], 2)]
-        if B:
-            out += ['| F', cell(B, 'first', n=2)]
     else:
         if B:
             out.append(cell(B, 'first', n=2))

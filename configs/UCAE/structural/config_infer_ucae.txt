@@ -4,7 +4,7 @@
 model                  ucae
 mode                   inference
 gpu_ids                0
-dataset_dir            ../../dataset/foundation_model/structural
+dataset_dir            ../../dataset/foundation_model/structural/static
 datasets               static                  # file stems: <name>.h5, <name>_infer.h5
 cache_dir              D:/ucae_cache/structural    # uncompressed copy, ~48 GB for static
 use_data_cache         True    # the same cache as training

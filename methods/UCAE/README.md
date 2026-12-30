@@ -73,6 +73,9 @@ python misc/sweep.py --stage 1                                                 #
 
 Outputs: `modelpath` (latest model at every `val_interval` epoch and at the end), `log_file_dir` (AI-CAE4ALL epoch
 log: `Elapsed: ...s Epoch k TrainOpt ... Valid ... LR: ...`), `loss_parts.log` beside it (loss terms per table),
+`cost.log` beside it (setup time, then per epoch training and validation time and peak GPU memory, allocated and
+reserved, of this process; `training_profiles/setup.CostLog`; inference and predict put theirs into `results.json`
+as `cost`),
 `loss_curve.png` (redrawn after every validation) and `training_check.txt` (at the end), see
 [Was the training any good?](#was-the-training-any-good).
 Write `0.0005`, not `5e-4`: the native parser keeps `5e-4` as text and the check rejects it.
@@ -172,7 +175,12 @@ three are not matched in weights.
   `max_nodes` of them. `loss_nodes` > 0 lets only that many random nodes of the sample enter the loss.
 - `augment_rotation` / `augment_shift` turn the three tables of a step (A at n, B, A at n+1) with one rotation and
   one shift. Use the setting of the stage-1 run, since the frozen encoder saw exactly these frames.
-- A step = `batch_size` x `grad_accum_steps` analyses, one analysis per forward pass (gradients added up). The
+- A step = `batch_size` x `grad_accum_steps` analyses. With `batch_size` > 1 the analyses of a forward pass go
+  through the encoder, the processor and the decoder together (`model/stage2.StepBatch`: tables merged, nodes one
+  after the other; transolver and ab_upt pad to the longest analysis and mask the padding, HI-MGN joins the meshes
+  into one graph): the same loss and gradients as one analysis at a time, far fewer and larger GPU calls (added
+  2026-12-30 so that large batches fill a B300; `tests/test_stage2_batch.py`). ab_upt goes one analysis at a time
+  when an analysis has more nodes than `anchor_nodes` (queries) and at inference. The
   encoder runs `infer_chunk_size` node rows per call in training too; 16384 keeps an 8 GB card from running out of
   memory on 37,000-node analyses (65536 there took 5.4 s instead of 0.44 s).
 - Validation (every `val_interval` epochs and at the end): the same loss on `val_batches` x `batch_size` fixed
@@ -275,8 +283,9 @@ relative L2 of `mode predict` against its floor.
 ## Hyperparameter sweep
 
 Stages 1-6 below were the first plan; `misc/sweep.py` has since grown to stage 17 (rotation frames, physical-value
-loss, channel subsets, 200 epochs, token size of the best setting; stages 16-17 = stage 15 with bf16 + compile). Configs are in `configs/UCAE/sweep/`, finished
-runs (model, logs, inference) in `output/ucae/sweep/<run>/`, and the result table of every run up to 2026-12-28 in
+loss, channel subsets, 200 epochs, token size of the best setting; stages 16-17 = stage 15 with bf16 + compile). The best (`s17_best`) is now `configs/UCAE/structural/`; the configs of
+every run were removed from `configs/UCAE/sweep/` on 2026-12-30 (copies in `output/ucae/archive/configs_sweep_until_20261230/`,
+and each run's `train.log` holds its config). Finished runs (model, logs, inference) are in `output/ucae/sweep/<run>/`, and the result table of every run up to 2026-12-28 in
 `output/ucae/docs/handoff_20261228_ad7d85.md`.
 
 Every run keeps the training budget of the base config, so runs compare at equal steps. Selection: median over

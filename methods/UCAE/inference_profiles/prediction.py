@@ -15,6 +15,7 @@ analysis) and summary.txt.
 """
 import json
 import os
+import time
 from collections import defaultdict
 
 import numpy as np
@@ -26,7 +27,7 @@ from model.processors import Processor
 from model.stage2 import predict
 from model.ucae import UCAE
 from training_profiles.processor_training import StepSampler
-from training_profiles.setup import device_of, open_sets, set_threads
+from training_profiles.setup import device_of, open_sets, run_cost, set_threads
 
 TABLES = ("A", "A_floor")
 VALUE_METRICS = METRICS[:5]                       # no presence metrics: a predicted table has no input mask
@@ -94,6 +95,7 @@ def report(results, write=print):
 
 
 def run_prediction(config, config_filename):
+    process_start = time.time()
     set_threads(config)
     device = device_of(config)
     ucae, processor = load_stage2(config['modelpath'], device)
@@ -103,7 +105,7 @@ def run_prediction(config, config_filename):
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, 'results.json'), 'w', encoding='utf-8') as f:
         json.dump(dict(config=config_filename, modelpath=config['modelpath'], processor=processor.settings,
-                       results=results), f, indent=1)
+                       cost=run_cost(device, process_start), results=results), f, indent=1)
     lines = []
     report(results, lines.append)
     with open(os.path.join(out, 'summary.txt'), 'w', encoding='utf-8') as f:

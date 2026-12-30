@@ -36,7 +36,7 @@ from general_modules.names import NAMES
 from general_modules.preprocess import normalize, statistics
 from general_modules.resume_state import TrainingResume
 from model.ucae import UCAE, stage1_loss
-from training_profiles.setup import (EpochProgress, delete_cache_at_end, device_of, init_log_file, kept_checkpoint,
+from training_profiles.setup import (CostLog, EpochProgress, delete_cache_at_end, device_of, init_log_file, kept_checkpoint,
                                      open_sets, set_matmul_precision, set_threads)
 
 
@@ -147,6 +147,7 @@ def save_checkpoint(path, model, config, epoch, train_loss, valid_loss):
 
 
 def single_worker(config, config_filename):
+    process_start = time.time()
     set_threads(config)
     device = device_of(config)
     tf32 = set_matmul_precision(config, device, default=False)     # TF32 on top of bf16 measured slower (README)
@@ -214,6 +215,8 @@ def single_worker(config, config_filename):
 
     log_file = init_log_file(config, config_filename, resumed_at=start_epoch or None)
     parts_file = os.path.join(config['log_dir'], 'loss_parts.log') if log_file else None
+    cost = CostLog(os.path.join(config['log_dir'], 'cost.log') if log_file else None, device, process_start,
+                   start_epoch or None)
 
     rotate, shift = config['augment_rotation'], float(config['augment_shift'])
     if rotate or shift:
@@ -263,6 +266,7 @@ def single_worker(config, config_filename):
     model.train()
     batches = iter(make_loader(train_sampler, config, start_epoch * per_epoch, total, pin=device.type == 'cuda'))
     resume.restore_rng()
+    cost.setup()
     epoch = start_epoch - 1
     try:
         for epoch in range(start_epoch, total_epochs):
@@ -270,6 +274,7 @@ def single_worker(config, config_filename):
             current_lr = opt.param_groups[0]['lr']
             physical = alpha if epoch >= alpha_from else 0.0
             progress.start(epoch)
+            epoch_start = time.time()
             for k in range(per_epoch):
                 progress.step(k, sums, count)
                 opt.zero_grad(set_to_none=True)
@@ -286,12 +291,14 @@ def single_worker(config, config_filename):
                 torch.nn.utils.clip_grad_norm_(model.parameters(), float(config['max_grad_norm']))
                 opt.step()
                 scheduler.step()
-            means = (sums / count).tolist()
+            means = (sums / count).tolist()                             # waits for the GPU: the epoch's end
+            train_s = time.time() - epoch_start
             train_loss = means[0]
             write_parts(epoch, 'train', dict(zip(parts, means[1:])))
 
             last_epoch = epoch == total_epochs - 1
             do_val = has_val and (epoch % val_interval == 0 or last_epoch)
+            valid_start = time.time()
             if do_val:
                 valid_loss, val, fit = validate()
                 for k in val:
@@ -305,6 +312,7 @@ def single_worker(config, config_filename):
                     for k in val))
             else:
                 print(f'Epoch {epoch}/{total_epochs} TrainOpt: {train_loss:.2e} LR: {current_lr:.2e}')
+            cost.epoch(epoch, train_s, time.time() - valid_start if do_val else 0.0)
             if log_file:
                 with open(log_file, 'a') as f:
                     val_str = f'Valid {valid_loss:.4e}' if do_val else 'Valid skipped'

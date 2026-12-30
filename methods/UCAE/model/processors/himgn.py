@@ -26,12 +26,17 @@ pool / unpool, broadcast unpool, several partitions per level, the other coarsen
 numbers scaled per analysis (the original: 8 with the deformed mesh, z-scored with dataset statistics).
 `processor_checkpointing`: every GnBlock, edge encoder and unpool step is recomputed in the backward pass instead of
 keeping its activations (training only; same result, less memory, more time).
+
+Several analyses per call (forward_batch, training with batch_size > 1): `join` makes one graph of their meshes, level
+by level, with the node numbers shifted; nothing connects two analyses, so message passing, pooling and unpooling
+give every analysis what it gets alone. Analyses with different numbers of coarse levels go one at a time.
 """
 import torch
 import torch.nn.functional as F
 from torch import nn
 from torch.utils.checkpoint import checkpoint
 
+from model.processors.batching import one_at_a_time
 from model.processors.himgn_hierarchy import LevelCache, build
 
 MP_PER_LEVEL, CLUSTERS = (4, 6, 8, 6, 4), (0.1, 100)
@@ -169,6 +174,35 @@ class HIMGNCore(nn.Module):
         if cache is not None and key is not None:
             found = cache.get(key, edges, pos if level_pos is None else level_pos)
         return {k: torch.from_numpy(v) for k, v in build(pos, edges, clusters, found).items()}
+
+    @staticmethod
+    def join(meshes, sizes):
+        """The meshes of several analyses (prepare's dicts; sizes = their node counts) as the mesh of one graph, or
+        {'_parts': meshes} when their numbers of levels differ (forward_batch then runs them one at a time)."""
+        keys = set(meshes[0])
+        if any(set(m) != keys for m in meshes):
+            return {'_parts': meshes}
+        levels = sum(k.startswith('cluster_') for k in keys)
+        offset = [0] * (levels + 1)                              # node offset of the current analysis per level
+        parts = {k: [] for k in keys}
+        for m, n in zip(meshes, sizes):
+            for l in range(levels + 1):
+                parts[f'edge_index_{l}'].append(m[f'edge_index_{l}'] + offset[l])
+                parts[f'edge_attr_{l}'].append(m[f'edge_attr_{l}'])
+            for l in range(1, levels + 1):
+                parts[f'cluster_{l}'].append(m[f'cluster_{l}'] + offset[l])
+                parts[f'seed_{l}'].append(m[f'seed_{l}'] + offset[l - 1])
+                shift = torch.tensor([[offset[l]], [offset[l - 1]]], dtype=m[f'unpool_index_{l}'].dtype)
+                parts[f'unpool_index_{l}'].append(m[f'unpool_index_{l}'] + shift)
+                parts[f'unpool_attr_{l}'].append(m[f'unpool_attr_{l}'])
+            counts = [int(n)] + [m[f'seed_{l}'].shape[0] for l in range(1, levels + 1)]
+            offset = [o + c for o, c in zip(offset, counts)]
+        return {k: torch.cat(v, 1 if k.startswith(('edge_index_', 'unpool_index_')) else 0) for k, v in parts.items()}
+
+    def forward_batch(self, h, pos, mesh, sizes):
+        if '_parts' in mesh:
+            return one_at_a_time(self.forward, h, pos, sizes, mesh['_parts'])
+        return self.forward(h, pos, mesh)
 
     @staticmethod
     def level_cache(folder, settings):

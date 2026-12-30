@@ -151,3 +151,27 @@ def test_progress_line_and_kept_checkpoints(tmp_path, monkeypatch, capsys):
     kept = sorted(p.name for p in tmp_path.glob('model_ep*.pth'))
     assert kept == ['model_ep001.pth', 'model_ep002.pth'] and (tmp_path / 'model.pth').exists()
     assert torch.load(tmp_path / 'model_ep002.pth', weights_only=False)['epoch'] == 1
+
+
+def test_train_subset_is_nested_and_only_cuts_the_training_split(monkeypatch, capsys):
+    """train_subset keeps a fixed random share of the training analyses: a smaller share lies inside a larger one,
+    the same analyses for every run, and the inference split is never cut. The validator refuses a share outside
+    (0, 1]."""
+    from general_modules.config_validation import validate_config
+    from training_profiles import setup
+    monkeypatch.setattr(setup.data, 'open_dataset', lambda name, folder, split, *a: list(range(1000)))
+    base = with_defaults({'model': 'ucae', 'mode': 'train', 'datasets': 'ex8'})
+    full = setup.open_sets(base, 'train')['ex8']
+    half = setup.open_sets(dict(base, train_subset=0.5), 'train')['ex8']
+    quarter = setup.open_sets(dict(base, train_subset=0.25), 'train')['ex8']
+    assert len(full) == 1000 and len(half) == 500 and len(quarter) == 250
+    assert set(quarter) < set(half) and half == sorted(half) and half != list(range(500))
+    assert half == setup.open_sets(dict(base, train_subset=0.5, seed=3), 'train')['ex8']
+    assert len(setup.open_sets(dict(base, train_subset=0.25), 'infer')['ex8']) == 1000
+    assert 'train_subset 0.25 -> 250 of 1000 analyses' in capsys.readouterr().out
+    ok = {'model': 'ucae', 'mode': 'train', 'gpu_ids': 0, 'dataset_dir': 'd', 'datasets': 'ex8', 'modelpath': 'm',
+          'log_file_dir': 'l'}
+    validate_config(dict(ok, train_subset=0.25))
+    for bad in (0, 1.5, -0.1):
+        with pytest.raises(ValueError, match='train_subset'):
+            validate_config(dict(ok, train_subset=bad))

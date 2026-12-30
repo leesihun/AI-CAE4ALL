@@ -3,12 +3,15 @@
 
     python configs/MeshGraphNets/hyperparameter_sweep/gdo_vol/make_sweep.py
 
-gdo_vol (12-30) = the bracket lane of the gdo sweep on VOLUME graphs: each surface graph of the study filled
-with tetrahedra (interior nodes, node type 3), scripts/c1/c1_vol_graphs.py of the GDO paper. Vehicle lane dropped.
+gdo_vol (12-30) = the gdo sweep on VOLUME graphs, two lanes:
+  bracket: each surface graph of the study filled with tetrahedra (interior nodes, node type 3),
+           scripts/c1/c1_vol_graphs.py of the GDO paper;
+  wheel:   DeepWheel tet4 volume graphs (~33,000 nodes, 40 % interior, node type 4), scripts/c2w/wheel_vol_graphs.py.
+Vehicle lane dropped. Four surrogates per lane (Orig, Remesh-seed, Remesh-nodes, Remesh-both) x 3 seeds.
 
 Everything the sweep varies is in this file: the data file (which re-meshes the training set holds),
-hierarchy or flat MGN, and training_seed. Every run takes 218,400 (bracket) or 217,440 (vehicle)
-gradient steps, whatever the size of its data file, so a gain never comes from longer training.
+hierarchy or flat MGN, and training_seed. Every run takes about 218,400 gradient steps (bracket Remesh-both
+219,765 and wheel Remesh-seed/-nodes 217,140, since epochs are integers), whatever the size of its data file, so a gain never comes from longer training.
 run.py and brief.py read jobs.json; the inference configs are derived from the training configs by run.py.
 """
 import json
@@ -29,6 +32,14 @@ FILES = {   # bytes: filled in by make_sweep.py --sizes once the files exist
     'ex10_deepjeb_vol_infer.h5': 0,
     'ex10_deepjeb_vol_infer_fxcl.h5': 0,
     'ex10_deepjeb_vol_infer_fxmx.h5': 0,
+    'ex10_deepjeb_vol_fxboth.h5': 0,
+    'ex11_deepwheel_vol.h5': 0,
+    'ex11_deepwheel_vol_fxcl.h5': 0,
+    'ex11_deepwheel_vol_fxmx.h5': 0,
+    'ex11_deepwheel_vol_fxboth.h5': 0,
+    'ex11_deepwheel_vol_infer.h5': 0,
+    'ex11_deepwheel_vol_infer_fxcl.h5': 0,
+    'ex11_deepwheel_vol_infer_fxmx.h5': 0,
 }
 J1 = O + 'data/ex10_deepjeb_vol_fxcl1.h5'   # built on the node by run.py from _fxcl
 
@@ -37,9 +48,16 @@ BRACKET = {
     'orig': ('Orig: the original meshes only', 'ex10_deepjeb_vol.h5', 160, 4, 4, True),
     'seed': ('Remesh-seed: + 3 re-meshes of the unchanged surface, 5000 nodes', 'ex10_deepjeb_vol_fxcl.h5', 40, 1, 1, True),
     'nodes': ('Remesh-nodes: + 3 re-meshes of the unchanged surface, 3500-7000 nodes', 'ex10_deepjeb_vol_fxmx.h5', 40, 1, 1, True),
+    'both': ('Remesh-both: + the 3 seed and the 3 node-count re-meshes (6 per sample)', 'ex10_deepjeb_vol_fxboth.h5', 23, 1, 1, True),
     'seed1': ('Remesh-seed with 1 re-mesh per sample instead of 3', J1, 80, 2, 2, True),
     'flat_orig': ('MGN without hierarchy, 15 message-passing steps: Orig', 'ex10_deepjeb_vol.h5', 160, 4, 4, False),
     'flat_seed': ('MGN without hierarchy, 15 message-passing steps: Remesh-seed', 'ex10_deepjeb_vol_fxcl.h5', 40, 1, 1, False),
+}
+WHEEL = {
+    'w_orig': ('Orig: the base volume mesh of each wheel only', 'ex11_deepwheel_vol.h5', 378, 4, 4, True),
+    'w_seed': ('Remesh-seed: + 3 re-meshes (turned, new gmsh seed)', 'ex11_deepwheel_vol_fxcl.h5', 94, 4, 1, True),
+    'w_nodes': ('Remesh-nodes: + 3 re-meshes (turned, sizes x0.874-1.153)', 'ex11_deepwheel_vol_fxmx.h5', 94, 4, 1, True),
+    'w_both': ('Remesh-both: + the 3 seed and the 3 size re-meshes (6 per wheel)', 'ex11_deepwheel_vol_fxboth.h5', 54, 4, 1, True),
 }
 # lane -> settings, slots per card, free disk (GB) wanted, scoring sets (name, file, samples per part, keep remesh 0)
 LANES = {
@@ -47,16 +65,22 @@ LANES = {
         ('base', 'ex10_deepjeb_vol_infer.h5', 500, True),
         ('cl', 'ex10_deepjeb_vol_infer_fxcl.h5', 900, True),
         ('mx', 'ex10_deepjeb_vol_infer_fxmx.h5', 900, True)]),
+    'wheel': dict(settings=WHEEL, slots=3, disk_gb=250, sets=[
+        ('base', 'ex11_deepwheel_vol_infer.h5', 100, True),
+        ('cl', 'ex11_deepwheel_vol_infer_fxcl.h5', 300, True),
+        ('mx', 'ex11_deepwheel_vol_infer_fxmx.h5', 300, True)]),
 }
 
 
 def config(lane, job, what, data, epochs, warmup, val, hier, seed):
-    veh = lane == 'vehicle'
+    veh, wh = lane == 'vehicle', lane == 'wheel'
     path = data if data.startswith('../') else D + data
     stem = path.rsplit('/', 1)[1][:-3]
-    L = [f'% gdo sweep, job {job}: {what}. Seed {seed}. Training.',
-         '% Same recipe as the aarl runs (gdo_V0/V4/V5) except training_seed, the shared hierarchy cache and no pictures.',
-         '% Volume graphs (~7,200 nodes, 32 % interior); Voronoi clusters 640, 80 (~11 nodes per cluster, as 512, 64 at 5,000 surface nodes).',
+    L = [f'% gdo sweep, {lane} lane, job {job}: {what}. Seed {seed}. Training.',
+         ('% Same recipe as the aarl runs (gdo_Wvol_orig/fxcl/fxmx/fxboth) except training_seed and no pictures.' if wh else
+          '% Same recipe as the aarl runs (gdo_V0/V4/V5/V6) except training_seed, the shared hierarchy cache and no pictures.'),
+         ('% Volume graphs (~33,000 nodes, 40 % interior); Voronoi clusters 3072, 384 (~11 nodes per cluster).' if wh else
+          '% Volume graphs (~7,800 nodes, 36 % interior); Voronoi clusters 640, 80 (~11 nodes per cluster, as 512, 64 at 5,000 surface nodes).'),
          '% split_seed 42 for all seeds: the seeds are repeats on one split.',
          '% Generated by configs/MeshGraphNets/hyperparameter_sweep/gdo_vol/make_sweep.py; edit that file, not this one.', '']
     kv = [('model', 'meshgraphnets'), ('mode', 'train'), ('gpu_ids', 0), ('parallel_mode', 'ddp'),
@@ -67,20 +91,20 @@ def config(lane, job, what, data, epochs, warmup, val, hier, seed):
            ('infer_dataset', D + LANES[lane]['sets'][0][1]),
            ('modelpath', f'{O}{job}/model.pth'), ('log_file_dir', f'{O}{job}/train.log'),
            ('inference_output_dir', f'{O}{job}/infer'), ('infer_timesteps', 1),
-           ('input_var', 4), ('output_var', 4), ('cond_var', 3 if veh else 0),
-           ('feature_loss_weights', '1, 1, 1, 1'), ('use_node_types', True), ('positional_features', 4),
+           ('input_var', 8 if wh else 4), ('output_var', 8 if wh else 4), ('cond_var', 3 if veh else 0),
+           ('feature_loss_weights', ', '.join(['1'] * (8 if wh else 4))), ('use_node_types', True), ('positional_features', 4),
            ('time_integration', 'ar_ot'), ('training_epochs', epochs), ('batch_size', 1), ('learningr', '0.0001'),
            ('weight_decay', '0.0'), ('warmup_epochs', warmup), ('num_workers', 4 if veh else 2), ('prefetch_factor', 2),
            ('grad_accum_steps', 1), ('augment_geometry', False), ('std_noise', '0.0'), ('use_amp', True),
            ('use_checkpointing', False), ('use_ema', True), ('ema_decay', 0.99), ('use_parallel_stats', veh),
            ('val_interval', val), ('test_interval', 5 * val), ('test_batch_idx', '0, 1'),
-           ('plot_feature_idx', 0 if veh else 2), ('display_trainset', False), ('display_testset', False),
+           ('plot_feature_idx', 0 if veh else 1 if wh else 2), ('display_trainset', False), ('display_testset', False),
            ('write_preprocessing', False), ('use_world_edges', False), ('use_multiscale', hier),
            ('edge_var', 8), ('latent_dim', 128), ('message_passing_num', 28 if hier else 15),
            ('use_deformed_edge', False)]
     if hier:
         kv += [('coarsening_type', 'voronoi_seedmean'), ('multiscale_levels', 2),
-               ('voronoi_clusters', '4096, 256' if veh else '640, 80'), ('mp_per_level', '4, 6, 8, 6, 4'),
+               ('voronoi_clusters', '4096, 256' if veh else '3072, 384' if wh else '640, 80'), ('mp_per_level', '4, 6, 8, 6, 4'),
                ('pool_type', 'mean'), ('unpool_type', 'sum'), ('learned_interpolation', True),
                ('voronoi_branches', '1, 1'), ('coarse_world_edges', False),
                ('hierarchy_cache_dir', f'{O}mscache/{stem}'), ('hierarchy_cache_keep', True),

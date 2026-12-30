@@ -3,15 +3,17 @@
 % input [0:3]: x_coord, y_coord, z_coord
 % output/state [3:]: u_x, u_y, u_z, von_mises
 % conditioner: none
-% partNo: node_type (0 free, 1 bolt bore wall - clamped, 2 lug ear bore wall - RBE3 load)
+% partNo: node_type (0 free, 1 bolt bore wall - clamped, 2 lug ear bore wall - RBE3 load, 3 interior)
 % Static state input is zero; temporal input is current state and target is next-state delta.
 % Reference: https://arxiv.org/abs/2602.04940
 % See configs/campaigns/dataset_matrix/README.md for deviations and verification boundaries.
 % ex10 = DeepJEB vertical load (35.6 kN +z) re-solved with OpenRadioss tet4 L0.7 on all
-%   2121 meshable ex1_deepjeb shapes, decimated to ~5000 surface nodes. Split inherited from
+%   2121 meshable ex1_deepjeb shapes, decimated to ~5000 surface nodes, then filled with tets (VOLUME graphs, ~7,800 nodes, 12-30). Split inherited from
 %   ex1_deepjeb (train file = its train shapes, infer file = its 425 held-out shapes); inside
 %   the train file split_group_attr parent keeps every DeepJEB parent in one partition.
 %   Build: D:/CAE_datasets_raw/deepjeb_ver_fea/src/build_ex10.py; report: paper/deepjeb_ver_fea.
+%   Volume graphs: paper/generative_design_optimization/scripts/c1/c1_vol_graphs.py (the surface-only
+%   ex10_deepjeb_ver*.h5 were deleted 12-30 at the user's request; same ids, splits and metadata).
 % No source HDF5 writes. Checkpoints are created by the paired training config.
 
 model                            transolver
@@ -19,8 +21,8 @@ mode                             inference
 gpu_ids                          3
 parallel_mode                    ddp
 split_seed                       42
-dataset_dir                      ../../dataset/deterministic/ex10_deepjeb_ver.h5
-infer_dataset                    ../../dataset/deterministic/ex10_deepjeb_ver_infer.h5
+dataset_dir                      ../../dataset/deterministic/ex10_deepjeb_vol.h5
+infer_dataset                    ../../dataset/deterministic/ex10_deepjeb_vol_infer.h5
 modelpath                        ../../output/dataset_matrix/deterministic/ex10/transolver3/model.pth
 log_file_dir                     ../../output/dataset_matrix/deterministic/ex10/transolver3/train.log
 inference_output_dir             ../../output/dataset_matrix/deterministic/ex10/transolver3/infer

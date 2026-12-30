@@ -2,6 +2,7 @@
 import os
 import time
 
+import numpy as np
 import torch
 
 from general_modules import data
@@ -39,10 +40,25 @@ def open_sets(config, split, n_name=0):
     """{file stem: [Analysis, ...]} of every dataset in `datasets`; split 'train' = <file>.h5, 'infer' =
     <file>_infer.h5 in the folder dataset_dir. n_name > 0: leave out the channels a model with only the first n_name
     names (a checkpoint of before a name was appended) does not know."""
-    return {n: data.open_dataset(n, config['dataset_dir'], split, config['max_analyses'],
+    sets = {n: data.open_dataset(n, config['dataset_dir'], split, config['max_analyses'],
                                  config.get('cache_dir'), config['use_data_cache'], config['channels'], n_name,
                                  bool(config.get('cache_compress', False)))
             for n in config['datasets']}
+    share = float(config.get('train_subset', 1.0))
+    if split == 'train' and share < 1.0:
+        for n, analyses in sets.items():
+            sets[n] = train_subset(analyses, share)
+            print(f'  {n} (train): train_subset {share:g} -> {len(sets[n])} of {len(analyses)} analyses')
+    return sets
+
+
+def train_subset(analyses, share):
+    """The analyses of `train_subset share`: the first round(share x n) of one fixed random order of the n analyses
+    (it depends on n alone, so every run and every seed draws the same ones and a smaller share lies inside a larger
+    one), kept in file order. At least one."""
+    n = len(analyses)
+    keep = np.random.default_rng(104729).permutation(n)[:max(1, int(round(share * n)))] if n else []
+    return [analyses[i] for i in sorted(keep)]
 
 
 def init_log_file(config, config_filename, resumed_at=None):
@@ -102,6 +118,58 @@ class EpochProgress:
         print(f'  epoch {self.epoch} step {k}/{self.per_epoch} ({k / self.per_epoch:.0%}) '
               f'TrainOpt so far {float(sums[0]) / count:.3e}  {rate:.2f} step/s, {left:.0f} min left in the epoch',
               flush=True)
+
+
+class CostLog:
+    """cost.log beside train.log: where the time and the GPU memory of a training go.
+
+      setup <s>s peak_alloc <GiB> peak_reserved <GiB>                 process start -> first training step (model,
+                                                                      data, caches, token statistics)
+      Epoch <k> train <s>s valid <s>s peak_alloc <GiB> peak_reserved <GiB>
+                                                                      wall time of the epoch's training steps (the
+                                                                      first epoch includes the torch.compile warm-up)
+                                                                      and of its validation (0 when skipped); peak
+                                                                      memory of the epoch
+    peak_alloc = held by tensors (torch.cuda.max_memory_allocated), peak_reserved = held by PyTorch's allocator, what
+    the card has to have free for this process (torch.cuda.max_memory_reserved); both of this process only, so they
+    stay right with several processes on one card (MPS). A resumed run appends after its `==== Resume` line."""
+
+    def __init__(self, path, device, process_start, resumed_at=None):
+        self.path, self.device, self.t0 = path, device, process_start
+        self.cuda = device.type == 'cuda'
+        if path:                                       # a new run starts the file again, a resumed one appends
+            with open(path, 'a' if resumed_at else 'w') as f:
+                if resumed_at:
+                    f.write(f'==== Resume at epoch {resumed_at} {time.strftime("%Y-%m-%d %H:%M:%S")}\n')
+
+    def _peak(self):
+        if not self.cuda:
+            return 0.0, 0.0
+        return (torch.cuda.max_memory_allocated(self.device) / 2 ** 30,
+                torch.cuda.max_memory_reserved(self.device) / 2 ** 30)
+
+    def _write(self, text):
+        a, r = self._peak()
+        if self.path:
+            with open(self.path, 'a') as f:
+                f.write(f'{text} peak_alloc {a:.2f}GiB peak_reserved {r:.2f}GiB\n')
+        if self.cuda:
+            torch.cuda.reset_peak_memory_stats(self.device)
+
+    def setup(self):
+        self._write(f'setup {time.time() - self.t0:.1f}s')
+
+    def epoch(self, epoch, train_s, valid_s):
+        self._write(f'Epoch {epoch} train {train_s:.1f}s valid {valid_s:.1f}s')
+
+
+def run_cost(device, process_start):
+    """{seconds, peak_alloc_gib, peak_reserved_gib} of a whole run (inference, predict) for its results.json: wall
+    time since process_start and the peak GPU memory of this process (CostLog)."""
+    cuda = device.type == 'cuda'
+    return dict(seconds=round(time.time() - process_start, 1),
+                peak_alloc_gib=round(torch.cuda.max_memory_allocated(device) / 2 ** 30, 2) if cuda else 0.0,
+                peak_reserved_gib=round(torch.cuda.max_memory_reserved(device) / 2 ** 30, 2) if cuda else 0.0)
 
 
 def delete_cache_at_end(config, *set_groups):

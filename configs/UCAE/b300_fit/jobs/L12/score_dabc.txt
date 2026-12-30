@@ -1,0 +1,19 @@
+% b300_fit L12: stage 1 on Deformed-ABC v2, blocks 8/8 -> 12/12 (written by configs/UCAE/b300_fit/make_sweep.py; edit that, not this file) - scoring on deformed_abc_v2_infer.h5
+% structural - UCAE inference: relative L2 per channel with the DECODED mean and scale on every <file>_infer.h5.
+% Needs the checkpoint of config_train_ucae.txt. Writes results.json and summary.txt to inference_output_dir.
+
+model                  ucae
+mode                   inference
+gpu_ids                0
+dataset_dir            ../../dataset/foundation_model/structural/static
+datasets               deformed_abc_v2
+cache_dir              ../../output/ucae/b300_fit/cache
+use_data_cache         True    # the same cache as training
+modelpath              ../../output/ucae/b300_fit/L12/model.pth
+inference_output_dir   ../../output/ucae/b300_fit/L12/infer_dabc
+infer_max_analyses     0       # 0 = all validation analyses
+infer_max_times        10      # evenly spaced stored times per analysis
+infer_chunk_size       131072
+
+% added by b300_fit/make_sweep.py
+cache_compress         True

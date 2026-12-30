@@ -28,11 +28,16 @@ method's encoder. Here the frozen UCAE encoder stands in its place, so the posit
 token B alone and `pos` is not read (until 2026-12-28 a position MLP of this core added them a second time).
 Not ported: embedding MLP, placeholder and output head (the wrapper has them), the `naive` kernel, tiles
 (chunk_size), gradient checkpointing, the two-stream forwards (amortized training, decoupled inference), node
-shards, several graphs per call, dropout (0 in every config).
+shards, dropout (0 in every config).
+
+Several analyses per call (forward_batch, training with batch_size > 1): padded to (B, N_max, C); the slice weights
+of the padding are set to 0, so every analysis has its own slice tokens, as in a call of its own.
 """
 import torch
 import torch.nn.functional as F
 from torch import nn
+
+from model.processors.batching import pad, pad_index, unpad
 
 EPS = 1e-5                                          # in the denominator of a slice token
 T_START, T_MIN, T_MAX = 0.5, 0.1, 5.0               # temperature T_h of the slice softmax
@@ -71,6 +76,28 @@ class PhysicsAttention(nn.Module):
             z = z @ self.to_out.weight.view(C, H, D).permute(1, 2, 0)                           # (H, M, C)
             return w @ z.flatten(0, 1) + self.to_out.bias
 
+    def forward_padded(self, x, mask=None):
+        """x (B, N, C), LN'd, mask (B, N) bool (False = padding) or None -> (B, N, C): forward on every analysis
+        (the padding gets slice weight 0, so it adds nothing to the slice tokens; its own output is not used)."""
+        H, M, C = self.heads, self.slices, x.shape[-1]
+        D = C // H
+        B, N = x.shape[:2]
+        with torch.autocast(x.device.type, enabled=False):
+            x = x.to(self.to_out.weight.dtype)
+            s = self.in_project_slice.weight
+            t = self.temperature.clamp(T_MIN, T_MAX).view(H, 1, 1)
+            fw = s @ self.in_project_x.weight.view(H, D, C) / t
+            fb = (self.in_project_x.bias.view(H, D) @ s.T + self.in_project_slice.bias) / t[:, 0]
+            w = F.linear(x, fw.flatten(0, 1), fb.flatten()).view(B, N, H, M).softmax(-1).flatten(2)   # (B, N, H M)
+            if mask is not None:
+                w = w * mask[..., None].to(w.dtype)
+            mass = w.sum(1).view(B, H, M, 1)
+            z = (w.transpose(1, 2) @ x).view(B, H, M, C) @ self.in_project_fx.weight.view(H, D, C).transpose(1, 2)
+            z = (z + mass * self.in_project_fx.bias.view(H, 1, D)) / (mass + EPS)                   # (B, H, M, D)
+            z = (self.to_q(z) @ self.to_k(z).transpose(-1, -2) * D ** -0.5).softmax(-1) @ self.to_v(z)
+            z = z @ self.to_out.weight.view(C, H, D).permute(1, 2, 0)                              # (B, H, M, C)
+            return w @ z.flatten(1, 2) + self.to_out.bias
+
 
 class FFN(nn.Module):
     def __init__(self, width, mlp_ratio):
@@ -89,6 +116,10 @@ class TransolverBlock(nn.Module):
 
     def forward(self, h):
         h = h + self.attn(self.ln_1(h))
+        return h + self.ffn(self.ln_2(h))
+
+    def forward_padded(self, h, mask=None):
+        h = h + self.attn.forward_padded(self.ln_1(h), mask)
         return h + self.ffn(self.ln_2(h))
 
 
@@ -123,3 +154,10 @@ class TransolverCore(nn.Module):
         for block in self.blocks:
             h = block(h)
         return h
+
+    def forward_batch(self, h, pos, mesh, sizes):
+        flat, n_max, mask = pad_index(sizes, h.device)
+        x = pad(h, flat, len(sizes), n_max)
+        for block in self.blocks:
+            x = block.forward_padded(x, mask)
+        return unpad(x, flat)

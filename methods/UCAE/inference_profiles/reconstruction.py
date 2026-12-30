@@ -21,6 +21,7 @@ Written to inference_output_dir: results.json (every analysis) and summary.txt (
 """
 import json
 import os
+import time
 from collections import defaultdict
 
 import numpy as np
@@ -30,7 +31,7 @@ from general_modules.batch import make_pack
 from general_modules.names import NAMES, check_checkpoint_names
 from general_modules.preprocess import normalize
 from model.ucae import A_NAME_MASK, B_NAME_MASK, UCAE, decoded_values
-from training_profiles.setup import device_of, open_sets, set_threads
+from training_profiles.setup import device_of, open_sets, run_cost, set_threads
 
 ZERO = 1e-12
 PRESENCE = ("presence_recall", "presence_fpr", "presence_absent")
@@ -155,6 +156,7 @@ def load_model(path, device):
 
 
 def run_inference(config, config_filename):
+    process_start = time.time()
     set_threads(config)
     device = device_of(config)
     model = load_model(config['modelpath'], device)
@@ -164,7 +166,8 @@ def run_inference(config, config_filename):
     out = config['inference_output_dir']
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, 'results.json'), 'w', encoding='utf-8') as f:
-        json.dump(dict(config=config_filename, modelpath=config['modelpath'], results=results), f, indent=1)
+        json.dump(dict(config=config_filename, modelpath=config['modelpath'], cost=run_cost(device, process_start),
+                       results=results), f, indent=1)
     lines = []
     report(results, lines.append)
     with open(os.path.join(out, 'summary.txt'), 'w', encoding='utf-8') as f:

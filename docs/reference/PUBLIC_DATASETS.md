@@ -38,7 +38,7 @@ SimulGenVAE where the mesh is fixed.
 | ex7 | AirfRANS | [AirfRANS](https://airfrans.readthedocs.io/en/latest/notes/dataset.html) | 804 / 196 | Steady RANS, ~155k nodes. Uses the published AoA extrapolation split |
 | ex8 | Geo-FNO elasticity | Geo-FNO | 1000 / 200 | Canonical ntrain/ntest split, fixed mesh |
 | ex9 | Geo-FNO plasticity | Geo-FNO | 900 / 87 | Plain held-out split, fixed mesh. **`cond_var 2`** (see below) |
-| ex10 | DeepJEB vertical-load FEA | own OpenRadioss relabel of DeepJEB geometry | 2121 solved | Built by `D:/CAE_datasets_raw/deepjeb_ver_fea/src/build_ex10.py`. Replaces the earlier DeepJEB field set, whose fields could not be paired with its vertices |
+| ex10 | DeepJEB vertical-load FEA | own OpenRadioss relabel of DeepJEB geometry | 2121 solved | Built by `D:/CAE_datasets_raw/deepjeb_ver_fea/src/build_ex10.py`. Replaces the earlier DeepJEB field set, whose fields could not be paired with its vertices. Since 12-30 the files are VOLUME graphs `ex10_deepjeb_vol*.h5` (surface graph + gmsh tets, `paper/generative_design_optimization/scripts/c1/c1_vol_graphs.py`); the surface-only `ex10_deepjeb_ver*.h5` were deleted |
 
 ### Row layouts and traps
 

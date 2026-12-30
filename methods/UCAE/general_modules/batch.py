@@ -115,6 +115,41 @@ def make_pack(tables, table_sample=None, pad=False):
                 torch.from_numpy(row_mask), torch.from_numpy(row_table), torch.from_numpy(row_node), weight)
 
 
+def merge_packs(packs):
+    """One pack of the tables of several packs, in order (stage 2: the tables of several analyses in one encoder or
+    decoder call). Channel and table numbers are shifted, table_sample numbers the packs 0 ... P-1, the channel axis
+    is padded to the widest pack with masked slots (the padding make_pack also has). Unpadded packs only (no dummy
+    channels, ch_weight None). The same rows and channels as the packs one by one: the channel attention and every
+    mean over a channel's nodes are per row and per channel, so nothing mixes between the packs."""
+    if any(p.ch_weight is not None for p in packs):
+        raise ValueError('merge_packs takes packs without dummy channels (make_pack pad False)')
+    kmax = max(p.row_v.shape[1] for p in packs)
+
+    def wide(x, fill):
+        k = x.shape[1]
+        return x if k == kmax else torch.cat([x, x.new_full((x.shape[0], kmax - k), fill)], 1)
+
+    out = {n: [] for n in ('ch_name', 'ch_vbar', 'ch_ell', 'ch_table', 'table_sample', 'row_ch', 'row_v', 'row_mask',
+                           'row_table', 'row_node')}
+    c = t = 0
+    for i, p in enumerate(packs):
+        out['ch_name'].append(p.ch_name)
+        out['ch_vbar'].append(p.ch_vbar)
+        out['ch_ell'].append(p.ch_ell)
+        out['ch_table'].append(p.ch_table + t)
+        out['table_sample'].append(torch.full_like(p.table_sample, i))
+        width = torch.bincount(p.ch_table, minlength=p.n_tables)[p.row_table]       # channels of the row's table
+        inside = torch.arange(p.row_ch.shape[1], device=width.device)[None, :] < width[:, None]   # past them: 0
+        out['row_ch'].append(wide(p.row_ch + c * inside, 0))
+        out['row_v'].append(wide(p.row_v, 0.0))
+        out['row_mask'].append(wide(p.row_mask, False))
+        out['row_table'].append(p.row_table + t)
+        out['row_node'].append(p.row_node)
+        c += len(p.ch_name)
+        t += p.n_tables
+    return Pack(**{n: torch.cat(v) for n, v in out.items()})
+
+
 @dataclass
 class Batch:
     """S samples: pack_a holds their tables A, pack_b their tables B. With subset_pair also pack_s, a subset view of

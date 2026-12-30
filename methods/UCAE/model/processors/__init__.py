@@ -29,6 +29,14 @@ A core (CORES) is an nn.Module over the nodes of one analysis:
                                 edges (2, E) int64 numpy: the undirected mesh edges, each stored once.
                                 -> a flat dict of torch tensors (moved to the device by the caller) or None.
   forward(h, pos, mesh=None)    h (N, width), pos (N, 3), mesh = the dict of prepare -> (N, width).
+  forward_batch(h, pos, mesh, sizes)
+                                several analyses in one call (training with batch_size > 1, model/stage2.StepBatch):
+                                their nodes one after the other, sizes (B,) the node counts (CPU), mesh = join of
+                                their meshes -> (sum of sizes, width), the same as forward on each analysis.
+  join(meshes, sizes)           staticmethod (needs_mesh): the meshes of several analyses (sizes = their node counts)
+                                as the mesh of one graph made of them (node numbers shifted), CPU, in a DataLoader
+                                worker; {'_parts': meshes} when they cannot be joined (forward_batch then goes one
+                                analysis at a time).
 """
 import importlib
 import os
@@ -66,6 +74,9 @@ class MeshPreparer:
                 self._cache = cls.level_cache(os.path.join(self.cache_dir, 'himgn_levels'), self.core_settings)
             return self._cache
         return None
+
+    def join(self, meshes, sizes):
+        return core_class(self.name).join(meshes, sizes)
 
     def __call__(self, pos, edges, key=None, level_pos=None):
         cache = self.cache() if key is not None else None
@@ -113,8 +124,12 @@ class Processor(nn.Module):
         for key, value in (('a_std', a_std), ('b_std', b_std)):
             getattr(self, key).copy_(value.clamp(min=1e-3 * float(value.max())))
 
-    def forward(self, a, b, pos, mesh=None):
-        """a, b (N, d) tokens of the frozen encoder, pos (N, 3) -> token A' (N, d) for the frozen decoder."""
+    def forward(self, a, b, pos, mesh=None, sizes=None):
+        """a, b (N, d) tokens of the frozen encoder, pos (N, 3) -> token A' (N, d) for the frozen decoder.
+        sizes (B,) given: the N nodes are B analyses one after the other (the core's forward_batch)."""
         h = self.in_a((a - self.a_mean) / self.a_std) + self.in_b((b - self.b_mean) / self.b_std)
-        h = self.core(h, pos, mesh)
+        if sizes is not None and len(sizes) > 1:
+            h = self.core.forward_batch(h, pos, mesh, sizes)
+        else:
+            h = self.core(h, pos, mesh)
         return self.a_mean + self.a_std * self.out(self.norm(h))

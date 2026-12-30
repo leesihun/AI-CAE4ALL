@@ -113,7 +113,13 @@ REPORT_EXTRA = {'progress_minutes': 10.0, 'keep_checkpoint_every': 10}
 #   delete_cache_at_end  delete the data caches the run read after its final checkpoint (train, train_processor).
 #                        Not for runs that share cache_dir with others still running
 CACHE_EXTRA = {'cache_compress': False, 'delete_cache_at_end': False}
-KNOWN = set(DEFAULTS) | set(STAGE2_EXTRA) | set(SPEED_EXTRA) | set(REPORT_EXTRA) | set(CACHE_EXTRA) | {'modelpath', 'log_file_dir', 'inference_output_dir', 'train_ratio',
+# Data-amount key (2026-12-30), config.get as well:
+#   train_subset   train, train_processor: train on this share of the training analyses of every dataset only
+#                  (0 < share <= 1), a random choice fixed for a file (the same for every seed; a smaller share is
+#                  a part of a larger one). The data cache and the validation file are not affected. For the
+#                  question "would more data help?" (training_profiles/setup.py open_sets)
+DATA_EXTRA = {'train_subset': 1.0}
+KNOWN = set(DEFAULTS) | set(STAGE2_EXTRA) | set(SPEED_EXTRA) | set(REPORT_EXTRA) | set(CACHE_EXTRA) | set(DATA_EXTRA) | {'modelpath', 'log_file_dir', 'inference_output_dir', 'train_ratio',
                                            'encoder_modelpath'}
 PATHS = ('dataset_dir', 'cache_dir', 'modelpath', 'log_file_dir', 'inference_output_dir', 'encoder_modelpath')
 POSITIVE_INT = ('latent_dim', 'encoder_blocks', 'decoder_blocks', 'head_size', 'training_epochs',
@@ -125,7 +131,7 @@ NONNEGATIVE_INT = ('seed', 'max_analyses', 'max_nodes', 'warmup_epochs', 'num_wo
                    'loss_nodes', 'anchor_infer_nodes', 'geometry_supernodes', 'keep_checkpoint_every')
 NUMBER = ('time0_share', 'dataset_sampling_power', 'lambda_vbar', 'lambda_ell', 'learningr', 'weight_decay',
           'max_grad_norm', 'resume_interval_minutes', 'train_ratio', 'augment_shift', 'kl_weight', 'physical_weight',
-          'consistency_weight', 'presence_weight', 'ema_decay', 'encoder_lr_scale', 'progress_minutes')
+          'consistency_weight', 'presence_weight', 'ema_decay', 'encoder_lr_scale', 'progress_minutes', 'train_subset')
 BOOL = ('use_amp', 'use_compile', 'resume_training', 'use_data_cache', 'augment_rotation', 'channel_subset',
         'subset_pair', 'processor_checkpointing', 'use_tf32', 'use_cudagraphs', 'cache_compress',
         'delete_cache_at_end')
@@ -271,6 +277,9 @@ def validate_config(config, source='configuration'):
     share = config.get('time0_share', 0)
     if isinstance(share, (int, float)) and not 0 <= share <= 1:
         errors.append(f"time0_share must be in [0, 1], got {share!r}")
+    subset = config.get('train_subset', 1.0)
+    if isinstance(subset, (int, float)) and not isinstance(subset, bool) and not 0 < subset <= 1:
+        errors.append(f"train_subset must be in (0, 1], got {subset!r}")
     errors += _stage2_errors(config)
     if errors:
         raise ValueError(f"{source}: " + "; ".join(errors))

@@ -22,8 +22,11 @@ table A at n, table B of the step and table A at n+1, each normalized with the s
 frame (augment_rotation, augment_shift), the three tables turned together (augment.augment_step).
 
 One epoch = one pass over the training data (every training analysis once, in a new random order every epoch,
-general_modules/epoch_order.py; datasets pooled, dataset_sampling_power not used in training); a step = batch_size x grad_accum_steps samples, one analysis per forward
-pass (gradients added up). Sample number i is fixed by (seed, i), so a resumed run sees the same samples. Warmup then
+general_modules/epoch_order.py; datasets pooled, dataset_sampling_power not used in training); a step = batch_size x grad_accum_steps samples, batch_size analyses per
+forward pass: one alone at batch_size 1, else all of them TOGETHER (model/stage2.StepBatch: tables merged, nodes one
+after the other, the processor's forward_batch; the same loss and gradients as one at a time, up to the order of
+floating-point sums), gradients of the grad_accum_steps passes added up. The gradient norm is read once per epoch,
+so the CPU never waits for the GPU within an epoch. Sample number i is fixed by (seed, i), so a resumed run sees the same samples. Warmup then
 cosine to 0, per step.
 
 Precision: `use_amp` True (CUDA) runs the frozen encoder, the processor and the frozen decoder under bf16 autocast,
@@ -73,10 +76,10 @@ from general_modules.config_validation import STAGE2_EXTRA
 from general_modules.epoch_order import EpochOrder
 from inference_profiles.reconstruction import load_model
 from model.processors import Processor
-from model.stage2 import StepSample, compile_encoder, stage2_loss, token_statistics
+from model.stage2 import StepSample, combine, compile_encoder, stage2_loss, stage2_loss_batch, token_statistics
 from model.ucae import UCAE
 from training_profiles.lion import Lion
-from training_profiles.setup import (EpochProgress, delete_cache_at_end, device_of, init_log_file, kept_checkpoint,
+from training_profiles.setup import (CostLog, EpochProgress, delete_cache_at_end, device_of, init_log_file, kept_checkpoint,
                                      open_sets, set_matmul_precision, set_threads)
 from training_profiles.single_training import schedule
 
@@ -152,24 +155,33 @@ class StepSampler:
 
 
 class Steps(torch.utils.data.Dataset):
-    """Sample number i is fixed by (seed, start + i)."""
-    def __init__(self, sampler, seed, start, stop):
+    """Sample number j is fixed by (seed, j). group 1: item i = sample start + i; group g > 1: item i = the samples
+    start + g i ... start + g i + g - 1 as one StepBatch (model/stage2.combine; join = the mesh join of the processor),
+    the same samples in the same order as g items of group 1."""
+    def __init__(self, sampler, seed, start, stop, group=1, join=None):
         self.sampler, self.seed, self.start, self.stop = sampler, seed, start, stop
+        self.group, self.join = group, join
 
     def __len__(self):
-        return self.stop - self.start
+        return (self.stop - self.start) // self.group
 
-    def __getitem__(self, i):
-        j = self.start + i
+    def one(self, j):
         order = self.sampler.order
         return self.sampler.sample(np.random.default_rng([self.seed, j]), order.pick(j) if order is not None else None)
 
+    def __getitem__(self, i):
+        if self.group == 1:
+            return self.one(self.start + i)
+        first = self.start + i * self.group
+        return combine([self.one(j) for j in range(first, first + self.group)], self.join)
 
-def make_loader(sampler, config, start, stop, pin=False):
-    """Samples start ... stop - 1 (sample numbers, not optimizer steps)."""
+
+def make_loader(sampler, config, start, stop, pin=False, group=1):
+    """Samples start ... stop - 1 (sample numbers, not optimizer steps), `group` per item."""
     workers = config['num_workers']
-    return torch.utils.data.DataLoader(Steps(sampler, config['seed'], start, stop), batch_size=None, shuffle=False,
-                                       num_workers=workers, persistent_workers=False, pin_memory=pin,
+    join = sampler.prepare.join if sampler.prepare is not None else None
+    return torch.utils.data.DataLoader(Steps(sampler, config['seed'], start, stop, group, join), batch_size=None,
+                                       shuffle=False, num_workers=workers, persistent_workers=False, pin_memory=pin,
                                        prefetch_factor=config['prefetch_factor'] if workers else None)
 
 
@@ -226,6 +238,7 @@ def save_checkpoint(path, processor, ucae, config, epoch, train_loss, valid_loss
 
 
 def processor_worker(config, config_filename):
+    process_start = time.time()
     set_threads(config)
     device = device_of(config)
     set_matmul_precision(config, device)
@@ -314,6 +327,8 @@ def processor_worker(config, config_filename):
 
     log_file = init_log_file(config, config_filename, resumed_at=start_epoch or None)
     parts_file = os.path.join(config['log_dir'], 'loss_parts.log') if log_file else None
+    cost = CostLog(os.path.join(config['log_dir'], 'cost.log') if log_file else None, device, process_start,
+                   start_epoch or None)
 
     rotate, shift = config['augment_rotation'], float(config['augment_shift'])
     if rotate or shift:
@@ -375,43 +390,54 @@ def processor_worker(config, config_filename):
     val_interval = config['val_interval']
     progress = EpochProgress(config, per_epoch)
     processor.train()
+    # batch_size > 1: the batch_size analyses of a forward pass go through the encoder, the processor and the decoder
+    # together (model/stage2.StepBatch: the same loss and gradients as one at a time, more work per GPU call)
+    group = config['batch_size']
+    forwards = per_step // group                                          # forward passes per optimizer step
     samples = iter(make_loader(train_sampler, config, start_epoch * per_epoch * per_step, total * per_step,
-                               pin=device.type == 'cuda'))
+                               pin=device.type == 'cuda', group=group))
+    step_loss = stage2_loss_batch if group > 1 else stage2_loss
+    if group > 1:
+        print(f'{group} analyses per forward pass, together')
     resume.restore_rng()
+    cost.setup()
     epoch = start_epoch - 1
     try:
         for epoch in range(start_epoch, total_epochs):
             sums, count = None, 0
-            grad_sum, clipped = 0.0, 0
+            grad_sum, clipped = 0.0, 0        # tensors after the first step: read at the epoch's end, no wait per step
             max_norm = float(config['max_grad_norm'])
             current_lr = opt.param_groups[0]['lr']
             physical = alpha if epoch >= alpha_from else 0.0
             progress.start(epoch)
+            epoch_start = time.time()
             for k in range(per_epoch):
                 progress.step(k, sums, count)
                 opt.zero_grad(set_to_none=True)
-                for _ in range(per_step):                                # one analysis per forward pass
+                for _ in range(forwards):                    # batch_size analyses per forward pass (one, or together)
                     sample = next(samples).to(device, non_blocking=True)
                     with autocast():
-                        loss, parts = stage2_loss(ucae, processor, sample, **lam, physical_weight=physical,
-                                                  grad_encoder=train_encoder, grad_nodes=grad_nodes)
-                    (loss / per_step).backward()
+                        loss, parts = step_loss(ucae, processor, sample, **lam, physical_weight=physical,
+                                                grad_encoder=train_encoder, grad_nodes=grad_nodes)
+                    (loss / forwards).backward()
                     row = torch.stack([loss.detach()] + [p.detach() for p in parts.values()])
                     sums = row if sums is None else sums + row
                     count += 1
-                norm = float(torch.nn.utils.clip_grad_norm_(trained.parameters(), max_norm))
-                grad_sum, clipped = grad_sum + norm, clipped + (norm > max_norm)
+                norm = torch.nn.utils.clip_grad_norm_(trained.parameters(), max_norm).detach()
+                grad_sum, clipped = grad_sum + norm, clipped + (norm > max_norm).float()
                 opt.step()
                 scheduler.step()
                 if average is not None:
                     average.update(trained)
-            means = (sums / count).tolist()
+            means = (sums / count).tolist()                             # waits for the GPU: the epoch's end
+            train_s = time.time() - epoch_start
             train_loss = means[0]
             write_parts(epoch, 'train', dict(zip(parts, means[1:])))
-            write_parts(epoch, 'optim', dict(grad=grad_sum / per_epoch, clipped=clipped / per_epoch))
+            write_parts(epoch, 'optim', dict(grad=float(grad_sum) / per_epoch, clipped=float(clipped) / per_epoch))
 
             last_epoch = epoch == total_epochs - 1
             do_val = has_val and (epoch % val_interval == 0 or last_epoch)
+            valid_start = time.time()
             if do_val:
                 valid_loss, val, fit = validate()
                 for k in val:
@@ -425,6 +451,7 @@ def processor_worker(config, config_filename):
                     for k in val))
             else:
                 print(f'Epoch {epoch}/{total_epochs} TrainOpt: {train_loss:.2e} LR: {current_lr:.2e}')
+            cost.epoch(epoch, train_s, time.time() - valid_start if do_val else 0.0)
             if log_file:
                 with open(log_file, 'a') as f:
                     val_str = f'Valid {valid_loss:.4e}' if do_val else 'Valid skipped'
