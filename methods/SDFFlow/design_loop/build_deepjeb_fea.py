@@ -149,7 +149,7 @@ def label_bracket(item, path, cache_dir, target_nodes=5000, mesh_size_max=LABEL_
         c = result['cases'][CASE_KEYS[short]]
         out[f'peak_vm_{short}'] = np.float64(c['peak_von_mises'])
         out[f'max_disp_{short}'] = np.float64(c['max_displacement'])
-        out[f'max_uz_{short}'] = np.float64(np.abs(fields['cases'][CASE_KEYS[short]]
+        out[f'max_uz_{short}'] = np.float64(np.abs(result['fields']['cases'][CASE_KEYS[short]]
                                                    ['displacement'][:, 2]).max())
         full_peak = np.abs(per_case[short][0]).max()
         out[f'retention_{short}'] = np.float64(

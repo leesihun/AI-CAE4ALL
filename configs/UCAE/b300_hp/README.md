@@ -82,6 +82,18 @@ loaded state from the unloaded one.
 
 3. Disk: node A writes the data cache, about 350 GB under `output/ucae/b300_hp/cache` (make it a link to a larger
    disk first if needed). Node B links that folder to the cache of `b300_dabc2` and writes nothing new.
+   When every job of the node is trained and scored, the runner deletes `output/ucae/b300_hp/cache` (node B removes
+   only its link; the cache of `b300_dabc2` stays). `--keep-cache` keeps it. A runner started before 12-30 does not
+   delete it: `rm -rf output/ucae/b300_hp/cache` by hand after the round.
+
+**Filling the cards (`--mps`, 2026-12-30).** Without NVIDIA MPS the processes on one card take turns, so three small
+jobs leave a 288 GB card mostly idle although it shows ~100 % "in use" (measured 12-30: SM occupancy 35 %, tensor
+cores 5 %). `bash configs/UCAE/b300_hp/run_136.sh --mps` (same for 135) starts the MPS daemon of this user, proves
+that a test process runs through it (or stops with the reason, nothing started), and then the jobs of a card run at
+the same time. To switch a running round: `kill_all.sh`, then the run command with `--mps` (trainings resume, at
+most ~15 min lost). Raise `--slots` only if the node has CPU cores to spare (each job has 8-12 data workers).
+`kill_all.sh` and the end of the queue stop the daemon. A fatal GPU error in one job can end the others on the node;
+the runner tries them again. Not tested on a real MPS node yet: the first `--mps --check` is the test.
 
 ## Run
 

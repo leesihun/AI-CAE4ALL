@@ -1,0 +1,60 @@
+% GDO tutorial (GitHub-only route): HI-MGN inference on the held-out brackets.
+% Same model block as config_train_himgn.txt; reads model.pth and predicts every sample of
+% ../../dataset/deterministic/deepjeb_fea_infer.h5. Also the file the CAD Generator's
+% opt_surrogate_config points to (the surrogate layout is read from output_var/cond_var).
+% Writes: ../../output/gdo_tutorial/himgn/infer/
+model                            meshgraphnets
+mode                             inference
+gpu_ids                          0
+split_seed                       42
+dataset_dir                      ../../dataset/deterministic/deepjeb_fea.h5
+infer_dataset                    ../../dataset/deterministic/deepjeb_fea_infer.h5
+modelpath                        ../../output/gdo_tutorial/himgn/model.pth
+log_file_dir                     ../../output/gdo_tutorial/himgn/train.log
+inference_output_dir             ../../output/gdo_tutorial/himgn/infer
+infer_timesteps                  1
+input_var                        3
+output_var                       3
+cond_var                         4
+feature_loss_weights             1, 1, 1
+use_node_types                   False
+positional_features              4
+time_integration                 ar_ot
+training_epochs                  100
+batch_size                       1
+learningr                        0.0001
+weight_decay                     0.0
+warmup_epochs                    1
+num_workers                      2
+prefetch_factor                  2
+grad_accum_steps                 1
+augment_geometry                 False
+std_noise                        0.0
+parallel_mode                    ddp
+use_amp                          True
+use_checkpointing                True
+use_ema                          True
+ema_decay                        0.99
+use_parallel_stats               False
+val_interval                     5
+test_interval                    10
+test_batch_idx                   0, 1
+plot_feature_idx                 0
+display_trainset                 True
+display_testset                  True
+write_preprocessing              False
+use_world_edges                  False
+use_multiscale                   True
+edge_var                         8
+latent_dim                       128
+message_passing_num              28
+use_deformed_edge                False
+coarsening_type                  voronoi_seedmean
+multiscale_levels                2
+voronoi_clusters                 512, 64
+mp_per_level                     4, 6, 8, 6, 4
+pool_type                        mean
+unpool_type                      sum
+learned_interpolation            True
+voronoi_branches                 1, 1
+coarse_world_edges               False

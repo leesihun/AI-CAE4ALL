@@ -9,6 +9,7 @@ components, element values averaged to the nodes, Cauchy stress, logarithmic str
 gamma_xy). Loads as traction (Pa) at the nodes of the loaded surface, never nodal forces. Shells and anisotropic
 materials are out of scope; they will get new names appended at the end.
 2026-12-28: six shell names appended (SHELL_CONDITION, SHELL_PHYSICS_FIELD); checkpoints with the first 48 still load.
+2026-12-29: node_area and node_volume appended (MESH_CONDITION); checkpoints with the first 48 or 54 still load.
 """
 
 _TENSOR = ("xx", "yy", "zz", "xy", "yz", "zx")
@@ -58,17 +59,22 @@ SHELL_CONDITION = ("shell_thickness",                                           
 SHELL_PHYSICS_FIELD = ("von_mises_stress_top",                                   # Pa, surface on the +normal side
                        "von_mises_stress_bottom")                                # Pa, surface on the -normal side
 N_NAME_SOLID = 48                                                                 # name table of models trained before
+# appended 2026-12-29: how much surface and volume each node stands for, so that a model can turn traction (Pa) into force
+# and body acceleration into a mass force without knowing the element size. Structural files from 12-29 carry them
+# (_typical_build/area/augment.py); there sum(traction * node_area) = applied surface force.
+MESH_CONDITION = ("node_area",                                                   # m^2, share of the outer surface, 0 inside
+                  "node_volume")                                                 # m^3, share of the volume (NaN: surface-only data)
 
-NAMES = list(COORDINATES + PHYSICS_FIELD + CONDITION + SHELL_CONDITION + SHELL_PHYSICS_FIELD)
+NAMES = list(COORDINATES + PHYSICS_FIELD + CONDITION + SHELL_CONDITION + SHELL_PHYSICS_FIELD + MESH_CONDITION)
 INDEX = {name: j for j, name in enumerate(NAMES)}
 N_NAME = len(NAMES)
 
 # table A = physics field, table B = coordinates + condition (design note 2)
 TABLE_A_NAMES = PHYSICS_FIELD + SHELL_PHYSICS_FIELD
-TABLE_B_NAMES = COORDINATES + CONDITION + SHELL_CONDITION
+TABLE_B_NAMES = COORDINATES + CONDITION + SHELL_CONDITION + MESH_CONDITION
 COORDINATE_INDEX = tuple(INDEX[n] for n in COORDINATES)
 
-assert N_NAME == 54 and len(TABLE_A_NAMES) == 25 and len(TABLE_B_NAMES) == 29 and len(set(NAMES)) == N_NAME
+assert N_NAME == 56 and len(TABLE_A_NAMES) == 25 and len(TABLE_B_NAMES) == 31 and len(set(NAMES)) == N_NAME
 assert NAMES.index("friction_coefficient") == N_NAME_SOLID - 1                   # the first 48 never move
 
 

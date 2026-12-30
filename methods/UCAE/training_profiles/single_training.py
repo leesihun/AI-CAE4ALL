@@ -36,7 +36,8 @@ from general_modules.names import NAMES
 from general_modules.preprocess import normalize, statistics
 from general_modules.resume_state import TrainingResume
 from model.ucae import UCAE, stage1_loss
-from training_profiles.setup import device_of, init_log_file, open_sets, set_matmul_precision, set_threads
+from training_profiles.setup import (EpochProgress, delete_cache_at_end, device_of, init_log_file, kept_checkpoint,
+                                     open_sets, set_matmul_precision, set_threads)
 
 
 class Sampler:
@@ -50,6 +51,7 @@ class Sampler:
         w = np.array([len(a) for a in self.sets], np.float64) ** power
         self.p = w / w.sum() if len(w) else w
         self.order = None                    # EpochOrder (training): which analysis each sample is; None = random
+        self.pad = False                     # use_cudagraphs: batches of fixed shapes (general_modules/batch.py)
 
     def sample(self, rng, pick=None):
         table_a, table_b = self.full_sample(rng, pick)
@@ -93,8 +95,8 @@ class Sampler:
         """Batch number `step` (a batch of the gradient accumulation counts as one): samples step x size + k."""
         rng = np.random.default_rng([seed, step])
         if self.order is not None:
-            return make_batch([self.sample(rng, self.order.pick(step * size + k)) for k in range(size)])
-        return make_batch([self.sample(rng) for _ in range(size)])
+            return make_batch([self.sample(rng, self.order.pick(step * size + k)) for k in range(size)], self.pad)
+        return make_batch([self.sample(rng) for _ in range(size)], self.pad)
 
 
 def fixed_batches(sets, config, seed):
@@ -103,6 +105,7 @@ def fixed_batches(sets, config, seed):
     for k, analyses in sets.items():
         if analyses:
             one = Sampler({k: analyses}, config['max_nodes'], config['time0_share'])
+            one.pad = bool(config.get('use_cudagraphs'))
             out[k] = [one.batch(seed, i, config['batch_size']) for i in range(config['val_batches'])]
     return out
 
@@ -164,7 +167,13 @@ def single_worker(config, config_filename):
     model = UCAE.from_config(config).to(device)
     print(f'{sum(p.numel() for p in model.parameters()):,} weights, settings {model.settings}')
     loss_fn = stage1_loss
-    if config['use_compile'] and device.type == 'cuda':      # the whole loss, model included (also cuts the CPU time
+    graphs = bool(config.get('use_cudagraphs')) and config['use_compile'] and device.type == 'cuda'
+    if graphs:          # fixed-shape batches (one graph per shape, the shape changes rarely) replayed as CUDA graphs
+        import torch._inductor.config as inductor_config
+        inductor_config.triton.cudagraph_skip_dynamic_graphs = False
+        loss_fn = torch.compile(stage1_loss, dynamic=True, mode='reduce-overhead')
+        print('torch.compile + CUDA graphs: stage-1 loss replayed as one graph per batch shape (fixed-shape batches)')
+    elif config['use_compile'] and device.type == 'cuda':    # the whole loss, model included (also cuts the CPU time
         loss_fn = torch.compile(stage1_loss, dynamic=True)    # of its many small ops); model and checkpoints unchanged.
         print('torch.compile: stage-1 loss with encoder and decoder (the first steps are slow while it compiles)')
     opt = torch.optim.AdamW(model.parameters(), lr=float(config['learningr']),
@@ -212,6 +221,7 @@ def single_worker(config, config_filename):
     train_sampler = Sampler(train_sets, config['max_nodes'], config['time0_share'], config['dataset_sampling_power'],
                             rotate, shift, config['channel_subset'], config['subset_pair'])
     train_sampler.order = order
+    train_sampler.pad = bool(config.get('use_cudagraphs'))
     print(f'augmentation: rotation {rotate}, origin shift up to {shift} coordinate scales, '
           f'channel subset of table A {config["channel_subset"]}, subset pair {config["subset_pair"]}')
     print('dataset shares: ' + ', '.join(f'{k} {p:.1%}' for k, p in zip(train_sampler.keys, train_sampler.p)))
@@ -221,10 +231,16 @@ def single_worker(config, config_filename):
     if not has_val:
         print('no validation analyses: Valid skipped, checkpoint = latest epoch')
 
+    def one_loss(b):        # values read at once: a CUDA graph's next replay writes over its outputs
+        if graphs:
+            torch.compiler.cudagraph_mark_step_begin()
+        v, p = loss_fn(model, b.to(device), **lam)
+        return float(v), {k: float(x) for k, x in p.items()}
+
     def mean_loss(batches):
-        out = [loss_fn(model, b.to(device), **lam) for b in batches]
-        return dict(loss=sum(float(v) for v, _ in out) / len(out),
-                    **{k: sum(float(p[k]) for _, p in out) / len(out) for k in out[0][1]})
+        out = [one_loss(b) for b in batches]
+        return dict(loss=sum(v for v, _ in out) / len(out),
+                    **{k: sum(p[k] for _, p in out) / len(out) for k in out[0][1]})
 
     def validate():
         """-> (mean over datasets of the validation loss, {dataset: parts}, {dataset: parts of train_fixed})."""
@@ -243,6 +259,7 @@ def single_worker(config, config_filename):
     print('\n' + '=' * 60 + '\nStarting training loop...\n' + '=' * 60 + '\n')
     start_time = time.time() - elapsed_before
     val_interval = config['val_interval']
+    progress = EpochProgress(config, per_epoch)
     model.train()
     batches = iter(make_loader(train_sampler, config, start_epoch * per_epoch, total, pin=device.type == 'cuda'))
     resume.restore_rng()
@@ -252,10 +269,14 @@ def single_worker(config, config_filename):
             sums, count = None, 0
             current_lr = opt.param_groups[0]['lr']
             physical = alpha if epoch >= alpha_from else 0.0
-            for _ in range(per_epoch):
+            progress.start(epoch)
+            for k in range(per_epoch):
+                progress.step(k, sums, count)
                 opt.zero_grad(set_to_none=True)
                 for _ in range(accum):                                   # one step = accum x batch_size samples
                     batch = next(batches).to(device, non_blocking=True)
+                    if graphs:
+                        torch.compiler.cudagraph_mark_step_begin()     # the outputs of the last replay are used up
                     with torch.autocast(device.type, dtype=torch.bfloat16, enabled=amp):
                         loss, parts = loss_fn(model, batch, **lam, physical_weight=physical, **extra)
                     (loss / accum).backward()
@@ -294,6 +315,9 @@ def single_worker(config, config_filename):
 
             if epoch % val_interval == 0 and not last_epoch:
                 save_checkpoint(modelpath, model, config, epoch, train_loss, valid_loss)
+            kept = kept_checkpoint(config, modelpath, epoch + 1, last_epoch)
+            if kept:
+                save_checkpoint(kept, model, config, epoch, train_loss, valid_loss)
             if resume.due(epoch, total_epochs):
                 resume.save({'epoch': epoch, 'model': model.state_dict(), 'optimizer': opt.state_dict(),
                              'scheduler': scheduler.state_dict(), 'train_loss': train_loss,
@@ -301,6 +325,7 @@ def single_worker(config, config_filename):
 
         save_checkpoint(modelpath, model, config, epoch, train_loss, valid_loss)
         resume.finish()
+        delete_cache_at_end(config, train_sets, val_sets)
         if log_file:
             training_check.at_end(log_file)                 # report on the console + training_check.txt
         print(f'\nTraining finished. Final model saved at epoch {epoch} ({modelpath})')

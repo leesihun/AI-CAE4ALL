@@ -4,6 +4,12 @@ Nodes are the batch dimension of the channel attention: one row = one node of on
 channel axis with a mask (row_mask = Boolean B). Nodes without any value in a table are skipped for that table.
 Every channel of every table gets one global channel index (ch_*), used for the channel vector c_k, for the decoder's
 channel mean over I_k and for the loss.
+
+Fixed shapes (`pad`, for use_cudagraphs): the channel list is padded to tables x channel width with dummy channels
+that no slot uses and whose ch_weight is 0, so they count in no mean (and the channel axis to a multiple of PAD_K, with
+masked slots as the padding that is always there; PAD_K 1 keeps it). Same loss and gradients. The channel list is the
+size that changes every batch (Deformed-ABC v2, 60 batches of 16: 57 shape sets unpadded, 3 padded: node rows and
+widths hardly change), so a CUDA graph recorded once per shape is replayed almost every step.
 """
 from dataclasses import dataclass, fields
 
@@ -23,6 +29,7 @@ class Pack:
     row_mask: torch.Tensor       # (R, Kmax) bool  B_ik (False = no value or padding)
     row_table: torch.Tensor      # (R,) long  table of the row
     row_node: torch.Tensor       # (R,) long  node index of the row within its table
+    ch_weight: torch.Tensor = None   # (C,) float 1 = channel, 0 = dummy channel of a padded pack; None = no dummies
 
     @property
     def n_tables(self):
@@ -33,11 +40,12 @@ class Pack:
         return self.row_v.shape[0]
 
     def to(self, device, non_blocking=False):
-        return Pack(**{f.name: getattr(self, f.name).to(device, non_blocking=non_blocking) for f in fields(self)})
+        return Pack(**{f.name: _opt(getattr(self, f.name), lambda x: x.to(device, non_blocking=non_blocking))
+                       for f in fields(self)})
 
     def pin_memory(self):
         """Called by the DataLoader with pin_memory=True (faster, asynchronous copies to the GPU)."""
-        return Pack(**{f.name: getattr(self, f.name).pin_memory() for f in fields(self)})
+        return Pack(**{f.name: _opt(getattr(self, f.name), lambda x: x.pin_memory()) for f in fields(self)})
 
     def rows(self, start, stop):
         """The rows start ... stop-1 (channel tensors unchanged); used to run the encoder in chunks."""
@@ -54,11 +62,21 @@ class Pack:
         return Pack(**out)
 
 
-def make_pack(tables, table_sample=None):
-    """tables: list of Normalized (one kind, A or B). table_sample: sample index of every table (default 0, 1, ...)."""
+PAD_K = 1      # pad: the channel axis to a multiple of this (1: kept; 8 cost +30 % on 17 channels -> 24)
+
+
+def _opt(x, f):
+    return None if x is None else f(x)
+
+
+def make_pack(tables, table_sample=None, pad=False):
+    """tables: list of Normalized (one kind, A or B). table_sample: sample index of every table (default 0, 1, ...).
+    pad: fixed shapes (module docstring)."""
     T = len(tables)
     table_sample = np.arange(T) if table_sample is None else np.asarray(table_sample)
     kmax = max(t.K for t in tables)
+    if pad:
+        kmax = -(-kmax // PAD_K) * PAD_K
     keeps = [t.B.any(1) for t in tables]
     R = int(sum(k.sum() for k in keeps))
     row_ch = np.zeros((R, kmax), np.int64)
@@ -82,11 +100,19 @@ def make_pack(tables, table_sample=None):
         ch_table.append(np.full(K, t))
         r += n
         c += K
+    weight = None
+    if pad:                                    # dummy channels up to T x kmax: name 0, mean 0, scale 0, weight 0
+        extra = T * kmax - c
+        names.append(np.zeros(extra, np.int64))
+        vbar.append(np.zeros(extra))
+        ell.append(np.zeros(extra))
+        ch_table.append(np.zeros(extra, np.int64))
+        weight = torch.from_numpy(np.r_[np.ones(c), np.zeros(extra)].astype(np.float32))
     cat = np.concatenate
     return Pack(torch.from_numpy(cat(names).astype(np.int64)), torch.from_numpy(cat(vbar).astype(np.float32)),
                 torch.from_numpy(cat(ell).astype(np.float32)), torch.from_numpy(cat(ch_table).astype(np.int64)),
                 torch.from_numpy(table_sample.astype(np.int64)), torch.from_numpy(row_ch), torch.from_numpy(row_v),
-                torch.from_numpy(row_mask), torch.from_numpy(row_table), torch.from_numpy(row_node))
+                torch.from_numpy(row_mask), torch.from_numpy(row_table), torch.from_numpy(row_node), weight)
 
 
 @dataclass
@@ -131,12 +157,12 @@ def pair_slots(full_tables, sub_tables, pack_full, pack_sub):
     return torch.from_numpy(out)
 
 
-def make_batch(samples):
+def make_batch(samples, pad=False):
     """samples: list of (Normalized table A, Normalized table B) or, with subset_pair, of
-    (table A, table B, subset view of table A)."""
-    pack_a, pack_b = make_pack([s[0] for s in samples]), make_pack([s[1] for s in samples])
+    (table A, table B, subset view of table A). pad: fixed shapes (module docstring)."""
+    pack_a, pack_b = make_pack([s[0] for s in samples], pad=pad), make_pack([s[1] for s in samples], pad=pad)
     if len(samples[0]) == 2:
         return Batch(pack_a, pack_b, len(samples))
     full, subs = [s[0] for s in samples], [s[2] for s in samples]
-    pack_s = make_pack(subs)
+    pack_s = make_pack(subs, pad=pad)
     return Batch(pack_a, pack_b, len(samples), pack_s, pair_slots(full, subs, pack_a, pack_s))

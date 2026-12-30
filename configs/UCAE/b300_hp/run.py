@@ -156,9 +156,100 @@ def environment(gpu=None, cache_workers=0):
              OMP_NUM_THREADS='4', MKL_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
     if gpu is not None:
         e['CUDA_VISIBLE_DEVICES'] = str(gpu)
+    if MPS:                                     # --mps: the jobs of a card run at the same time through one server
+        e.update(mps_env())
+        if gpu is not None:                     # cards by UUID: the server may number them differently
+            e['CUDA_VISIBLE_DEVICES'] = ','.join(MPS.get(int(g), g) for g in str(gpu).split(','))
     if cache_workers:
         e['UCAE_CACHE_WORKERS'] = str(cache_workers)
     return e
+
+
+# ---- MPS (--mps) ------------------------------------------------------------------------------------
+# Without MPS the processes on one card take turns (one at a time), so three small jobs do not fill a large card:
+# the card shows ~100 % "in use" while two thirds of it idle. With NVIDIA MPS they run at the same time.
+# Limits: all jobs must be the same Linux user (they are); a fatal GPU error in one job can end the other jobs of
+# the node (they are tried again and resume); processes started before the daemon stay outside MPS.
+MPS = {}                                        # {card number: UUID}; empty = MPS not used
+
+
+def mps_dir():
+    return Path(f'/tmp/ucae_hp_mps_{os.getuid()}')          # short: a socket path is limited to ~100 characters
+
+
+def mps_env():
+    d = mps_dir()
+    return {'CUDA_MPS_PIPE_DIRECTORY': str(d / 'pipe'), 'CUDA_MPS_LOG_DIRECTORY': str(d / 'log')}
+
+
+def mps_control(command):
+    """Sends one command to the MPS control daemon -> its answer, or None when no daemon answers."""
+    if not (mps_dir() / 'pipe' / 'control').exists():
+        return None
+    try:
+        r = subprocess.run(['nvidia-cuda-mps-control'], input=command + '\n', env=dict(os.environ, **mps_env()),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, timeout=60)
+        return r.stdout if r.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def card_uuids():
+    r = subprocess.run(['nvidia-smi', '--query-gpu=index,uuid', '--format=csv,noheader'], stdout=subprocess.PIPE,
+                       universal_newlines=True, timeout=120)
+    return {int(a): b.strip() for a, b in (x.split(',') for x in r.stdout.strip().splitlines())}
+
+
+def start_mps(py, gpus):
+    """Starts the MPS control daemon of this user (once) and proves that a process on the first card really runs
+    through it; dies otherwise, so that a round never runs "with MPS" without it."""
+    if os.name == 'nt':
+        die('--mps works on Linux only')
+    for sub in ('pipe', 'log'):
+        (mps_dir() / sub).mkdir(parents=True, exist_ok=True)
+    if mps_control('get_server_list') is None:
+        e = dict(os.environ, **mps_env(), CUDA_DEVICE_ORDER='PCI_BUS_ID')
+        e.pop('CUDA_VISIBLE_DEVICES', None)                  # every card
+        try:
+            r = subprocess.run(['nvidia-cuda-mps-control', '-d'], env=e, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, universal_newlines=True, timeout=120)
+        except OSError as err:
+            die(f'--mps: nvidia-cuda-mps-control cannot be started ({err})')
+        if r.returncode or mps_control('get_server_list') is None:
+            die(f'--mps: the MPS control daemon did not start: {r.stdout[-400:]} (logs: {mps_dir()}/log)')
+        print(f'  MPS control daemon started (pipes and logs in {mps_dir()})')
+    else:
+        print(f'  MPS control daemon already runs ({mps_dir()})')
+    MPS.update(card_uuids())
+    # proof: a process holds a CUDA context on the first card for a moment; nvidia-smi must then list the MPS server
+    probe = subprocess.Popen([py, '-c', 'import time, torch; torch.zeros(1, device="cuda"); time.sleep(20)'],
+                             env=environment(gpus[0]), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    seen = False
+    for _ in range(40):
+        time.sleep(3)
+        r = subprocess.run(['nvidia-smi', '--query-compute-apps=pid,process_name', '--format=csv,noheader', '-i',
+                            str(gpus[0])], stdout=subprocess.PIPE, universal_newlines=True, timeout=120)
+        if 'mps-server' in r.stdout or (mps_control('get_server_list') or '').strip():
+            seen = True
+            break
+        if probe.poll() is not None:
+            break
+    err = ''
+    if probe.poll() is None:
+        probe.kill()
+    else:
+        err = (probe.stderr.read() or b'').decode(errors='replace')[-400:]
+    if not seen:
+        MPS.clear()
+        die(f'--mps: a test process on card {gpus[0]} did not go through the MPS server {err}; '
+            f'nothing was started (logs: {mps_dir()}/log). Run without --mps, or send me these lines')
+    print(f'  MPS is serving card {gpus[0]}; the jobs of a card now run at the same time')
+
+
+def stop_mps():
+    """Ends the MPS daemon of this round, if one runs (its clients must be gone)."""
+    if os.name != 'nt' and mps_control('quit') is not None:
+        print('MPS control daemon ended')
 
 
 def tools(py, *args, log=None, gpu=None, cache_workers=0, **kw):
@@ -445,6 +536,23 @@ def run_queue(py, jobs, gpus, slots, gate):
 
 
 # ---- checks -----------------------------------------------------------------------------------------
+def delete_cache(node):
+    """After the last job of the node: the data cache goes (user 12-30: delete the cache when training is done).
+    Node B's cache is a link to the cache of b300_dabc2: the link goes, that cache stays (it is another round's)."""
+    cache = OUT / 'cache'
+    if cache.is_symlink():
+        target = cache.resolve()
+        cache.unlink()
+        say(f'data cache: link removed; the cache of b300_dabc2 stays at {target} (delete it there when that round '
+            'needs it no more)')
+        return
+    if cache.is_dir():
+        size = cache_bytes()
+        shutil.rmtree(cache, ignore_errors=True)
+        say(f'data cache: deleted ({size / 1e9:.0f} GB freed)' + (' - some files could not be deleted'
+                                                                  if cache.exists() else ''))
+
+
 def cache_bytes():
     d = OUT / 'cache'
     return sum(f.stat().st_size for f in d.glob('*') if f.is_file()) if d.exists() else 0
@@ -558,6 +666,7 @@ def kill():
             roots.append(int(d.name))
     if not roots:
         print('nothing of b300_hp is running on this node')
+        stop_mps()
         return
     tree, todo = [], list(dict.fromkeys(roots))
     while todo:
@@ -597,6 +706,7 @@ def kill():
         if f.name.endswith('.lock'):
             f.unlink()
             n += 1
+    stop_mps()
     print(f'{len(tree)} processes ended, {n} cache lock(s) removed; the same run command goes on from the last '
           'resume states (a half-written cache file is written again from the start)')
 
@@ -610,6 +720,9 @@ def main():
     ap.add_argument('--gate', type=float, default=60.0)
     ap.add_argument('--jobs')
     ap.add_argument('--cache-workers', type=int, default=max(1, min(32, (os.cpu_count() or 2) // 2)))
+    ap.add_argument('--keep-cache', action='store_true', help='keep the data cache when every job is done')
+    ap.add_argument('--mps', action='store_true', help='NVIDIA MPS: the jobs of one card run at the same time '
+                    '(without it they take turns). Start it on a node without running jobs of this round')
     for f in ('check', 'stop', 'kill', 'foreground', 'force'):
         ap.add_argument(f'--{f}', action='store_true')
     ap.add_argument('--queue', help=argparse.SUPPRESS)   # internal: the detached second start
@@ -632,6 +745,9 @@ def main():
             die(f'the runner is already running (process {runner_pid()}); see brief.py')
         py = interpreter()
         gpus = checks(py, node, jobs)
+        if ARGS.mps:
+            print('7. MPS')
+            start_mps(py, gpus)
         if ARGS.check:
             print('\nall checks passed; nothing was started')
             return None
@@ -641,7 +757,7 @@ def main():
         if not ARGS.foreground:
             cmd = [sys.executable, '-B', str(HERE / 'run.py'), node, '--slots', str(ARGS.slots), '--gate',
                    str(ARGS.gate), '--cache-workers', str(ARGS.cache_workers), '--gpus', ','.join(map(str, gpus)),
-                   '--queue', py] + (['--jobs', ARGS.jobs] if ARGS.jobs else [])
+                   '--queue', py] + (['--jobs', ARGS.jobs] if ARGS.jobs else []) + (['--keep-cache'] if ARGS.keep_cache else []) + (['--mps'] if ARGS.mps else [])
             with open(RUN / 'run.log', 'a') as f:
                 p = subprocess.Popen(cmd, cwd=str(REPO), stdin=subprocess.DEVNULL, stdout=f, stderr=f,
                                      start_new_session=True)
@@ -652,6 +768,8 @@ def main():
             return None
     else:
         py, gpus = ARGS.queue, [int(g) for g in ARGS.gpus.split(',')]
+        if ARGS.mps:                          # the daemon was started and proven by the first start
+            MPS.update(card_uuids())
     (RUN / 'run.pid').write_text(str(os.getpid()))
     (RUN / 'node').write_text(node)
     t0 = RUN / 'status' / 't0'
@@ -662,7 +780,15 @@ def main():
     if prepare_cache(py, node, ARGS.cache_workers):
         run_queue(py, jobs, gpus, ARGS.slots, ARGS.gate)
         say('queue empty')
+        if ARGS.keep_cache:
+            say('data cache kept (--keep-cache)')
+        elif all(scored(j) for j in jobs_of(node)):            # every job of the node, not only --jobs
+            delete_cache(node)
+        else:
+            say('data cache kept: not every job of the node is done (a re-run would need it)')
     (RUN / 'run.pid').unlink()
+    if ARGS.mps:
+        stop_mps()
     subprocess.run([sys.executable, '-B', str(HERE / 'brief.py')], cwd=str(REPO))
     return None
 

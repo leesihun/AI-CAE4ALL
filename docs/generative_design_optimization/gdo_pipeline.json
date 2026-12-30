@@ -1,0 +1,458 @@
+{
+  "format": "ai-cae4all-pipeline",
+  "version": 1,
+  "saved_at": "2026-12-29T08:18:42.793Z",
+  "name": "GDO (SDFFlow + HI-MGN)",
+  "canvas_id": "184c21c2-b5a4-45d9-899f-d0d8b06f9cad",
+  "node_counter": 1,
+  "view": {
+    "x": -8.072429906542062,
+    "y": 12.106892523364436,
+    "scale": 0.758177570093458
+  },
+  "nodes": [
+    {
+      "id": "sdf_data",
+      "type": "source.hdf5",
+      "x": 70,
+      "y": 76,
+      "config": {
+        "path": "dataset/geometry_generation/ex1_deepjeb_fullres.h5",
+        "split": "seeded 80/10/10",
+        "edit_mode": "immutable overlay"
+      }
+    },
+    {
+      "id": "sdfflow",
+      "type": "model.sdfflow",
+      "x": 430,
+      "y": 186.5,
+      "config": {
+        "model": "sdfflow",
+        "mode": "train",
+        "gpu_ids": "0",
+        "seed": "42",
+        "dataset_dir": "../../dataset/geometry_generation/ex1_deepjeb_fullres.h5",
+        "split_seed": "42",
+        "split_by_parent": "True",
+        "num_encoder_points": "6144",
+        "num_query_points": "8192",
+        "latent_tokens": "256",
+        "latent_dim": "32",
+        "encoder_query_type": "fps",
+        "encoder_dim": "256",
+        "encoder_heads": "8",
+        "encoder_blocks": "4",
+        "encoder_self_attention": "True",
+        "decoder_type": "attention",
+        "decoder_hidden": "256",
+        "decoder_layers": "4",
+        "decoder_heads": "8",
+        "fourier_bands": "8",
+        "kl_weight": "0.00000001",
+        "clamp_dist": "0.1",
+        "deterministic_warmup_epochs": "50",
+        "posterior_noise_warmup_epochs": "100",
+        "posterior_noise_max_scale": "1",
+        "kl_warmup_epochs": "200",
+        "posterior_min_std_rel": "0.05",
+        "surface_weight": "1",
+        "normal_weight": "0.1",
+        "eikonal_weight": "0.1",
+        "hybrid_grad_points": "1024",
+        "use_conditions": "False",
+        "condition_names": "volume, area",
+        "min_condition_std": "0.00001",
+        "condition_clip": "5",
+        "cond_dropout": "0.2",
+        "cond_dropout_mode": "all",
+        "fm_arch": "dit",
+        "fm_hidden": "512",
+        "fm_blocks": "12",
+        "fm_heads": "8",
+        "fm_cond_hidden": "128",
+        "fm_time_sampling": "logit_normal",
+        "fm_time_logit_mean": "-0.693",
+        "fm_time_logit_std": "1",
+        "fm_latent_draws": "8",
+        "encode_batch_size": "8",
+        "ode_steps": "50",
+        "vae_training_epochs": "1500",
+        "vae_batch_size": "8",
+        "vae_learningr": "0.0001",
+        "vae_weight_decay": "0.0001",
+        "vae_warmup_epochs": "20",
+        "vae_num_workers": "2",
+        "vae_use_amp": "False",
+        "vae_use_ema": "True",
+        "vae_ema_decay": "0.99",
+        "vae_val_interval": "5",
+        "vae_test_interval": "100",
+        "vae_num_test_shapes": "2",
+        "vae_mc_resolution_test": "64",
+        "fm_training_epochs": "250",
+        "fm_batch_size": "64",
+        "fm_learningr": "0.0001",
+        "fm_weight_decay": "0.0001",
+        "fm_warmup_epochs": "10",
+        "fm_num_workers": "0",
+        "fm_use_amp": "True",
+        "fm_use_ema": "True",
+        "fm_ema_decay": "0.99",
+        "fm_val_interval": "5",
+        "fm_test_interval": "50",
+        "fm_num_test_shapes": "2",
+        "fm_mc_resolution_test": "64",
+        "display_testset": "True",
+        "skip_completed_stages": "True",
+        "output_dir": "../../output/geometry_generation/studio",
+        "vae_modelpath": "../../output/geometry_generation/studio/sdfflow_vae.pth",
+        "fm_modelpath": "../../output/geometry_generation/studio/sdfflow_fm.pth",
+        "fm_best_modelpath": "../../output/geometry_generation/studio/sdfflow_fm_best.pth",
+        "training_epochs": "1500",
+        "batch_size": "8",
+        "learningr": "0.0001"
+      },
+      "auto_fill": {
+        "dataset_dir": {
+          "value": "../../dataset/geometry_generation/ex1_deepjeb_fullres.h5",
+          "sourceNodeId": "sdf_data",
+          "sourceLabel": "HDF5 Dataset · data",
+          "reason": "train dataset from graph",
+          "displaced": "../../dataset/geometry_generation/ex1_deepjeb.h5"
+        }
+      }
+    },
+    {
+      "id": "mesh_data",
+      "type": "source.hdf5",
+      "x": 70,
+      "y": 417,
+      "config": {
+        "path": "dataset/deterministic/ex10_deepjeb_ver_fxcl.h5",
+        "split": "seeded 80/10/10",
+        "edit_mode": "immutable overlay"
+      }
+    },
+    {
+      "id": "himgn",
+      "type": "model.meshgraphnets",
+      "x": 430,
+      "y": 587.5,
+      "config": {
+        "parallel_mode": "ddp",
+        "use_multiscale": "True",
+        "use_world_edges": "False",
+        "use_checkpointing": "False",
+        "use_ema": "True",
+        "model": "meshgraphnets",
+        "mode": "train",
+        "gpu_ids": "0",
+        "modelpath": "../../output/meshgraphnets/studio/meshgraphnets.pth",
+        "message_passing_num": "28",
+        "latent_dim": "128",
+        "edge_var": "8",
+        "training_epochs": "40",
+        "batch_size": "1",
+        "learningr": "0.0001",
+        "input_var": "4",
+        "output_var": "4",
+        "cond_var": "0",
+        "feature_loss_weights": "1, 1, 1, 1",
+        "use_node_types": "True",
+        "positional_features": "4",
+        "time_integration": "ar_ot",
+        "infer_timesteps": "1",
+        "weight_decay": "0.0",
+        "warmup_epochs": "1",
+        "train_ratio": "0.8",
+        "split_seed": "42",
+        "split_group_attr": "parent",
+        "use_amp": "True",
+        "ema_decay": "0.99",
+        "val_interval": "1",
+        "test_interval": "5",
+        "write_preprocessing": "False",
+        "coarsening_type": "voronoi_seedmean",
+        "multiscale_levels": "2",
+        "voronoi_clusters": "512, 64",
+        "mp_per_level": "4, 6, 8, 6, 4",
+        "pool_type": "mean",
+        "unpool_type": "sum",
+        "learned_interpolation": "True",
+        "voronoi_branches": "1, 1",
+        "use_deformed_edge": "False",
+        "plot_feature_idx": "2",
+        "dataset_dir": "../../dataset/deterministic/ex10_deepjeb_ver_fxcl.h5"
+      },
+      "auto_fill": {
+        "dataset_dir": {
+          "value": "../../dataset/deterministic/ex10_deepjeb_ver_fxcl.h5",
+          "sourceNodeId": "mesh_data",
+          "sourceLabel": "HDF5 Dataset · data",
+          "reason": "train dataset from graph",
+          "displaced": ""
+        }
+      }
+    },
+    {
+      "id": "held_out",
+      "type": "source.hdf5",
+      "x": 70,
+      "y": 758,
+      "config": {
+        "path": "dataset/deterministic/ex10_deepjeb_ver_infer.h5",
+        "split": "seeded 80/10/10",
+        "edit_mode": "immutable overlay"
+      }
+    },
+    {
+      "id": "inference",
+      "type": "run.inference",
+      "x": 790,
+      "y": 186.5,
+      "config": {
+        "mode": "resolved from the connected model block",
+        "model_id": "meshgraphnets",
+        "gpu_ids": "0",
+        "infer_timesteps": "",
+        "inference_output_dir": "../../output/meshgraphnets/studio/inference",
+        "batch_size": "16",
+        "num_workers": "",
+        "infer_chunk_size": "",
+        "infer_query_chunk_size": "",
+        "inference_samples": "",
+        "inference_batch_size": "",
+        "num_samples": "",
+        "viewer": "prediction · truth · error · timestep player · distributions",
+        "dataset_path": "dataset/deterministic/ex10_deepjeb_ver_infer.h5",
+        "checkpoint_path": "../../output/meshgraphnets/studio/meshgraphnets.pth"
+      },
+      "auto_fill": {
+        "dataset_path": {
+          "value": "dataset/deterministic/ex10_deepjeb_ver_infer.h5",
+          "sourceNodeId": "held_out",
+          "sourceLabel": "HDF5 Dataset · data",
+          "reason": "inference dataset from graph",
+          "displaced": ""
+        },
+        "checkpoint_path": {
+          "value": "../../output/meshgraphnets/studio/meshgraphnets.pth",
+          "sourceNodeId": "himgn",
+          "sourceLabel": "MeshGraphNets · model",
+          "reason": "inference model from graph",
+          "displaced": ""
+        },
+        "model_id": {
+          "value": "meshgraphnets",
+          "sourceNodeId": "himgn",
+          "sourceLabel": "MeshGraphNets · model",
+          "reason": "inference model from graph",
+          "displaced": ""
+        },
+        "inference_output_dir": {
+          "value": "../../output/meshgraphnets/studio/inference",
+          "sourceNodeId": "himgn",
+          "sourceLabel": "MeshGraphNets · model",
+          "reason": "beside the checkpoint from graph",
+          "displaced": ""
+        }
+      }
+    },
+    {
+      "id": "evaluation",
+      "type": "evaluate.predictions",
+      "x": 1150,
+      "y": 201.5,
+      "config": {
+        "metrics": "relative L2 · MAE · RMSE · max abs error · R²",
+        "aggregate": "mean · median · p95 · min · max",
+        "error_view": "absolute + relative",
+        "mapping_mode": "schema",
+        "field_pairs": "",
+        "mapping_confirmed": "False",
+        "truth_path": "dataset/deterministic/ex10_deepjeb_ver_infer.h5"
+      },
+      "auto_fill": {
+        "truth_path": {
+          "value": "dataset/deterministic/ex10_deepjeb_ver_infer.h5",
+          "sourceNodeId": "held_out",
+          "sourceLabel": "HDF5 Dataset · data",
+          "reason": "ground-truth dataset from graph",
+          "displaced": ""
+        }
+      }
+    },
+    {
+      "id": "generator",
+      "type": "run.cad_generator",
+      "x": 790,
+      "y": 587.5,
+      "config": {
+        "mode": "optimize",
+        "num_samples": "24",
+        "cfg_scale": "2.5",
+        "ode_steps": "50",
+        "mc_resolution": "256",
+        "seed": "42",
+        "cond_values": "",
+        "geometry_checks": "automatic: connected + watertight + bounds",
+        "opt_analysis": "surrogate",
+        "opt_budget": "0",
+        "opt_baseline_size": "1000",
+        "opt_popsize": "8",
+        "opt_load_cases": "vertical",
+        "opt_vertical_disp_max": "0.25",
+        "opt_stress_margin": "1",
+        "opt_length_scale": "0.10556",
+        "opt_yield_stress": "903e6",
+        "opt_mesh_size_max": "0.05",
+        "opt_target_faces": "12000",
+        "interpolation_space": "slerp_noise",
+        "source_num_samples": "16",
+        "sample_index_a": "0",
+        "sample_index_b": "1",
+        "alpha": "0.5",
+        "interpolation_steps": "",
+        "input_mesh": "",
+        "opt_noise_mode": "full",
+        "opt_seed": "1",
+        "opt_decode_stride": "3",
+        "opt_decode_band": "1.5",
+        "opt_screen_batch": "200",
+        "vae_modelpath": "../../output/geometry_generation/studio/sdfflow_vae.pth",
+        "fm_modelpath": "../../output/geometry_generation/studio/sdfflow_fm.pth",
+        "model_id": "sdfflow",
+        "opt_surrogate_checkpoint": "../../output/meshgraphnets/studio/meshgraphnets.pth"
+      },
+      "auto_fill": {
+        "vae_modelpath": {
+          "value": "../../output/geometry_generation/studio/sdfflow_vae.pth",
+          "sourceNodeId": "sdfflow",
+          "sourceLabel": "SDFFlow · model",
+          "reason": "generator model from graph",
+          "displaced": ""
+        },
+        "fm_modelpath": {
+          "value": "../../output/geometry_generation/studio/sdfflow_fm.pth",
+          "sourceNodeId": "sdfflow",
+          "sourceLabel": "SDFFlow · model",
+          "reason": "generator model from graph",
+          "displaced": ""
+        },
+        "model_id": {
+          "value": "sdfflow",
+          "sourceNodeId": "sdfflow",
+          "sourceLabel": "SDFFlow · model",
+          "reason": "generator model from graph",
+          "displaced": ""
+        },
+        "opt_surrogate_checkpoint": {
+          "value": "../../output/meshgraphnets/studio/meshgraphnets.pth",
+          "sourceNodeId": "himgn",
+          "sourceLabel": "MeshGraphNets · model",
+          "reason": "HI-MGN surrogate from graph",
+          "displaced": ""
+        }
+      }
+    },
+    {
+      "id": "optimization",
+      "type": "optimize.design",
+      "x": 1150,
+      "y": 572.5,
+      "config": {
+        "mode": "evaluate CSV candidate batch",
+        "csv_path": "",
+        "objectives": "mass_kg",
+        "directions": "min",
+        "constraints": "vertical_displacement_mm <= 0.25",
+        "selection": "feasible Pareto + diverse top-k",
+        "top_k": "6"
+      }
+    },
+    {
+      "id": "export",
+      "type": "output.export",
+      "x": 1510,
+      "y": 417,
+      "config": {
+        "export_label": "ai-cae4all-artifact",
+        "format": "as-is copy (file) or ZIP (directory) · no conversion",
+        "path": "studio/runtime/exports/<label>-<token>"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge_1",
+      "fromNode": "sdf_data",
+      "fromPort": "data",
+      "toNode": "sdfflow",
+      "toPort": "data"
+    },
+    {
+      "id": "edge_2",
+      "fromNode": "mesh_data",
+      "fromPort": "data",
+      "toNode": "himgn",
+      "toPort": "data"
+    },
+    {
+      "id": "edge_3",
+      "fromNode": "sdfflow",
+      "fromPort": "model",
+      "toNode": "generator",
+      "toPort": "model"
+    },
+    {
+      "id": "edge_4",
+      "fromNode": "himgn",
+      "fromPort": "model",
+      "toNode": "generator",
+      "toPort": "surrogate"
+    },
+    {
+      "id": "edge_5",
+      "fromNode": "held_out",
+      "fromPort": "data",
+      "toNode": "inference",
+      "toPort": "data"
+    },
+    {
+      "id": "edge_6",
+      "fromNode": "himgn",
+      "fromPort": "model",
+      "toNode": "inference",
+      "toPort": "model"
+    },
+    {
+      "id": "edge_7",
+      "fromNode": "inference",
+      "fromPort": "prediction",
+      "toNode": "evaluation",
+      "toPort": "prediction"
+    },
+    {
+      "id": "edge_8",
+      "fromNode": "held_out",
+      "fromPort": "data",
+      "toNode": "evaluation",
+      "toPort": "truth"
+    },
+    {
+      "id": "edge_9",
+      "fromNode": "generator",
+      "fromPort": "candidates",
+      "toNode": "optimization",
+      "toPort": "candidates"
+    },
+    {
+      "id": "edge_10",
+      "fromNode": "optimization",
+      "fromPort": "selected",
+      "toNode": "export",
+      "toPort": "input"
+    }
+  ]
+}

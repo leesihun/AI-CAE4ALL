@@ -20,7 +20,7 @@ disagree, the code is right.
 | Doc | Covers |
 | --- | --- |
 | [GUI.md](GUI.md) | The Studio manual: install, workspaces, blocks, templates, presets, Validate/Run, evaluation rules, the local API |
-| [guides/gdo.md](guides/gdo.md) | Generative design optimization (SDFFlow + HI-MGN, in Korean): dataset format and generation, Studio layout, changing config in the GUI, training, screening and FEA check |
+| [generative_design_optimization/](generative_design_optimization/README.md) | Generative design optimization (SDFFlow + HI-MGN, in Korean): the full guide, the student tutorial with its AI-assistant companion, both slide decks and the Studio pipeline files |
 | [guides/inference-bundle.md](guides/inference-bundle.md) | The portable CPU inference bundle: checkpoint family detection, CLI, `.exe` build |
 | [guides/testing.md](guides/testing.md) | Which test command belongs to which layer |
 | [videos/](videos/README.md) | Two recorded Studio walkthroughs of the DeepJEB design loop |

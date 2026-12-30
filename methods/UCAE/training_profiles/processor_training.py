@@ -76,7 +76,8 @@ from model.processors import Processor
 from model.stage2 import StepSample, compile_encoder, stage2_loss, token_statistics
 from model.ucae import UCAE
 from training_profiles.lion import Lion
-from training_profiles.setup import device_of, init_log_file, open_sets, set_matmul_precision, set_threads
+from training_profiles.setup import (EpochProgress, delete_cache_at_end, device_of, init_log_file, kept_checkpoint,
+                                     open_sets, set_matmul_precision, set_threads)
 from training_profiles.single_training import schedule
 
 TOKEN_STAT_SAMPLES = 32
@@ -256,7 +257,8 @@ def processor_worker(config, config_filename):
         print('torch.compile: frozen encoder (the first steps are slow while it compiles)')
     print(f"{ {'frozen': 'frozen', 'finetune': 'fine-tuned', 'scratch': 'new (random weights), trained'}[encoder_train]}"
           f" encoder-decoder: {config['encoder_modelpath']}, settings {ucae.settings}")
-    train_sets, val_sets = open_sets(config, 'train'), open_sets(config, 'infer')
+    n_name = ucae.settings['n_name']
+    train_sets, val_sets = open_sets(config, 'train', n_name), open_sets(config, 'infer', n_name)
     for k in train_sets:
         print(f'  {k:5s} {len(train_sets[k]):5d} training, {len(val_sets[k]):4d} validation analyses')
 
@@ -371,6 +373,7 @@ def processor_worker(config, config_filename):
     print('\n' + '=' * 60 + '\nStarting training loop...\n' + '=' * 60 + '\n')
     start_time = time.time() - elapsed_before
     val_interval = config['val_interval']
+    progress = EpochProgress(config, per_epoch)
     processor.train()
     samples = iter(make_loader(train_sampler, config, start_epoch * per_epoch * per_step, total * per_step,
                                pin=device.type == 'cuda'))
@@ -383,7 +386,9 @@ def processor_worker(config, config_filename):
             max_norm = float(config['max_grad_norm'])
             current_lr = opt.param_groups[0]['lr']
             physical = alpha if epoch >= alpha_from else 0.0
-            for _ in range(per_epoch):
+            progress.start(epoch)
+            for k in range(per_epoch):
+                progress.step(k, sums, count)
                 opt.zero_grad(set_to_none=True)
                 for _ in range(per_step):                                # one analysis per forward pass
                     sample = next(samples).to(device, non_blocking=True)
@@ -430,6 +435,9 @@ def processor_worker(config, config_filename):
 
             if epoch % val_interval == 0 and not last_epoch:
                 save_checkpoint(modelpath, final_processor, final_ucae, config, epoch, train_loss, valid_loss)
+            kept = kept_checkpoint(config, modelpath, epoch + 1, last_epoch)
+            if kept:
+                save_checkpoint(kept, final_processor, final_ucae, config, epoch, train_loss, valid_loss)
             if resume.due(epoch, total_epochs):
                 resume.save({'epoch': epoch, 'model': trained.state_dict(), 'optimizer': opt.state_dict(),
                              'scheduler': scheduler.state_dict(), 'train_loss': train_loss,
@@ -438,6 +446,7 @@ def processor_worker(config, config_filename):
 
         save_checkpoint(modelpath, final_processor, final_ucae, config, epoch, train_loss, valid_loss)
         resume.finish()
+        delete_cache_at_end(config, train_sets, val_sets)
         if log_file:
             training_check.at_end(log_file)
         print(f'\nTraining finished. Final processor saved at epoch {epoch} ({modelpath})')

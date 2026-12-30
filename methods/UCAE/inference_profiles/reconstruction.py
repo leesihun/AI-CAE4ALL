@@ -158,7 +158,8 @@ def run_inference(config, config_filename):
     set_threads(config)
     device = device_of(config)
     model = load_model(config['modelpath'], device)
-    results = evaluate(model, open_sets(config, 'infer'), config['infer_max_analyses'], config['infer_max_times'],
+    results = evaluate(model, open_sets(config, 'infer', model.settings['n_name']), config['infer_max_analyses'],
+                       config['infer_max_times'],
                        config['infer_chunk_size'], device)
     out = config['inference_output_dir']
     os.makedirs(out, exist_ok=True)

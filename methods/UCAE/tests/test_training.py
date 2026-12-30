@@ -29,7 +29,7 @@ class FakeAnalysis:
         return random_table(rng, 40, 'A'), random_table(rng, 40, 'B')
 
 
-def fake_sets(config, split):
+def fake_sets(config, split, n_name=0):
     return {'ex8': [FakeAnalysis(i + (100 if split == 'infer' else 0)) for i in range(3)]}
 
 
@@ -131,3 +131,23 @@ def test_diagnostics_separate_scale_from_shape(monkeypatch):
     for metric in ('relative', 'peak', 'top1'):
         assert abs(out[metric]['von_mises_stress'] - (10 ** 0.1 - 1)) < 1e-4
     assert out['true_scale']['von_mises_stress'] < 1e-5
+
+
+def test_progress_line_and_kept_checkpoints(tmp_path, monkeypatch, capsys):
+    """progress_minutes prints a line inside the epoch; keep_checkpoint_every keeps <name>_ep<N>.pth copies (none at
+    the last epoch, whose model is model.pth)."""
+    monkeypatch.setattr(single_training, 'open_sets', fake_sets)
+    torch.set_num_threads(2)
+    out = tmp_path.as_posix()
+    train = tmp_path / 'config_train_ucae.txt'
+    train.write_text(
+        'model ucae\nmode train\ngpu_ids -1\ndataset_dir unused\ndatasets ex8\n'
+        f'modelpath {out}/model.pth\nlog_file_dir {out}/train.log\nnum_workers 0\n'
+        'latent_dim 16\nencoder_blocks 1\ndecoder_blocks 1\ntraining_epochs 3\n'
+        'warmup_epochs 1\nbatch_size 1\ngrad_accum_steps 1\nval_interval 1\nval_batches 1\n'
+        'progress_minutes 0.000001\nkeep_checkpoint_every 1\n', encoding='utf-8')
+    single_training.single_worker(with_defaults(load_config(str(train))), str(train))
+    assert 'epoch 0 step 1/3 (33%) TrainOpt so far' in capsys.readouterr().out
+    kept = sorted(p.name for p in tmp_path.glob('model_ep*.pth'))
+    assert kept == ['model_ep001.pth', 'model_ep002.pth'] and (tmp_path / 'model.pth').exists()
+    assert torch.load(tmp_path / 'model_ep002.pth', weights_only=False)['epoch'] == 1

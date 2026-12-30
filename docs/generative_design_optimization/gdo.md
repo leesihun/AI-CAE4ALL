@@ -4,8 +4,8 @@ GDO는 생성 모델 **SDFFlow**가 만든 설계를 대리모델 **HI-MGN**으�
 남은 후보를 FEA로 확인하는 설계 최적화입니다. 이 문서는 데이터 준비부터
 Studio 배치, GUI에서 config 바꾸기, 학습, 선별과 FEA 확인까지의 순서를
 정리합니다. 같은 내용을 그림과 함께 담은 편집 가능한 PPT와 Studio에 바로
-불러올 수 있는 파이프라인 파일은 로컬 전용 폴더 `Claude outputs/GDO_guide/`
-(git에 없음)에 있습니다: `GDO_guide.pptx`, `GDO_guide.pdf`, `gdo_pipeline.json`.
+불러올 수 있는 파이프라인 파일은 이 문서와 같은 폴더에 있습니다:
+`GDO_guide.pptx`, `GDO_guide.pdf`, `gdo_pipeline.json`.
 
 키와 기본값의 기준은 `ai_cae4all/specs/` 입니다. 이 문서와 코드가 다르면
 코드가 맞습니다.

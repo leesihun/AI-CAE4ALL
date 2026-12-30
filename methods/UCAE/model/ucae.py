@@ -315,6 +315,12 @@ def physical_terms(rec, pack):
     return torch.where(counts, torch.log1p(e2), torch.zeros_like(e2)), counts
 
 
+def channel_weight(pack, like):
+    """(C,) 1 per channel, 0 per dummy channel of a padded pack (batch.make_pack pad), in the dtype of `like`. A dummy
+    channel has no slot, so its channel means are 0 and only the channel counts of the tables need this."""
+    return torch.ones_like(like) if pack.ch_weight is None else pack.ch_weight.to(like.dtype)
+
+
 def table_losses(rec, pack, lambda_vbar=1.0, lambda_ell=1.0, physical_weight=0.0):
     """Design note 6.1. Per channel: mean over I_k of (v_hat - v)^2 + lambda_vbar (vbar_hat_ik - vbar_k)^2
     + lambda_ell (ell_hat_ik - ell_k)^2 with the PER-NODE vbar_hat_ik, ell_hat_ik. Per table: mean over its channels,
@@ -325,7 +331,7 @@ def table_losses(rec, pack, lambda_vbar=1.0, lambda_ell=1.0, physical_weight=0.0
              (rec.ell_node - pack.ch_ell[ch]) ** 2]
     per_ch = [channel_mean(t, pack).to(t.dtype) for t in terms]                  # loss keeps the dtype of its terms
     T = pack.n_tables
-    n_ch = per_ch[0].new_zeros(T).index_add(0, pack.ch_table, torch.ones_like(per_ch[0]))
+    n_ch = per_ch[0].new_zeros(T).index_add(0, pack.ch_table, channel_weight(pack, per_ch[0]))
 
     def per_table(x, n=n_ch):
         return x.new_zeros(T).index_add(0, pack.ch_table, x) / n.clamp(min=1)
@@ -385,7 +391,7 @@ def consistency_terms(rec_full, rec_sub, pack_sub, pair_slot, lambda_vbar=1.0, l
              (rec_sub.ell_node - full(rec_full.ell_node)) ** 2]
     per_ch = [channel_mean(t, pack_sub).to(t.dtype) for t in terms]
     T = pack_sub.n_tables
-    n = per_ch[0].new_zeros(T).index_add(0, pack_sub.ch_table, torch.ones_like(per_ch[0])).clamp(min=1)
+    n = per_ch[0].new_zeros(T).index_add(0, pack_sub.ch_table, channel_weight(pack_sub, per_ch[0])).clamp(min=1)
     tv, tb, tl = (x.new_zeros(T).index_add(0, pack_sub.ch_table, x) / n for x in per_ch)
     return tv + lambda_vbar * tb + lambda_ell * tl
 

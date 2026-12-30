@@ -29,6 +29,11 @@ It also holds mu, s of table A and table B of every stage-1 pair (analysis, n), 
 from the cache (stage1_pair_nodes) equals the full read followed by node selection bit for bit. A cache is rebuilt when
 its h5 file changes (size, modification time) or the kept analyses change.
 
+Compressed cache (cache_compress, 2026-12-30): the same values, cut into blocks of BLOCK nodes per analysis and time and
+each block compressed on its own (bytes shuffled, zlib level 1): <cache>.z + <cache>.zidx.npy (byte offset of every
+block). About 40 % of the plain cache on the structural files; a sample reads the one or two blocks it needs. Reads
+give the same values bit for bit as the plain cache.
+
 The rotation augmentation (augment.py) also needs the covariance of every vector and tensor group of every stage-1
 pair; ensure_moments writes it once next to the statistics (<cache>.moments.npy), read from the cache itself.
 """
@@ -38,6 +43,7 @@ import json
 import os
 import shutil
 import time
+import zlib
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -49,7 +55,7 @@ from general_modules.names import INDEX, N_NAME, TABLE_A_NAMES, TABLE_B_NAMES
 from general_modules.preprocess import statistics
 
 IGNORED_ROWS = ("node_type", "part_id")      # label rows that AI-CAE4ALL files may carry; not channels
-CACHE_VERSION = "v4"
+CACHE_VERSION = "v5"                         # v5 (2026-12-29): statistics rows have 56 names (node_area, node_volume)
 
 
 @dataclass
@@ -115,6 +121,14 @@ class Layout:
         keep = set(channels) | {"x", "y", "z"}
         return Layout(tuple(p for p in self.rows_a if p[0] in keep), tuple(p for p in self.rows_b if p[0] in keep))
 
+    def known(self, n_name):
+        """The same layout without the names a model with the first n_name names of names.py does not know (names
+        appended later, e.g. node_area for a model trained before 2026-12-29). 0 = keep all."""
+        if not n_name:
+            return self
+        return Layout(tuple(p for p in self.rows_a if INDEX[p[0]] < n_name),
+                      tuple(p for p in self.rows_b if INDEX[p[0]] < n_name))
+
 
 def read_layout(f, path):
     """Checks the file (SI, known row names) and returns its Layout."""
@@ -124,6 +138,22 @@ def read_layout(f, path):
         raise ValueError(f"{path}: unit_system is {system!r}, not 'SI'; refusing to read it")
     names = [x.decode() if isinstance(x, bytes) else str(x) for x in f["metadata/feature_names"][()]]
     return Layout.from_feature_names(names, path)
+
+
+BLOCK = 512                                  # nodes per compressed block (cache_compress)
+ZLIB_LEVEL = 1                               # 1, 4 and 6 give 40, 39, 38 % of the plain cache: the fastest is kept
+
+
+def pack_block(a):
+    """float32 array -> compressed bytes (bytes of each float shuffled first, as the h5 shuffle filter)."""
+    return zlib.compress(np.ascontiguousarray(np.ascontiguousarray(a, np.float32).view(np.uint8).reshape(-1, 4).T)
+                         .tobytes(), ZLIB_LEVEL)
+
+
+def unpack_block(b, rows):
+    """pack_block's bytes -> float32 (count, rows)."""
+    u = np.frombuffer(zlib.decompress(b), np.uint8)
+    return np.ascontiguousarray(u.reshape(4, -1).T).view(np.float32).reshape(-1, rows)
 
 
 # ------------------------------------------------------------------------------------------------------- file access
@@ -140,20 +170,49 @@ def _file(path):
     return _FILES[key]
 
 
-def _read(file, start, count):
-    """`count` float32 values of a cache file from value number `start`, in one read (file opened once per process)."""
+def _read_into(file, start_byte, view):
     key = (os.getpid(), file)
     if key not in _STORES:
         _STORES[key] = open(file, "rb", buffering=0)
-    out = np.empty(count, np.float32)
-    _STORES[key].seek(4 * start)
-    view, done = memoryview(out).cast("B"), 0
+    _STORES[key].seek(start_byte)
+    done = 0
     while done < len(view):
         got = _STORES[key].readinto(view[done:])
         if not got:
-            raise OSError(f"{file} ends before value {start + count}")
+            raise OSError(f"{file} ends before byte {start_byte + len(view)}")
         done += got
+
+
+def _read(file, start, count):
+    """`count` float32 values of a cache file from value number `start`, in one read (file opened once per process)."""
+    out = np.empty(count, np.float32)
+    _read_into(file, 4 * start, memoryview(out).cast("B"))
     return out
+
+
+_ZINDEX = {}
+
+
+def _read_block(file, number, rows):
+    """Block `number` of a compressed cache file -> float32 (nodes, rows)."""
+    key = (os.getpid(), file)
+    if key not in _ZINDEX:
+        _ZINDEX[key] = np.load(file + "idx.npy", mmap_mode="r")
+    start, end = int(_ZINDEX[key][number]), int(_ZINDEX[key][number + 1])
+    buf = bytearray(end - start)
+    _read_into(file, start, memoryview(buf))
+    return unpack_block(bytes(buf), rows)
+
+
+def close_cache_files():
+    """Closes every cache file this process holds (before the cache is deleted; Windows cannot delete open files)."""
+    for d in (_STORES, _ZINDEX, _MOMENTS, _STATS):
+        for v in d.values():
+            if hasattr(v, "close"):
+                v.close()
+            elif hasattr(v, "_mmap") and v._mmap is not None:
+                v._mmap.close()
+        d.clear()
 
 
 def _stats(file):
@@ -216,6 +275,16 @@ class Analysis:
     def _stored(self, n, start, count):
         """rows x count float64 at time n from the cache: the block of node_order that starts at `start` (wraps)."""
         file, offset, rows, n_rows = self.store
+        if file.endswith(".z"):                             # compressed cache: offset = number of the first block
+            place = (start + np.arange(count)) % self.n_nodes
+            per_time = -(-self.n_nodes // BLOCK)
+            values = np.empty((count, len(rows)), np.float32)
+            for b in np.unique(place // BLOCK):
+                at = place // BLOCK == b
+                values[at] = _read_block(file, offset + n * per_time + int(b), len(rows))[place[at] - b * BLOCK]
+            out = np.full((n_rows, count), np.nan)
+            out[rows] = values.T
+            return out
         first = min(count, self.n_nodes - start)
         place = offset + n * self.n_nodes * len(rows)
         parts = [_read(file, place + start * len(rows), first * len(rows))]
@@ -444,18 +513,51 @@ def _kept_groups(name, folder, split, cache_dir, limit=0):
     return kept
 
 
-def _cache_index(name, path, layout, groups, cache_dir):
+def _cache_index(name, path, layout, groups, cache_dir, compress=False):
     """{group: ((file, offset, stored rows, file rows), (statistics file, first row))} of the data cache of one h5
-    file; written first when missing (see top)."""
+    file; written first when missing (see top). compress: the compressed cache (its own name; offset = first block)."""
     stamp = (CACHE_VERSION, os.path.basename(path), os.path.getsize(path), os.path.getmtime(path), groups)
+    if compress:
+        stamp += (("zlib-blocks", BLOCK),)          # added only when compressed: plain caches keep their names
     tag = hashlib.sha256(repr(stamp).encode()).hexdigest()[:12]
     base = f"{cache_dir}/data_{os.path.splitext(os.path.basename(path))[0]}_{tag}"
     if not os.path.exists(base + ".json"):
-        _write_cache(name, path, layout, groups, base)
+        _write_cache(name, path, layout, groups, base, compress)
     with open(base + ".json", encoding="utf-8") as fh:
         index = json.load(fh)
-    return {g: ((base + ".f32", offset, rows, n_rows), (base + ".stats.npz", first))
+    data_file = base + (".z" if compress else ".f32")
+    return {g: ((data_file, offset, rows, n_rows), (base + ".stats.npz", first))
             for g, (offset, rows, n_rows, first) in index.items()}
+
+
+def cache_files(analyses):
+    """Every file of the data caches that these analyses read (data, block index, statistics, moments, index)."""
+    out = set()
+    for a in analyses:
+        if a.store is not None:
+            out.add(a.store[0])
+            if a.store[0].endswith(".z"):
+                out.add(a.store[0] + "idx.npy")
+        if a.stats is not None:
+            base = a.stats[0][:-len(".stats.npz")]
+            out |= {a.stats[0], moments_file(a.stats[0]), base + ".json"}
+    return sorted(out)
+
+
+def delete_cache(analyses):
+    """Deletes the data caches these analyses read (delete_cache_at_end) and returns the bytes freed. The kept-list
+    files (kept_*.json, a few kB) stay."""
+    close_cache_files()
+    freed = 0
+    for f in cache_files(analyses):
+        if os.path.exists(f):
+            size = os.path.getsize(f)
+            try:
+                os.remove(f)
+                freed += size
+            except OSError as e:                     # still open in another process (Windows): left, said
+                print(f"  could not delete {f}: {e}")
+    return freed
 
 
 def stored_rows(x, layout):
@@ -474,7 +576,7 @@ def stored_array(x, layout, rows, order):
     return out
 
 
-def _write_cache(name, path, layout, groups, base):
+def _write_cache(name, path, layout, groups, base, compress=False):
     os.makedirs(os.path.dirname(base), exist_ok=True)
     with h5py.File(path, "r") as f:
         need = sum(4 * int(np.prod(f["data"][g]["nodal_data"].shape)) for g in groups)
@@ -482,8 +584,10 @@ def _write_cache(name, path, layout, groups, base):
     if need > 0.9 * free:
         raise OSError(f"the data cache of {path} needs up to {need / 1e9:.1f} GB, {os.path.dirname(base)} has "
                       f"{free / 1e9:.1f} GB free; set use_data_cache false or move cache_dir")
-    print(f"writing the data cache of {path} ({len(groups)} analyses, at most {need / 1e9:.2f} GB) to {base}.f32 ...",
-          flush=True)
+    data_file = base + (".z" if compress else ".f32")
+    print(f"writing the data cache of {path} ({len(groups)} analyses, at most {need / 1e9:.2f} GB"
+          + (", compressed to about 40 %" if compress else "") + f") to {data_file} ...", flush=True)
+    blocks = [0]                                 # compressed: byte offset of every block, then the end
     index, offset, first, t0 = {}, 0, 0, time.time()
     out = {k: [] for k in ("mu_a", "s_a", "mu_b", "s_b")}
     # UCAE_CACHE_WORKERS > 1: that many processes decode the analyses (the single process is CPU-bound on h5
@@ -492,17 +596,24 @@ def _write_cache(name, path, layout, groups, base):
     pool = None
     if workers > 1:
         import multiprocessing
-        pool = multiprocessing.get_context("spawn").Pool(workers, _cache_worker_init, (name, path, layout))
+        pool = multiprocessing.get_context("spawn").Pool(workers, _cache_worker_init, (name, path, layout, compress))
         items = pool.imap(_cache_item, groups, chunksize=4)
     else:
-        _cache_worker_init(name, path, layout)
+        _cache_worker_init(name, path, layout, compress)
         items = map(_cache_item, groups)
     try:
-        with open(base + ".f32.tmp", "wb") as fh:
+        with open(data_file + ".tmp", "wb") as fh:
             for i, (g, stored, rows, n_rows, times, parts) in enumerate(items):
-                stored.tofile(fh)
-                index[g] = [offset, rows, n_rows, first]
-                offset, first = offset + stored.size, first + times
+                if compress:                             # stored = list of compressed blocks (time-major)
+                    index[g] = [len(blocks) - 1, rows, n_rows, first]
+                    for b in stored:
+                        fh.write(b)
+                        blocks.append(blocks[-1] + len(b))
+                else:
+                    stored.tofile(fh)
+                    index[g] = [offset, rows, n_rows, first]
+                    offset += stored.size
+                first += times
                 for k, v in parts.items():
                     out[k].extend(v)
                 if (i + 1) % max(1, len(groups) // 10) == 0:
@@ -513,7 +624,10 @@ def _write_cache(name, path, layout, groups, base):
         if "file" in _CACHE_WORKER:
             _CACHE_WORKER["file"].close()
         _CACHE_WORKER.clear()
-    os.replace(base + ".f32.tmp", base + ".f32")
+    if compress:
+        np.save(base + ".zidx.tmp.npy", np.array(blocks, np.int64))
+        os.replace(base + ".zidx.tmp.npy", data_file + "idx.npy")
+    os.replace(data_file + ".tmp", data_file)
     np.savez(base + ".stats.tmp.npz", **{k: np.array(v).reshape(-1, N_NAME) for k, v in out.items()})
     os.replace(base + ".stats.tmp.npz", base + ".stats.npz")
     with open(base + ".json.tmp", "w", encoding="utf-8") as fh:
@@ -524,9 +638,9 @@ def _write_cache(name, path, layout, groups, base):
 _CACHE_WORKER = {}
 
 
-def _cache_worker_init(name, path, layout):
+def _cache_worker_init(name, path, layout, compress=False):
     _CACHE_WORKER.clear()
-    _CACHE_WORKER.update(name=name, path=path, layout=layout, file=h5py.File(path, "r"))
+    _CACHE_WORKER.update(name=name, path=path, layout=layout, compress=compress, file=h5py.File(path, "r"))
 
 
 def _cache_item(g):
@@ -537,7 +651,11 @@ def _cache_item(g):
     rows = stored_rows(x, w["layout"])
     parts = {k: [] for k in ("mu_a", "s_a", "mu_b", "s_b")}
     _append_statistics(parts, a, x)
-    return g, stored_array(x, w["layout"], rows, a.node_order()), rows, x.shape[0], a.times, parts
+    stored = stored_array(x, w["layout"], rows, a.node_order())         # times x nodes x stored rows
+    if w["compress"]:                          # compressed here, in the worker: blocks of BLOCK nodes, time by time
+        stored = [pack_block(stored[t, s:s + BLOCK]) for t in range(stored.shape[0])
+                  for s in range(0, stored.shape[1], BLOCK)]
+    return g, stored, rows, x.shape[0], a.times, parts
 
 
 def _append_statistics(out, a, x):
@@ -558,12 +676,14 @@ def _append_statistics(out, a, x):
             out[f"s_{kind}"].append(full_s)
 
 
-def open_dataset(name, folder, split, limit=0, cache_dir=None, use_cache=False, channels=()):
+def open_dataset(name, folder, split, limit=0, cache_dir=None, use_cache=False, channels=(), n_name=0, compress=False):
     """All analyses of the file <name>.h5 (split 'train') or <name>_infer.h5 (split 'infer') in `folder`; limit > 0
     keeps only the first ones. use_cache: read the values from the data cache in cache_dir (written first when
     missing). channels: use only these channels (plus the coordinates); empty = all. The cache always holds every
     channel and the statistics of every channel, so changing `channels` does not rebuild it (statistics are per channel,
-    so they do not depend on which other channels are kept)."""
+    so they do not depend on which other channels are kept). n_name > 0: drop the names of the file that a model with
+    only the first n_name names does not know (Layout.known); 0 = all. compress: the compressed data cache
+    (cache_compress)."""
     if split not in ("train", "infer"):
         raise ValueError(split)
     if use_cache and not cache_dir:
@@ -574,8 +694,12 @@ def open_dataset(name, folder, split, limit=0, cache_dir=None, use_cache=False, 
     with h5py.File(path, "r") as f:
         layout = read_layout(f, path)
     groups = _kept_groups(name, folder, split, cache_dir, limit)
-    store = _cache_index(name, path, layout, groups, cache_dir) if use_cache else {}
+    store = _cache_index(name, path, layout, groups, cache_dir, compress) if use_cache else {}
     used = layout.only(channels)
+    dropped = [n for n, _ in used.rows_a + used.rows_b if n_name and INDEX[n] >= n_name]
+    if dropped:
+        print(f"  {name} ({split}): channels {dropped} are not among the model's {n_name} names; left out")
+    used = used.known(n_name)
     out = []
     with h5py.File(path, "r") as f:
         for g in groups:

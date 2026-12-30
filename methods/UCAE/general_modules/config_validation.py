@@ -97,8 +97,23 @@ ENCODER_TRAIN = ('frozen', 'finetune', 'scratch')
 #   use_tf32   32-bit matrix products in TF32 on the tensor cores (training_profiles/setup.py set_matmul_precision);
 #              the precision-sensitive layers stay ~32-bit (model/ucae.exact_linear). Default: on in train_processor,
 #              off in train (with use_amp, TF32 on top of bf16 measured slower there)
-SPEED_EXTRA = {'use_tf32': None}     # None = the mode's default above
-KNOWN = set(DEFAULTS) | set(STAGE2_EXTRA) | set(SPEED_EXTRA) | {'modelpath', 'log_file_dir', 'inference_output_dir', 'train_ratio',
+#   use_cudagraphs  train (stage 1) with use_compile: batches of fixed shapes (general_modules/batch.py pad, same loss)
+#              and the compiled loss replayed as CUDA graphs (torch.compile mode reduce-overhead): one launch per step
+#              in place of thousands of small kernels
+SPEED_EXTRA = {'use_tf32': None, 'use_cudagraphs': False}     # use_tf32 None = the mode's default above
+# Report keys, read with config.get for the same reason (2026-12-30); they change no computed value:
+#   progress_minutes       a progress line inside an epoch (step, epoch-to-date loss, steps/s, time left in the epoch)
+#                          on the console at most every this many minutes; 0 = only the line at the end of an epoch
+#   keep_checkpoint_every  also keep a copy of the model every this many epochs, beside modelpath as
+#                          <name>_ep<N>.pth (N = epochs done); modelpath itself is always the latest. 0 = no copies
+REPORT_EXTRA = {'progress_minutes': 10.0, 'keep_checkpoint_every': 10}
+# Data-cache keys (2026-12-30), config.get as well:
+#   cache_compress       the data cache in compressed blocks (general_modules/data.py): ~40 % of the plain cache,
+#                        same values; a cache of the other kind is not reused (its own file name)
+#   delete_cache_at_end  delete the data caches the run read after its final checkpoint (train, train_processor).
+#                        Not for runs that share cache_dir with others still running
+CACHE_EXTRA = {'cache_compress': False, 'delete_cache_at_end': False}
+KNOWN = set(DEFAULTS) | set(STAGE2_EXTRA) | set(SPEED_EXTRA) | set(REPORT_EXTRA) | set(CACHE_EXTRA) | {'modelpath', 'log_file_dir', 'inference_output_dir', 'train_ratio',
                                            'encoder_modelpath'}
 PATHS = ('dataset_dir', 'cache_dir', 'modelpath', 'log_file_dir', 'inference_output_dir', 'encoder_modelpath')
 POSITIVE_INT = ('latent_dim', 'encoder_blocks', 'decoder_blocks', 'head_size', 'training_epochs',
@@ -107,12 +122,13 @@ POSITIVE_INT = ('latent_dim', 'encoder_blocks', 'decoder_blocks', 'head_size', '
                 'transolver_slices', 'geometry_neighbors')
 NONNEGATIVE_INT = ('seed', 'max_analyses', 'max_nodes', 'warmup_epochs', 'num_workers', 'prefetch_factor',
                    'num_threads', 'val_batches', 'infer_max_analyses', 'infer_max_times', 'physical_start_epoch',
-                   'loss_nodes', 'anchor_infer_nodes', 'geometry_supernodes')
+                   'loss_nodes', 'anchor_infer_nodes', 'geometry_supernodes', 'keep_checkpoint_every')
 NUMBER = ('time0_share', 'dataset_sampling_power', 'lambda_vbar', 'lambda_ell', 'learningr', 'weight_decay',
           'max_grad_norm', 'resume_interval_minutes', 'train_ratio', 'augment_shift', 'kl_weight', 'physical_weight',
-          'consistency_weight', 'presence_weight', 'ema_decay', 'encoder_lr_scale')
+          'consistency_weight', 'presence_weight', 'ema_decay', 'encoder_lr_scale', 'progress_minutes')
 BOOL = ('use_amp', 'use_compile', 'resume_training', 'use_data_cache', 'augment_rotation', 'channel_subset',
-        'subset_pair', 'processor_checkpointing', 'use_tf32')
+        'subset_pair', 'processor_checkpointing', 'use_tf32', 'use_cudagraphs', 'cache_compress',
+        'delete_cache_at_end')
 INPUT_LAYERS = ('layernorm', 'linear')
 OPTIMIZERS = ('adamw', 'lion')
 
@@ -230,6 +246,8 @@ def validate_config(config, source='configuration'):
     for key in BOOL:
         if key in config and not isinstance(config[key], bool):
             errors.append(f"{key} must be true or false, got {config[key]!r}")
+    if config.get('use_cudagraphs') is True and config.get('use_compile') is not True:
+        errors.append("use_cudagraphs needs use_compile true (the CUDA graphs are recorded by torch.compile)")
     if 'train_ratio' in config and config['train_ratio'] != 1:
         errors.append("train_ratio must be 1.0: UCAE validates on the separate <file>_infer.h5 files")
     d = config.get('latent_dim', DEFAULTS['latent_dim'])

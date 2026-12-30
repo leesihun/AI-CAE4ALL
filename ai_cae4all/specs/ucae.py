@@ -50,6 +50,9 @@ UCAE_KEYS = frozenset(
         "transolver_slices", "himgn_mp_per_level", "himgn_clusters",
         "encoder_train", "encoder_lr_scale", "encoder_grad_nodes",          # one-stage control (train_processor); native validates
         "use_tf32",                                                          # TF32 matrix products (both trainers; default true)
+        "use_cudagraphs",                                                    # stage 1: fixed-shape batches + CUDA graphs
+        "progress_minutes", "keep_checkpoint_every",                          # report only: progress line, kept model copies
+        "cache_compress", "delete_cache_at_end",                              # data cache: compressed blocks, deleted at the end
     }
 )
 

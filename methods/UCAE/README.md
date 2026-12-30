@@ -35,7 +35,7 @@ python misc/sweep.py --stage 1                                                 #
 | `general_modules/load_config.py` | Native AI-CAE4ALL parser (verbatim, plus the path keys `cache_dir`, `encoder_modelpath`) |
 | `general_modules/config_validation.py` | Defaults and checks (unknown keys, types, required keys per mode) |
 | `general_modules/resume_state.py` | Byte-for-byte copy of AI-CAE4ALL's (md5 `92b7ca881266b048d8dbe0032370290f`); never edit here |
-| `general_modules/names.py` | Closed name table (54 names: 3 coordinates, 25 physics field, 26 conditions, the last 6 for shells since 2026-12-28; append only, checkpoints with the first 48 still load) |
+| `general_modules/names.py` | Closed name table (56 names: 3 coordinates, 25 physics field, 28 conditions; 6 for shells appended 2026-12-28, `node_area` and `node_volume` 2026-12-29; append only, checkpoints with the first 48 or 54 still load) |
 | `general_modules/data.py` | Reads the structural `.h5` files (SI only, rows named by the name table); table A at time n, table B of the step n -> n+1; the three tables of a stage-2 step and the mesh edges; data cache |
 | `general_modules/preprocess.py` | mu, s, v = asinh((y - mu)/s), vbar, ell and the inverse |
 | `general_modules/batch.py` | Nodes as the batch dimension of the channel attention (padded channel axis + mask) |

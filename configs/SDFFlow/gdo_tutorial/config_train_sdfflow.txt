@@ -1,0 +1,91 @@
+% GDO tutorial (GitHub-only route) - step 2: train the generator (SDFFlow).
+% Data:   ../../dataset/geometry_generation/ex1_deepjeb_fullres.h5, built from the DeepJEB
+%         SurfaceMesh STLs by methods/SDFFlow/scripts/build_dataset.py (docs/generative_design_optimization/gdo_tutorial.md).
+% Recipe: the generator recipe of the GDO study (256 latent tokens x 32, unconditional), copied from
+%         ../geometry_generation/ex1/aarl_tokens/t256/config_train_sdfflow.txt; only the
+%         output paths differ. mode train = VAE (1500 epochs) then flow matching (250 epochs).
+% Writes: ../../output/gdo_tutorial/sdfflow/{vae.pth, fm.pth, fm_best.pth, *.log, vae_recon/, fm_samples/}
+% Practice run: lower vae_training_epochs / fm_training_epochs (results will be poor), or use
+%         the Studio preset "Smoke test" just to check that everything is wired.
+
+model                            sdfflow
+mode                             train
+gpu_ids                          0
+parallel_mode                    single
+seed                             42
+split_seed                       42
+dataset_dir                      ../../dataset/geometry_generation/ex1_deepjeb_fullres.h5
+split_by_parent                  True
+num_encoder_points               8192
+num_query_points                 8192
+latent_tokens                    256
+latent_dim                       32
+encoder_query_type               fps
+encoder_dim                      256
+encoder_heads                    8
+encoder_blocks                   4
+encoder_self_attention           True
+decoder_type                     attention
+decoder_hidden                   256
+decoder_layers                   4
+decoder_heads                    8
+fourier_bands                    8
+kl_weight                        0.00000001
+clamp_dist                       0.1
+deterministic_warmup_epochs      50
+posterior_noise_warmup_epochs    100
+posterior_noise_max_scale        1
+kl_warmup_epochs                 200
+posterior_min_std_rel            0.05
+surface_weight                   1
+normal_weight                    0.1
+eikonal_weight                   0.1
+hybrid_grad_points               1024
+use_conditions                   False
+fm_arch                          dit
+fm_hidden                        512
+fm_blocks                        12
+fm_heads                         8
+fm_cond_hidden                   128
+fm_time_sampling                 logit_normal
+fm_time_logit_mean               -1.04
+fm_time_logit_std                1
+fm_latent_draws                  8
+encode_batch_size                8
+ode_steps                        50
+vae_training_epochs              1500
+vae_batch_size                   8
+vae_learningr                    0.0001
+vae_weight_decay                 0.0001
+vae_warmup_epochs                20
+vae_num_workers                  2
+vae_use_amp                      False
+vae_use_ema                      True
+vae_ema_decay                    0.99
+vae_val_interval                 5
+vae_test_interval                100
+vae_num_test_shapes              2
+vae_mc_resolution_test           64
+fm_training_epochs               250
+fm_batch_size                    64
+fm_learningr                     0.0001
+fm_weight_decay                  0.0001
+fm_warmup_epochs                 10
+fm_num_workers                   0
+fm_use_amp                       True
+fm_use_ema                       True
+fm_ema_decay                     0.99
+fm_val_interval                  5
+fm_test_interval                 50
+fm_num_test_shapes               2
+fm_mc_resolution_test            64
+display_testset                  True
+skip_completed_stages            True
+resume_training                  True
+output_dir                       ../../output/gdo_tutorial/sdfflow
+vae_modelpath                    ../../output/gdo_tutorial/sdfflow/vae.pth
+fm_modelpath                     ../../output/gdo_tutorial/sdfflow/fm.pth
+fm_best_modelpath                ../../output/gdo_tutorial/sdfflow/fm_best.pth
+pipeline_log_file                ../../output/gdo_tutorial/sdfflow/pipeline.log
+vae_log_file_dir                 ../../output/gdo_tutorial/sdfflow/vae.log
+fm_log_file_dir                  ../../output/gdo_tutorial/sdfflow/fm.log

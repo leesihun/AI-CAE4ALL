@@ -149,3 +149,38 @@ def test_check_data_script(folder):
         f.create_dataset("data/0/nodal_data", data=x)
     errors, warnings, _ = check_file(str(folder / "static_big.h5"))
     assert errors == [] and any("loaded surface only" in w for w in warnings)
+
+
+def test_a_model_with_fewer_names_leaves_the_newer_channels_out():
+    """A checkpoint trained before node_area / node_volume were appended (54 names) reads a file that has them:
+    the two channels are left out, everything else is unchanged."""
+    lay = data.Layout.from_feature_names(STATIC[:-1] + ["node_area", "node_volume", "node_type"])
+    old = lay.known(54)
+    assert [n for n, _ in old.rows_b] == [n for n, _ in lay.rows_b if n not in ("node_area", "node_volume")]
+    assert old.rows_a == lay.rows_a and lay.known(0) is lay and lay.known(len(NAMES)).rows_b == lay.rows_b
+
+
+def test_compressed_cache_reads_the_same_values(folder, tmp_path):
+    """cache_compress: the same tables as the plain cache bit for bit, block starts that straddle blocks and wrap
+    around included; smaller on disk; delete_cache removes it all."""
+    plain = data.open_dataset("static_big", str(folder), "train", cache_dir=str(tmp_path / "p"), use_cache=True)
+    small = data.open_dataset("static_big", str(folder), "train", cache_dir=str(tmp_path / "z"), use_cache=True,
+                              compress=True)
+    assert all(b.store[0].endswith(".z") for b in small)
+    for a, b in zip(plain, small):
+        for n in range(a.times):
+            for start, count in ((0, 512), (300, 512), (a.n_nodes - 100, 512), (7, 3000), (0, a.n_nodes)):
+                assert np.array_equal(a._stored(n, start, count), b._stored(n, start, count), equal_nan=True)
+            for x, y in zip(a.stage1_pair_nodes(n, 1000, 512), b.stage1_pair_nodes(n, 1000, 512)):
+                if isinstance(x, tuple):
+                    assert all(np.array_equal(u, v, equal_nan=True) for u, v in zip(x, y))
+                else:
+                    assert all(np.array_equal(getattr(x, k), getattr(y, k)) for k in ("names", "y", "B"))
+    size = lambda d: sum(p.stat().st_size for p in (tmp_path / d).glob("data_*"))
+    assert size("z") < 0.8 * size("p")
+    data.ensure_moments(small)
+    assert data.delete_cache(small) > 0 and not list((tmp_path / "z").glob("data_*"))
+    # reopening after deletion writes it again
+    again = data.open_dataset("static_big", str(folder), "train", cache_dir=str(tmp_path / "z"), use_cache=True,
+                              compress=True)
+    assert np.array_equal(again[0]._stored(1, 5, 50), plain[0]._stored(1, 5, 50), equal_nan=True)

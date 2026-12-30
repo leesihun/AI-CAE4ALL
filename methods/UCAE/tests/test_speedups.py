@@ -63,3 +63,38 @@ def test_physical_terms_from_node_sums_equals_direct_sum():
             assert len(grads[0]) == len(grads[1]) and len(grads[0]) > 0
             for g1, g2 in zip(*grads):
                 assert torch.allclose(g1, g2, rtol=1e-5, atol=1e-9), seed
+
+
+def test_padded_batch_gives_the_same_loss_and_gradients():
+    """use_cudagraphs pads every batch to fixed shapes (masked channel slots, dummy channels of weight 0): loss, logged
+    parts and gradients equal the unpadded batch, with subset pair, variational token, physical and presence terms."""
+    from general_modules.batch import PAD_K
+    from model.ucae import stage1_loss
+    from tests.test_pair_presence import partial_a, static_a
+    rng = np.random.default_rng(3)
+    samples = []
+    for _ in range(3):
+        a = static_a(rng)
+        samples.append((a, normalize(random_table(rng, 30, "B")), partial_a(a, rng)))
+    plain, padded = make_batch(samples), make_batch(samples, pad=True)
+    for p, q in ((plain.pack_a, padded.pack_a), (plain.pack_b, padded.pack_b), (plain.pack_s, padded.pack_s)):
+        assert q.row_v.shape[1] % PAD_K == 0 and q.row_v.shape[1] >= p.row_v.shape[1]
+        assert len(q.ch_name) == q.n_tables * q.row_v.shape[1] >= len(p.ch_name)
+    assert len(padded.pack_s.ch_name) > len(plain.pack_s.ch_name)          # dummy channels in the subset view
+    torch.manual_seed(0)
+    m = UCAE(16, 2, 1, 8, variational=True, presence=True).train()
+    out = []
+    for batch in (plain, padded):
+        m.zero_grad()
+        torch.manual_seed(1)
+        loss, parts = stage1_loss(m, batch, 1.0, 10.0, 1e-3, 1.0, 1.0, 1.0)
+        loss.backward()
+        out.append((loss.detach(), {k: v.detach() for k, v in parts.items()},
+                    [p.grad.clone() for p in m.parameters()]))
+    (l0, p0, g0), (l1, p1, g1) = out
+    assert torch.allclose(l0, l1, rtol=1e-5, atol=1e-7)
+    assert p0.keys() == p1.keys()
+    for k in p0:
+        assert torch.allclose(p0[k].double(), p1[k].double(), rtol=1e-5, atol=1e-7), k
+    for a, b in zip(g0, g1):
+        assert (a - b).abs().max() <= 1e-5 * a.abs().max().clamp(min=1e-12)
