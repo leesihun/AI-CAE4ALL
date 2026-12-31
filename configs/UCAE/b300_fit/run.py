@@ -93,10 +93,31 @@ def train_stems(node):
 
 
 def files_of(node):
-    """{file: size or None} a node needs before anything starts: the training files of its jobs (node 137 =
-    make_sweep.ALL_NODE also those of `all`). The _infer files may come later (user 12-31: start with the training
-    files): see test_files."""
-    return {f'{t}.h5': None if ms.SMOKE else SIZES.get(f'{t}.h5') for t in train_stems(node)}
+    """{file: size or None} a node needs before anything starts: Deformed-ABC v2 (every node). The other training
+    files of node 137 (group `all`) may come later (user 12-31): see later_train_files. The _infer files may come
+    later too (user 12-31: start with the training files): see test_files."""
+    return {f'{ms.TRAIN}.h5': None if ms.SMOKE else SIZES.get(f'{ms.TRAIN}.h5')}
+
+
+def later_train_files(node):
+    """{file: size or None}: training files the node's jobs need that may arrive after the start (node 137: the six
+    files of `all` besides Deformed-ABC v2). Until one is there (whole), the jobs that train on it wait; the others
+    run."""
+    return {f'{t}.h5': None if ms.SMOKE else SIZES.get(f'{t}.h5') for t in train_stems(node) if t != ms.TRAIN}
+
+
+def train_files_of(job):
+    """The training files of a job: <name>.h5 of every name in its config's `datasets`."""
+    try:
+        names = config_values(train_cfg(job)).get('datasets', '')
+    except OSError:
+        return []
+    return [f'{n.strip()}.h5' for n in names.split(',') if n.strip()]
+
+
+def missing_train(job):
+    """The training files of a job that are not there (whole) yet: the job waits for them."""
+    return [n for n in train_files_of(job) if not file_ready(n)]
 
 
 def test_files():
@@ -119,9 +140,10 @@ def file_ready(name):
 
 
 def val_sig(node):
-    """The validation files (<training file>_infer.h5) of the node that are ready: the data cache's kept-analyses
-    lists depend on them, so the cache is checked again when one arrives."""
-    return tuple(f'{t}_infer.h5' for t in train_stems(node) if file_ready(f'{t}_infer.h5'))
+    """The training files of the node and their validation files (<training file>_infer.h5) that are ready: the data
+    cache covers the ready training files, and its kept-analyses lists depend on the validation files, so the cache is
+    built again (for what is new) when one arrives."""
+    return tuple(n for t in train_stems(node) for n in (f'{t}.h5', f'{t}_infer.h5') if file_ready(n))
 
 
 CACHE_SIG = {}      # {'sig': val_sig at the last data-cache build}
@@ -132,11 +154,19 @@ def missing_tests():
     return [n for n in test_files() if not file_ready(n)]
 
 
-def missing_warning():
-    """'' or a WARNING line naming the missing test files (run.py, brief.py)."""
+def missing_later_train(node):
+    """The training files of the node that may come later and are not there (whole) yet."""
+    return [n for n in later_train_files(node) if not file_ready(n)]
+
+
+def missing_warning(node=None):
+    """'' or WARNING lines naming the missing test files and training files (run.py, brief.py)."""
     m = missing_tests()
-    return (f'\nWARNING: {len(m)} test file(s) missing ({", ".join(m)}): no validation on those datasets, no scoring '
-            'on them until copied') if m else ''
+    t = missing_later_train(node) if node else []
+    return ((f'\nWARNING: {len(m)} test file(s) missing ({", ".join(m)}): no validation on those datasets, no scoring '
+             'on them until copied') if m else '') + \
+        ((f'\nWARNING: {len(t)} training file(s) missing ({", ".join(t)}): the jobs that train on them wait until '
+          'they are copied; the others run') if t else '')
 
 
 def jobs_of(node):
@@ -519,7 +549,8 @@ def prepare_cache(py, node, workers):
     file that is not there yet is skipped; when it arrives, run_queue calls this again before the next start (the
     kept-analyses lists of the training files are checked against it; the training cache itself stays)."""
     CACHE_SIG['sig'] = val_sig(node)
-    cfg = train_cfg(dict(dir=CONF / 'jobs' / ('all' if node == ms.ALL_NODE else 'base')))
+    full = node == ms.ALL_NODE and not missing_later_train(node)     # 137 with every file of `all` there
+    cfg = train_cfg(dict(dir=CONF / 'jobs' / ('all' if full else 'base')))
     set_status('_cache', state='building', err='')
     say(f'data cache: building with {workers} processes per split (seconds if it exists already)')
     rc, logs = {}, {s: RUN / 'logs' / f'cache_{s}.log' for s in ('infer', 'train')}
@@ -554,6 +585,8 @@ def run_queue(py, jobs, gpus, slots, gate, workers):
         set_status(key(j), state='fail', stage='W', err=why)
 
     def ready(j):
+        if not trained(j) and missing_train(j):    # its training files are not copied yet (node 137: group all)
+            return False
         if trained(j):                         # done, or back in the queue for its scoring once a missing test file is there
             return scored(j) or any(set_ready(s) and not scored_set(j, s) for s in wanted_sets())
         if j['after'] is None:
@@ -578,7 +611,7 @@ def run_queue(py, jobs, gpus, slots, gate, workers):
             else:
                 new = False
         if new:
-            say('a validation file arrived: data cache checked again before the next start (running jobs go on)')
+            say('a data file arrived: data cache built / checked again before the next start (running jobs go on)')
             try:
                 prepare_cache(py, node, workers)
             finally:
@@ -696,7 +729,7 @@ def checks(py, node, jobs):
     if other:
         die(f'an earlier round still runs on this node (process {", ".join(other)}): end it first '
             '(bash configs/UCAE/b300_fit/kill_all.sh ends it too)')
-    print('2. data files (training files needed now; the _infer files may come later)')
+    print(f'2. data files ({ms.TRAIN}.h5 needed now; the other training files and the _infer files may come later)')
     bad = []
     for name, size in files_of(node).items():
         p = DATA / name
@@ -709,6 +742,15 @@ def checks(py, node, jobs):
         elif size is None and name == f'{ms.TRAIN}.h5' and p.stat().st_size < 120e9:
             # until SIZES holds the frozen file: the earlier rounds' file of this name (86.5 GB, no node_area) is out
             print(f'  OLD FILE?  {name}: {p.stat().st_size / 1e9:.1f} GB, the merged file with node_area is ~138 GB')
+            bad.append(name)
+        else:
+            print(f'  ok  {p.stat().st_size / 1e9:6.1f} GB  {name}')
+    for name, size in later_train_files(node).items():
+        p = DATA / name
+        if not p.exists():
+            print(f'  WARNING  not here: {name} (training file of group all: those jobs wait for it, the others run)')
+        elif size is not None and p.stat().st_size != size:
+            print(f'  WRONG SIZE  {name}: {p.stat().st_size} bytes, should be {size} (still being copied? use rsync)')
             bad.append(name)
         else:
             print(f'  ok  {p.stat().st_size / 1e9:6.1f} GB  {name}')
@@ -937,7 +979,7 @@ def main():
                 stop_mps()
             print('\nall checks passed; nothing was started' + ('' if mps_on or not ARGS.mps else
                                                                  ' (MPS is off: the round would run without it)')
-                  + missing_warning())
+                  + missing_warning(node))
             return None
         if (RUN / 'stop').exists():
             (RUN / 'stop').unlink()
@@ -953,7 +995,7 @@ def main():
                 p = subprocess.Popen(cmd, cwd=str(REPO), stdin=subprocess.DEVNULL, stdout=f, stderr=f,
                                      start_new_session=True)
             (RUN / 'run.pid').write_text(str(p.pid))
-            print(missing_warning().strip())
+            print(missing_warning(node).strip())
             print(f'\nrunning in the background: node {node}, {len(jobs)} jobs, up to {ARGS.slots} per card on cards '
                   f"{gpus}, MPS {'on' if mps_on else 'off'}. You can log out.\n  log       tail -f {RUN}/run.log"
                   '\n  numbers   python3 configs/UCAE/b300_fit/brief.py'
@@ -970,8 +1012,8 @@ def main():
         t0.write_text(str(int(time.time())))
     say(f'node {node}: {len(jobs)} jobs, up to {ARGS.slots} per card on cards {gpus} (gate {ARGS.gate:.0f} GiB free), '
         f"MPS {'on' if MPS else 'off'}, interpreter {py}")
-    if missing_tests():
-        say(missing_warning().strip())
+    if missing_tests() or missing_later_train(node):
+        say(missing_warning(node).strip())
     if prepare_cache(py, node, ARGS.cache_workers):
         run_queue(py, jobs, gpus, ARGS.slots, ARGS.gate, ARGS.cache_workers)
         say('queue empty')

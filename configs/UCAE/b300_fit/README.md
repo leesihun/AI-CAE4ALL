@@ -138,8 +138,11 @@ again, and every finished job is scored on it.
 1. `bash configs/UCAE/b300_hp/kill_all.sh` on 135 and 136 **before** `git pull` (the pull removes that folder;
    afterwards `bash configs/UCAE/b300_fit/kill_all.sh` ends `b300_hp` leftovers too). Then `git pull`.
 2. Data (not in git), all in `dataset/foundation_model/structural/static/` (the layout of `F:\CAE_datasets`). Every
-   node needs `deformed_abc_v2.h5`; node 137 also six other training files (group `all`). Only the training files
-   are needed to start (user 12-31): the `_infer.h5` files can come later. Until a validation file
+   node needs `deformed_abc_v2.h5`; node 137 also six other training files (group `all`). Only `deformed_abc_v2.h5`
+   is needed to start (user 12-31), on every node. On node 137 the six other training files may come later: until
+   one is there (whole, size as below), the jobs that train on it (`all`, `all_d256` and the `all_*` stage-2 jobs)
+   wait and the batch jobs (`bat`, Deformed-ABC only) run; when the files arrive the runner builds their data cache
+   and starts those jobs by itself. The `_infer.h5` files can come later too. Until a validation file
    (`<training file>_infer.h5`) is there, a training started without it skips validation on that dataset (it keeps
    the latest checkpoint, as at `train_ratio 1.0`); a job trained before a test file is there waits (`w` in
    brief.py) and is scored once it is copied, without a restart. When a validation file arrives, the runner checks

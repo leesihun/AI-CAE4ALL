@@ -20,7 +20,7 @@ order with exactly those columns:
                     larger model can help, more data cannot; well above 1: more data helps.
   floor             stage 2 only: the same Deformed-ABC test with the frozen encoder-decoder alone (best reachable).
   h G               hours of the training (setup + epochs + validations) and peak GPU memory (GiB reserved), cost.log.
-A job not trained yet shows its state instead: q (queued), e<k>/<E> <m>m <G>G (training epoch, minutes per epoch,
+A job not trained yet shows its state instead: q (queued), wd (waits for its training files), e<k>/<E> <m>m <G>G (training epoch, minutes per epoch,
 peak GPU GiB), F:T (training failed). In a set column: s<set> scoring, F:S<set> scoring failed, w its test file is
 not copied yet, - not scored. `nofile` line: needed test files not copied yet. '!n' after a name: n of the training
 checks failed (methods/UCAE/general_modules/training_check.py: loss not finite, hardly fell, jumps, validation rose
@@ -33,7 +33,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from run import (RUN, SETS, config_values, jobs_of, key, median_pct, method_path, mps_state,  # noqa: E402
-                 missing_tests, run_dir, scored, scored_set, set_ready, status, table_a, trained, wanted_sets)
+                 missing_later_train, missing_tests, missing_train, run_dir, scored, scored_set, set_ready, status, table_a, trained, wanted_sets)
 import make_sweep as ms  # noqa: E402
 
 _CHECK = []
@@ -167,6 +167,8 @@ def state_cell(job):
         e, c = epoch_info(job), train_cost(job)
         out = f'e{e[0] + 1}/{e[1]}' if e else 'e0'
         return out + (f' {c[1]:.0f}m {gib(c[2])}' if c and e else '')
+    if missing_train(job):
+        return 'wd'
     return 'q'
 
 
@@ -220,6 +222,8 @@ def state_words(job):
         return 'waiting: test files'
     if trained(job):
         return 'waiting: scoring'
+    if missing_train(job):
+        return 'waiting: training files'
     if job['after'] and not trained(dict(job, job=job['after'], kind='s1')):
         return f"waiting: {job['after']}"
     return 'waiting'
@@ -277,6 +281,16 @@ def check_words(text):
     return text
 
 
+def ref_for(job, by_name):
+    """The job a stage-1 job is compared with: `all` for the jobs that train on the seven files of `all`, `base` for
+    the jobs that train on Deformed-ABC v2 alone; None when that job is not on this node (node 137 has no `base`:
+    compare its batch jobs with base of node 135 or 136 by hand)."""
+    from run import train_files_of
+    many = len(train_files_of(job)) > 1
+    ref = by_name.get('all' if many else 'base')
+    return ref if ref is not None and ref['job'] != job['job'] else (job if job['job'] in ('base', 'all') else None)
+
+
 def notes(node, jobs, ref):
     """What needs a look, in plain words: failures, a processor that does not learn, clear wins and losses."""
     out = []
@@ -297,8 +311,9 @@ def notes(node, jobs, ref):
             bad = []
         for t in bad:
             out.append(f'- {name}: {check_words(t)}')
-        if j['kind'] == 's1' and ref is not None and j is not ref and scored(j):
-            x = ratio_to(j, ref)
+        rj = ref_for(j, {k['job']: k for k in jobs}) if j['kind'] == 's1' else None
+        if rj is not None and rj is not j and scored(j):
+            x, ref = ratio_to(j, rj), rj
             if x and x >= 2:
                 out.append(f"- {name}: {x:.1f}x worse than {ref['job']} ({what(j, node)})")
             elif x and x <= 0.5:
@@ -306,6 +321,11 @@ def notes(node, jobs, ref):
         if j['kind'] == 's1' and scored(j) and c and c[-1][1] > 0 and c[-1][2] / c[-1][1] >= 1.5:
             out.append(f'- {name}: error on new data is {c[-1][2] / c[-1][1]:.1f}x the error on training data: more '
                        'data may help')
+    t = missing_later_train(node)
+    if t:
+        held = [j['job'] for j in jobs if not trained(j) and missing_train(j)]
+        out.append('! training files not copied yet: ' + ', '.join(t) + f'\n    -> {len(held)} jobs wait for them ('
+                   + ', '.join(held) + '); rsync them into the data folder, the runner starts those jobs by itself')
     m = missing_tests()
     if m:
         out.append('! test files not copied yet: ' + ', '.join(m) + '\n    -> rsync them into the data folder '
@@ -426,7 +446,7 @@ def readable(node):
     if waiting:
         out += ['', f'[Not started] {len(waiting)}, in start order (stage 2 after its encoder): ' + ', '.join(waiting)]
     for kind, title, extra in (('s1', '[Stage 1 results: encoder-decoder, error of the field encoded and decoded again]',
-                                f"vs {ref['job'] if ref else 'base'}"),
+                                'vs ref'),
                                ('s2', '[Stage 2 results: error of the loaded field predicted from the unloaded one]',
                                 'enc-only')):
         rows = []
@@ -436,8 +456,9 @@ def readable(node):
                 fl = median_of(j, 'dabc', 'A_floor') if 'dabc' in sets else None
                 ex = pct(fl) if fl is not None else '-'
             else:
-                r = ratio_to(j, ref) if ref else None
-                ex = f'{r:.2f}x' if r is not None else '-'
+                rj = ref_for(j, by_name)
+                r = ratio_to(j, rj) if rj is not None else None
+                ex = f"{r:.2f}x {'' if rj is j else rj['job']}".strip() if r is not None else '-'
             c = train_cost(j)
             rows.append([j['job'] + (flag(log_of(j)) if trained(j) else ''), words[j['job']]] + [pct(v) if v is not None else '-' for v in vals]
                         + [ex, f'{c[0]:.1f}h' if c else '-', f'{c[2]:.0f}GB' if c else '-', what(j, node)])
@@ -446,7 +467,9 @@ def readable(node):
             out += ['  ' + x for x in table(['job', 'state'] + [SET_LABEL[s] for s in sets]
                                             + [extra, 'hours', 'GPU', 'what it changes'], rows)]
     out += ['', "'enc-only' = the same test with stage 2's encoder-decoder alone: the best the processor can reach.",
-            "'vs base' = error / error of base, geometric mean over the sets both have (0.80x = 20 % better).",
+            "'vs ref' = error / error of the reference on the same data (base: Deformed-ABC only, all: seven files),",
+            "  geometric mean over the sets both have (0.80x = 20 % better). Node 137 has no base: compare its batch",
+            "  jobs with base of node 135 or 136.",
             "'!n' = n automatic checks of a finished training failed (see [Needs a look]). Speed and errors in detail: "
             "python3 configs/UCAE/b300_fit/brief.py --jobs",
             'No new starts on this node: python3 configs/UCAE/b300_fit/run.py --stop | end everything: '
@@ -472,8 +495,8 @@ def block(node):
              f"fit {node} {time.strftime('%m-%d %H:%M')} d{done}/{len(jobs)} r{run} f{fails} left{left:.0f}h "
              f"mps {mps_state()} cache {status('_cache').get('state', '-')}",
              'cols: job gap ' + ' '.join(SETS) + ' floor h G']
-    if missing_tests():
-        lines.append('nofile ' + ' '.join(missing_tests()))
+    if missing_tests() or missing_later_train(node):
+        lines.append('nofile ' + ' '.join(missing_later_train(node) + missing_tests()))
     for j in jobs:
         r = log_of(j)
         name = j['job'] + flag(r)
