@@ -126,6 +126,18 @@ def val_sig(node):
 CACHE_SIG = {}      # {'sig': val_sig at the last data-cache build}
 
 
+def missing_tests():
+    """The needed test files that are not there (whole) yet."""
+    return [n for n in test_files() if not file_ready(n)]
+
+
+def missing_warning():
+    """'' or a WARNING line naming the missing test files (run.py, brief.py)."""
+    m = missing_tests()
+    return (f'\nWARNING: {len(m)} test file(s) missing ({", ".join(m)}): no validation on those datasets, no scoring '
+            'on them until copied') if m else ''
+
+
 def jobs_of(node):
     """[{job, node, kind, dir, after}] in start order (make_sweep.jobs_of): kind s1 / s2; a stage-2 job waits for
     the stage-1 job `after` (its frozen encoder: `base` on node 135, `d256` on node 136, `all` on node 137)."""
@@ -688,10 +700,12 @@ def checks(py, node, jobs):
             bad.append(name)
         else:
             print(f'  ok  {p.stat().st_size / 1e9:6.1f} GB  {name}')
+    for name in later:
+        print(f'  WARNING  not here: {name}')
     if later:
-        print(f'  not here yet ({len(later)}): ' + ', '.join(later) + '\n    training starts without them (no validation '
-              'on those datasets); each job scores on a test file once it is copied. Copy with rsync (it renames at '
-              'the end); nothing else to do')
+        print(f'  WARNING: {len(later)} test file(s) missing. Training starts without them: no validation on those '
+              'datasets in the runs that start before they are there, and no scoring until they are copied (each job '
+              'is scored then, without a restart). Copy with rsync (it renames at the end); nothing else to do')
     for name, size in OPTIONAL_FILES.items():
         p = DATA / name
         if not p.exists():
@@ -894,7 +908,8 @@ def main():
             if mps_on and not runner_pid():
                 stop_mps()
             print('\nall checks passed; nothing was started' + ('' if mps_on or ARGS.no_mps else
-                                                                 ' (MPS is off: the round would run without it)'))
+                                                                 ' (MPS is off: the round would run without it)')
+                  + missing_warning())
             return None
         if (RUN / 'stop').exists():
             (RUN / 'stop').unlink()
@@ -910,6 +925,7 @@ def main():
                 p = subprocess.Popen(cmd, cwd=str(REPO), stdin=subprocess.DEVNULL, stdout=f, stderr=f,
                                      start_new_session=True)
             (RUN / 'run.pid').write_text(str(p.pid))
+            print(missing_warning().strip())
             print(f'\nrunning in the background: node {node}, {len(jobs)} jobs, up to {ARGS.slots} per card on cards '
                   f"{gpus}, MPS {'on' if mps_on else 'off'}. You can log out.\n  log       tail -f {RUN}/run.log"
                   '\n  numbers   python3 configs/UCAE/b300_fit/brief.py'
@@ -926,6 +942,8 @@ def main():
         t0.write_text(str(int(time.time())))
     say(f'node {node}: {len(jobs)} jobs, up to {ARGS.slots} per card on cards {gpus} (gate {ARGS.gate:.0f} GiB free), '
         f"MPS {'on' if MPS else 'off'}, interpreter {py}")
+    if missing_tests():
+        say(missing_warning().strip())
     if prepare_cache(py, node, ARGS.cache_workers):
         run_queue(py, jobs, gpus, ARGS.slots, ARGS.gate, ARGS.cache_workers)
         say('queue empty')

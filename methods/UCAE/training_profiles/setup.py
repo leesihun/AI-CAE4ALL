@@ -45,7 +45,8 @@ def open_sets(config, split, n_name=0, missing_ok=False):
     sets = {}
     for n in config['datasets']:
         if missing_ok and not os.path.isfile(data.file_path(config['dataset_dir'], n, split)):
-            print(f"  {n} ({split}): {data.file_path(config['dataset_dir'], n, split)} not here: no validation on it")
+            print(f"  WARNING: {data.file_path(config['dataset_dir'], n, split)} is not there: dataset {n} is trained "
+                  f"WITHOUT validation in this run (copy the file; runs started after that validate on it)")
             sets[n] = []
             continue
         sets[n] = data.open_dataset(n, config['dataset_dir'], split, config['max_analyses'], config.get('cache_dir'),

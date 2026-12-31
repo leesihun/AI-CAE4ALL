@@ -39,7 +39,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from run import (RUN, SETS, config_values, jobs_of, key, median_pct, method_path, mps_state,  # noqa: E402
-                 run_dir, scored, scored_set, set_ready, status, table_a, trained, wanted_sets)
+                 missing_tests, run_dir, scored, scored_set, set_ready, status, table_a, trained, wanted_sets)
 import make_sweep as ms  # noqa: E402
 
 _CHECK = []
@@ -209,6 +209,8 @@ def block(node):
             f"mps {mps_state()}" + ('' if cache == 'done' else f' | cache {cache}')
             + f" | left ~{left:.0f}h" + ('+q' if queued > 0 else '') + ' | g ' + ' '.join(SETS))
     lines = ['==== TYPE THIS BACK ====', head]
+    if missing_tests():
+        lines.append('WARNING missing test files: ' + ' '.join(missing_tests()))
     by_name = {j['job']: j for j in jobs}
 
     def one(j, name=None):
