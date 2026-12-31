@@ -161,7 +161,7 @@ def single_worker(config, config_filename):
         torch.backends.cuda.allow_fp16_bf16_reduction_math_sdp(amp)
     print(f'Device: {device}  (bf16 autocast: {amp}, TF32 products: {tf32})')
 
-    train_sets, val_sets = open_sets(config, 'train'), open_sets(config, 'infer')
+    train_sets, val_sets = open_sets(config, 'train'), open_sets(config, 'infer', missing_ok=True)
     for k in train_sets:
         print(f'  {k:5s} {len(train_sets[k]):5d} training, {len(val_sets[k]):4d} validation analyses')
 

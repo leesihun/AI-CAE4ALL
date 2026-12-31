@@ -55,7 +55,7 @@ def prep(path, split):
     from training_profiles.setup import open_sets
     config = with_defaults(load_config(path))
     t0 = time.time()
-    sets = open_sets(config, split)
+    sets = open_sets(config, split, missing_ok=split == 'infer')   # an _infer file may come later
     if split == 'train' and (config['augment_rotation'] or config['augment_shift']):
         data.ensure_moments([a for analyses in sets.values() for a in analyses])
     print(f'{split}: ' + ', '.join(f'{k} {len(v)} analyses' for k, v in sets.items())

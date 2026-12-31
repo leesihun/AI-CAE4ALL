@@ -12,7 +12,8 @@ run.py 135 | 136 | 137 does the same as the three scripts.
 
 Options:
     --check          only the checks, start nothing
-    --gpus 0,2,3     cards to use (default: every card but BROKEN_GPUS)
+    --gpus 0,2,3     cards to use (default: NODE_GPUS of the node - 135 all 8, 136 and 137 cards 0-3 - minus
+                     BROKEN_GPUS)
     --slots N        jobs per card at most (default 2); a job starts on a card only while it has --gate GiB free
     --gate G         free GiB a card needs before one more job starts on it (default 60), and at most one start per
                      card every 3 minutes (a job takes its memory in its first minutes)
@@ -75,6 +76,8 @@ if not ms.SMOKE:
 DISK_GB = 1 if ms.SMOKE else 300  # compressed data caches (~40 % of the plain files), with room
 RAMP_S = 5 if ms.SMOKE else 180   # at most one start per card in this time
 BROKEN_GPUS = ()       # cards never used unless --gpus names them, node numbering (PCI order)
+# the cards this round may use per node (user 12-31: on 136 and 137 only cards 0-3; cards 4-7 are not ours)
+NODE_GPUS = {'135': tuple(range(8)), '136': (0, 1, 2, 3), '137': (0, 1, 2, 3)}
 NODE_CARDS = 8
 LOCK = threading.RLock()   # re-entrant: take() holds it while a status may be written
 SETS = tuple(ms.SETS)
@@ -84,12 +87,43 @@ OLD_TAG = b'b300_hp'        # the round this one replaces: kill_all.sh ends its 
 OLD_CACHES = ('../../output/ucae/b300_hp/cache', '../../output/ucae/b300_dabc2/cache')
 
 
+def train_stems(node):
+    return ms.TRAIN_ALL if node == ms.ALL_NODE else (ms.TRAIN,)
+
+
 def files_of(node):
-    """{file: size or None} a node needs: the training files of its jobs (node 137 = make_sweep.ALL_NODE also those of `all`) and the test
-    file of every needed set."""
-    train = ms.TRAIN_ALL if node == ms.ALL_NODE else (ms.TRAIN,)
-    names = [f'{t}.h5' for t in train] + [f'{stem}_infer.h5' for stem, _, needed in ms.SETS.values() if needed]
-    return {n: None if ms.SMOKE else SIZES.get(n) for n in names}
+    """{file: size or None} a node needs before anything starts: the training files of its jobs (node 137 =
+    make_sweep.ALL_NODE also those of `all`). The _infer files may come later (user 12-31: start with the training
+    files): see test_files."""
+    return {f'{t}.h5': None if ms.SMOKE else SIZES.get(f'{t}.h5') for t in train_stems(node)}
+
+
+def test_files():
+    """{file: size or None}: the test file of every needed set. Missing at the start = training goes ahead without
+    validation on that dataset and the job's scoring waits until the file is there (copied whole, see file_ready)."""
+    return {f'{stem}_infer.h5': None if ms.SMOKE else SIZES.get(f'{stem}_infer.h5')
+            for stem, _, needed in ms.SETS.values() if needed}
+
+
+def file_ready(name):
+    """A data file is there and whole: its size is the one in SIZES, or (no size known) it has not changed for 10 min.
+    A file still being copied under its own name is not ready (rsync writes to a hidden name and renames at the end)."""
+    p = DATA / name
+    try:
+        st = p.stat()
+    except OSError:
+        return False
+    size = None if ms.SMOKE else SIZES.get(name)
+    return st.st_size == size if size is not None else time.time() - st.st_mtime > 600
+
+
+def val_sig(node):
+    """The validation files (<training file>_infer.h5) of the node that are ready: the data cache's kept-analyses
+    lists depend on them, so the cache is checked again when one arrives."""
+    return tuple(f'{t}_infer.h5' for t in train_stems(node) if file_ready(f'{t}_infer.h5'))
+
+
+CACHE_SIG = {}      # {'sig': val_sig at the last data-cache build}
 
 
 def jobs_of(node):
@@ -148,9 +182,14 @@ def set_file(s):
     return DATA / f'{ms.SETS[s][0]}_infer.h5'
 
 
+def set_ready(s):
+    return file_ready(set_file(s).name)
+
+
 def wanted_sets():
-    """The sets to score on this node: the needed ones, and the others when their file is there."""
-    return [s for s in SETS if ms.SETS[s][2] or set_file(s).exists()]
+    """The sets to score on this node: the needed ones (scored once their file is there), and the others when their
+    file is there."""
+    return [s for s in SETS if ms.SETS[s][2] or set_ready(s)]
 
 
 def interpreter():
@@ -186,6 +225,7 @@ def environment(gpu=None, cache_workers=0):
 # other jobs of the node (they are tried again and resume; the daemon is started again when it is gone); processes
 # started before the daemon stay outside MPS.
 MPS = {}                                        # {card number: UUID}; empty = MPS not used
+CARDS = []                                      # the cards of this round on the node (the MPS daemon sees only them)
 
 
 def mps_dir():
@@ -237,7 +277,10 @@ def mps_daemon():
     if mps_control('get_server_list') is not None:
         return ''
     e = dict(os.environ, **mps_env(), CUDA_DEVICE_ORDER='PCI_BUS_ID')
-    e.pop('CUDA_VISIBLE_DEVICES', None)                  # every card
+    e.pop('CUDA_VISIBLE_DEVICES', None)                  # every card, unless the round's cards are known:
+    if CARDS:                                            # then only those (136/137: cards 4-7 are not ours)
+        uuids = card_uuids()
+        e['CUDA_VISIBLE_DEVICES'] = ','.join(uuids.get(g, str(g)) for g in CARDS)
     try:
         r = subprocess.run(['nvidia-cuda-mps-control', '-d'], env=e, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, universal_newlines=True, timeout=120)
@@ -254,6 +297,7 @@ def start_mps(py, gpus):
     if os.name == 'nt':
         print('  MPS: Linux only; the round runs without it')
         return False
+    CARDS[:] = gpus
     why = mps_daemon()
     if why:
         print(f'  MPS OFF: {why}. The round runs without MPS (jobs of one card take turns)')
@@ -437,7 +481,10 @@ def step(py, job, gpu, kind, s=None):
 
 def prepare_cache(py, node, workers):
     """Both splits of the node's training files at once (the compressed cache, make_sweep: cache_compress): node 137
-    from the config of `all` (seven files, Deformed-ABC v2 among them), nodes 135 and 136 from `base`."""
+    from the config of `all` (seven files, Deformed-ABC v2 among them), nodes 135 and 136 from `base`. A validation
+    file that is not there yet is skipped; when it arrives, run_queue calls this again before the next start (the
+    kept-analyses lists of the training files are checked against it; the training cache itself stays)."""
+    CACHE_SIG['sig'] = val_sig(node)
     cfg = train_cfg(dict(dir=CONF / 'jobs' / ('all' if node == ms.ALL_NODE else 'base')))
     set_status('_cache', state='building', err='')
     say(f'data cache: building with {workers} processes per split (seconds if it exists already)')
@@ -458,9 +505,11 @@ def prepare_cache(py, node, workers):
     return True
 
 
-def run_queue(py, jobs, gpus, slots, gate):
+def run_queue(py, jobs, gpus, slots, gate, workers):
     stop = RUN / 'stop'
+    node = jobs[0]['node']
     pending, running, failed = list(jobs), set(), set()
+    refresh = {'busy': False}
     names = {j['job'] for j in jobs}
     by_name = {j['job']: j for j in jobs_of(jobs[0]['node'])}
     last_start = {g: 0.0 for g in gpus}
@@ -471,6 +520,8 @@ def run_queue(py, jobs, gpus, slots, gate):
         set_status(key(j), state='fail', stage='W', err=why)
 
     def ready(j):
+        if trained(j):                         # done, or back in the queue for its scoring once a missing test file is there
+            return scored(j) or any(set_ready(s) and not scored_set(j, s) for s in wanted_sets())
         if j['after'] is None:
             return True
         enc = j['after']                       # a stage-2 job waits for its encoder
@@ -482,6 +533,23 @@ def run_queue(py, jobs, gpus, slots, gate):
 
     def take(gpu):
         """-> a job, 'wait', or None (nothing left)."""
+        with LOCK:
+            if not pending:
+                return None
+            if refresh['busy']:
+                return 'wait'
+            if val_sig(node) != CACHE_SIG.get('sig'):
+                refresh['busy'] = True         # a validation file arrived: the data cache first, then new starts
+                new = True
+            else:
+                new = False
+        if new:
+            say('a validation file arrived: data cache checked again before the next start (running jobs go on)')
+            try:
+                prepare_cache(py, node, workers)
+            finally:
+                refresh['busy'] = False
+            return 'wait'
         with LOCK:
             if not pending:
                 return None
@@ -499,13 +567,17 @@ def run_queue(py, jobs, gpus, slots, gate):
             return 'wait' if pending else None
 
     def work(j, gpu):
-        say(f"{j['job']} starts on card {gpu}")
+        """-> True (trained and scored), False (failed) or 'later' (trained; a test file is not there yet)."""
+        say(f"{j['job']} starts on card {gpu}" + (' (scoring)' if trained(j) else ''))
         if not (trained(j) or step(py, j, gpu, 'train')):
             return False
-        ok = True
+        ok, later = True, False
         for s in wanted_sets():
+            if not set_ready(s):
+                later = later or not scored_set(j, s)
+                continue
             ok = (scored_set(j, s) or step(py, j, gpu, 'score', s)) and ok
-        return ok
+        return 'later' if ok and later else ok
 
     def slot(gpu, first):
         time.sleep(first)
@@ -518,6 +590,14 @@ def run_queue(py, jobs, gpus, slots, gate):
                 continue
             try:
                 ok = work(j, gpu)
+                if ok == 'later':
+                    missing = [s for s in wanted_sets() if not set_ready(s)]
+                    set_status(key(j), state='testwait', err='test files not there: ' + ' '.join(missing))
+                    say(f"{j['job']} trained; scoring on {', '.join(missing)} waits for their files")
+                    with LOCK:
+                        running.discard(j['job'])
+                        pending.append(j)      # taken again once a missing file is there (ready)
+                    continue
                 if ok:
                     set_status(key(j), state='done', err='')
                     say(f"{j['job']} done")
@@ -582,7 +662,7 @@ def checks(py, node, jobs):
     if other:
         die(f'an earlier round still runs on this node (process {", ".join(other)}): end it first '
             '(bash configs/UCAE/b300_fit/kill_all.sh ends it too)')
-    print('2. data files')
+    print('2. data files (training files needed now; the _infer files may come later)')
     bad = []
     for name, size in files_of(node).items():
         p = DATA / name
@@ -598,6 +678,20 @@ def checks(py, node, jobs):
             bad.append(name)
         else:
             print(f'  ok  {p.stat().st_size / 1e9:6.1f} GB  {name}')
+    later = []
+    for name, size in test_files().items():
+        p = DATA / name
+        if not p.exists():
+            later.append(name)
+        elif size is not None and p.stat().st_size != size:
+            print(f'  WRONG SIZE  {name}: {p.stat().st_size} bytes, should be {size} (still being copied? use rsync)')
+            bad.append(name)
+        else:
+            print(f'  ok  {p.stat().st_size / 1e9:6.1f} GB  {name}')
+    if later:
+        print(f'  not here yet ({len(later)}): ' + ', '.join(later) + '\n    training starts without them (no validation '
+              'on those datasets); each job scores on a test file once it is copied. Copy with rsync (it renames at '
+              'the end); nothing else to do')
     for name, size in OPTIONAL_FILES.items():
         p = DATA / name
         if not p.exists():
@@ -627,7 +721,7 @@ def checks(py, node, jobs):
     n = next((int(x) for x in r.stdout.strip().splitlines() if x.strip().isdigit()), 0)
     if r.returncode or n == 0:
         die(f'no usable GPU: {r.stdout[-600:]}')
-    gpus = pick_cards(n)
+    gpus = pick_cards(n, node)
     try:
         r = tools(py, 'probe', *gpus, gpu=','.join(map(str, gpus)), timeout=900)
     except subprocess.TimeoutExpired:
@@ -657,20 +751,24 @@ def checks(py, node, jobs):
     return gpus
 
 
-def pick_cards(n):
+def pick_cards(n, node):
     if ARGS.gpus:
         gpus = [int(g) for g in ARGS.gpus.split(',')]
         if any(g >= n for g in gpus):
             die(f'--gpus {ARGS.gpus}: this node has cards 0-{n - 1}')
         return gpus
+    allowed = NODE_GPUS.get(node, tuple(range(n)))
     if n != NODE_CARDS:
-        print(f'  the node lists {n} cards, not {NODE_CARDS}: the numbers may have moved, so no card is left out; '
-              'pick cards with --gpus if one of them is faulty')
-        return list(range(n))
-    left_out = [g for g in BROKEN_GPUS if g < n]
-    if left_out:
-        print(f'  not used: card {", ".join(map(str, left_out))} (BROKEN_GPUS in run.py; --gpus picks cards by hand)')
-    return [g for g in range(n) if g not in BROKEN_GPUS]
+        print(f'  the node lists {n} cards, not {NODE_CARDS}: the numbers may have moved; check the cards and pick '
+              'them with --gpus if needed')
+    gpus = [g for g in allowed if g < n and g not in BROKEN_GPUS]
+    if len(gpus) < len(allowed):
+        print(f'  not used of {list(allowed)}: {[g for g in allowed if g not in gpus]} (BROKEN_GPUS in run.py or '
+              f'not on the node; --gpus picks cards by hand)')
+    if not gpus:
+        die(f'none of the cards {list(allowed)} of node {node} is usable: pick cards with --gpus')
+    print(f'  node {node} uses cards {gpus} (NODE_GPUS in run.py)')
+    return gpus
 
 
 def kill():
@@ -819,6 +917,7 @@ def main():
             return None
     else:
         py, gpus, mps_on = ARGS.queue, [int(g) for g in ARGS.gpus.split(',')], ARGS.mps_on
+        CARDS[:] = gpus
         if mps_on:                            # the daemon was started and proven by the first start
             MPS.update(card_uuids())
     (RUN / 'run.pid').write_text(str(os.getpid()))
@@ -828,7 +927,7 @@ def main():
     say(f'node {node}: {len(jobs)} jobs, up to {ARGS.slots} per card on cards {gpus} (gate {ARGS.gate:.0f} GiB free), '
         f"MPS {'on' if MPS else 'off'}, interpreter {py}")
     if prepare_cache(py, node, ARGS.cache_workers):
-        run_queue(py, jobs, gpus, ARGS.slots, ARGS.gate)
+        run_queue(py, jobs, gpus, ARGS.slots, ARGS.gate, ARGS.cache_workers)
         say('queue empty')
         if ARGS.keep_cache:
             say('data cache kept (--keep-cache)')

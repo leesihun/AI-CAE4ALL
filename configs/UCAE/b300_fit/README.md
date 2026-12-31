@@ -17,7 +17,8 @@ DeepJEB 3D analyses have 240k-980k nodes). Same test sets, so `all` against `bas
 is still a test set), `shell_v2` too (not final on 2026-12-31). And the same four stage-2 runs on the encoder of `d256` (`d256_*`, Deformed-ABC v2): does a better
 encoder give a better processor?
 
-The goal is every job trained to its end; nothing is cut for time. 24 cards, **two jobs per card, shortest job
+The goal is every job trained to its end; nothing is cut for time. 16 cards (135: all 8; 136 and 137: cards 0-3 only, user 12-31; `NODE_GPUS` in
+`run.py`), **two jobs per card, shortest job
 first** (the encoder of a node's stage-2 jobs before everything else). The nodes share no storage.
 
 | node | jobs | training files |
@@ -26,11 +27,14 @@ first** (the encoder of a node's stage-2 jobs before everything else). The nodes
 | 136 | 14: stage 1 groups `ep` (6) and `size` (4), then stage 2 on `d256`: 4 | Deformed-ABC v2 |
 | 137 | 10: stage 1 groups `all` (`all`, `all_d256`) and `bat` (4), then stage 2 on `all`: 4 | seven |
 
-At most 2 jobs per card = 16 per node at the same time. Everything of `all` is on 137 (user 12-31), so only 137
+At most 2 jobs per card = 16 at the same time on 135, 8 on 136 and 137. Everything of `all` is on 137 (user 12-31), so only 137
 needs every training file; `bat` went with it so that 136 and 137 have about the same work.
 
 Node 135 has more jobs than its 16 slots, but its stage-2 jobs wait for `base` while `base` and `ref` train (8 jobs);
-after that 14-15 run at once.
+after that 14-15 run at once. Node 136 (8 slots): `d256` first, then its 9 other stage-1 jobs shortest first (7 at once, the
+rest as slots free), the 4 `d256_*` jobs when `d256` is trained and a slot is free. Node 137 (8 slots): its 6 stage-1
+jobs at once, then the 4 `all_*` jobs when `all` is trained and slots are free (two of them wait for a stage-1 job
+of `bat` or `all_d256` to end).
 
 ## The bases
 
@@ -134,8 +138,14 @@ again, and every finished job is scored on it.
 1. `bash configs/UCAE/b300_hp/kill_all.sh` on 135 and 136 **before** `git pull` (the pull removes that folder;
    afterwards `bash configs/UCAE/b300_fit/kill_all.sh` ends `b300_hp` leftovers too). Then `git pull`.
 2. Data (not in git), all in `dataset/foundation_model/structural/static/` (the layout of `F:\CAE_datasets`). Every
-   node needs `deformed_abc_v2.h5` and every `_infer.h5`; node 137 also six other training files (group
-   `all`). `run.py` checks each size (`SIZES`):
+   node needs `deformed_abc_v2.h5`; node 137 also six other training files (group `all`). Only the training files
+   are needed to start (user 12-31): the `_infer.h5` files can come later. Until a validation file
+   (`<training file>_infer.h5`) is there, a training started without it skips validation on that dataset (it keeps
+   the latest checkpoint, as at `train_ratio 1.0`); a job trained before a test file is there waits (`w` in
+   brief.py) and is scored once it is copied, without a restart. When a validation file arrives, the runner checks
+   the data cache again before the next start (the kept-analyses lists; the training cache stays). Copy with
+   `rsync` (it writes to a hidden name and renames at the end): a file copied in place under its own name could be
+   opened half-written. `run.py` checks each size (`SIZES`):
 
 | file | bytes | node |
 | --- | --- | --- |
@@ -183,7 +193,7 @@ the round runs without it (`--no-mps` skips the attempt). The head line of the b
 A fatal GPU error in one job can end the other jobs of the node under MPS; the runner starts the daemon again and
 tries the jobs again (they resume). Not tested on a real MPS node before this round: the first `--check` is the test.
 
-Up to 2 jobs per card on all 8 cards. The jobs start shortest first (the encoder of the node's stage-2 jobs before
+Up to 2 jobs per card on the node's cards (135: 0-7; 136, 137: 0-3; the MPS daemon sees only those). The jobs start shortest first (the encoder of the node's stage-2 jobs before
 everything else; a stage-2 job when its encoder is trained). A job starts on a card only while it has 60 GiB
 free, at most one per card every 3 minutes (`--slots`, `--gate`). The same command again is always right: finished
 work is skipped, a cut-off training resumes (at most ~15 min lost), failed work is tried again. `--stop` starts

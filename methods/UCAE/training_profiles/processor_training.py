@@ -271,7 +271,7 @@ def processor_worker(config, config_filename):
     print(f"{ {'frozen': 'frozen', 'finetune': 'fine-tuned', 'scratch': 'new (random weights), trained'}[encoder_train]}"
           f" encoder-decoder: {config['encoder_modelpath']}, settings {ucae.settings}")
     n_name = ucae.settings['n_name']
-    train_sets, val_sets = open_sets(config, 'train', n_name), open_sets(config, 'infer', n_name)
+    train_sets, val_sets = open_sets(config, 'train', n_name), open_sets(config, 'infer', n_name, missing_ok=True)
     for k in train_sets:
         print(f'  {k:5s} {len(train_sets[k]):5d} training, {len(val_sets[k]):4d} validation analyses')
 

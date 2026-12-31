@@ -112,7 +112,9 @@ Shells (appended 2026-12-28): mid-surface values plus `shell_thickness`, `shell_
    order, so a sample is one contiguous read (512 nodes x 35 rows = 72 KB) and a hard disk is fast enough; rows
    without any value are left out. The cache holds every channel, so changing `channels` does not rebuild it.
 5. Validation every `val_interval` epochs, per dataset: `val_batches` fixed batches of the `_infer.h5` file and the
-   same number from the training file (`train_fixed`); per-dataset losses in `loss_parts.log`.
+   same number from the training file (`train_fixed`); per-dataset losses in `loss_parts.log`. A dataset whose
+   `_infer.h5` is not there is trained without validation (both stages; a note at the start); with none there,
+   validation is skipped and the checkpoint is the latest epoch. Modes `inference` and `predict` still need the file.
 
 ## Training speed
 

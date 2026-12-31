@@ -26,7 +26,8 @@ Per job, in the block: `<name> g<gap> <one number per test set> <h>h <G>G`.
                     (GiB reserved by the process: what the card must have free for it), from the run's cost.log.
 A cell that is not finished shows its state: q (queued), e<k>/<E> <m>m <G>G (training epoch, minutes per epoch,
 peak GPU memory so far), s<set> (scoring), F:T / F:S<set>
-(training / scoring failed); '-' for a set not scored (yet, or its file is not on the node). '!n' after a name: n of
+(training / scoring failed); 'w' for a needed set whose test file is not copied yet (scored once it is there);
+'-' for a set not scored (yet, or its optional file is not on the node). '!n' after a name: n of
 the training checks failed (methods/UCAE/general_modules/training_check.py: loss not finite, hardly fell, jumps,
 validation rose after its best epoch); `python -m general_modules.training_check <run folder>` in methods/UCAE prints
 the report. 'left' = the longest remaining training of the running ones, '+q' when jobs still wait.
@@ -38,7 +39,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from run import (RUN, SETS, config_values, jobs_of, key, median_pct, method_path, mps_state,  # noqa: E402
-                 run_dir, scored, scored_set, status, table_a, trained, wanted_sets)
+                 run_dir, scored, scored_set, set_ready, status, table_a, trained, wanted_sets)
 import make_sweep as ms  # noqa: E402
 
 _CHECK = []
@@ -180,6 +181,8 @@ def cell(job):
             out.append(f'F:S{s}')
         elif st.get('state') == 'score' and st.get('set') == s:
             out.append(f's{s}')
+        elif ms.SETS[s][2] and not set_ready(s):
+            out.append('w')
         else:
             out.append('-')
     c = train_cost(job)
@@ -254,6 +257,9 @@ def jobs_table(node):
     missing = [s for s in SETS if s not in wanted_sets()]
     if missing:
         print(f"test sets without a file on this node (left out): {', '.join(missing)}")
+    waiting = [s for s in SETS if ms.SETS[s][2] and not set_ready(s)]
+    if waiting:
+        print(f"test files not copied yet (validation and scoring on them wait): {', '.join(waiting)}")
     print()
 
 

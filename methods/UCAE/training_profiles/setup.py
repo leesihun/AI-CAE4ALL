@@ -36,14 +36,21 @@ def set_threads(config):
         torch.set_num_threads(config['num_threads'])
 
 
-def open_sets(config, split, n_name=0):
+def open_sets(config, split, n_name=0, missing_ok=False):
     """{file stem: [Analysis, ...]} of every dataset in `datasets`; split 'train' = <file>.h5, 'infer' =
     <file>_infer.h5 in the folder dataset_dir. n_name > 0: leave out the channels a model with only the first n_name
-    names (a checkpoint of before a name was appended) does not know."""
-    sets = {n: data.open_dataset(n, config['dataset_dir'], split, config['max_analyses'],
-                                 config.get('cache_dir'), config['use_data_cache'], config['channels'], n_name,
-                                 bool(config.get('cache_compress', False)))
-            for n in config['datasets']}
+    names (a checkpoint of before a name was appended) does not know. missing_ok (training's validation split): a
+    dataset whose file is not there gets no analyses (its validation is skipped) instead of an error, so a training
+    can start before the _infer files are copied (user 12-31); a run started later reads them."""
+    sets = {}
+    for n in config['datasets']:
+        if missing_ok and not os.path.isfile(data.file_path(config['dataset_dir'], n, split)):
+            print(f"  {n} ({split}): {data.file_path(config['dataset_dir'], n, split)} not here: no validation on it")
+            sets[n] = []
+            continue
+        sets[n] = data.open_dataset(n, config['dataset_dir'], split, config['max_analyses'], config.get('cache_dir'),
+                                    config['use_data_cache'], config['channels'], n_name,
+                                    bool(config.get('cache_compress', False)))
     share = float(config.get('train_subset', 1.0))
     if split == 'train' and share < 1.0:
         for n, analyses in sets.items():
