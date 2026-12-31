@@ -18,8 +18,9 @@ Options:
     --gate G         free GiB a card needs before one more job starts on it (default 60), and at most one start per
                      card every 3 minutes (a job takes its memory in its first minutes)
     --jobs a,b       only these jobs (base, e400, tr_b8, ...; a stage-2 job waits for its encoder)
-    --no-mps         without NVIDIA MPS (the jobs of one card then take turns). By default MPS is started; when it
-                     cannot be started the round runs without it and says so
+    --mps            with NVIDIA MPS (the jobs of one card run at the same time). OFF by default (user 12-31: a job
+                     hung for an hour at its first CUDA call under MPS on B300); without it the jobs of one card take
+                     turns. --no-mps is still accepted (it is the default)
     --cache-workers  processes that write the data cache per split (default: 3/8 of the CPU cores, at most 48)
     --keep-cache     keep the data cache when every job is done (default: deleted then)
     --stop           start nothing new; the running jobs finish
@@ -344,9 +345,30 @@ def start_mps(py, gpus):
 
 
 def stop_mps():
-    """Ends the MPS daemon of this round, if one runs (its clients must be gone)."""
-    if os.name != 'nt' and mps_control('quit') is not None:
+    """Ends the MPS daemon of this round, if one runs; then any MPS server / control process of THIS user still there
+    (a hung client keeps `quit` from ending them; user 12-31: MPS stays off). Exact process names, own user only."""
+    if os.name == 'nt':
+        return
+    if mps_control('quit') is not None:
         print('MPS control daemon ended')
+    left = []
+    for name in ('nvidia-cuda-mps-server', 'nvidia-cuda-mps-control'):
+        r = subprocess.run(['pgrep', '-u', str(os.getuid()), '-x', name], stdout=subprocess.PIPE,
+                           universal_newlines=True)
+        left += [int(x) for x in r.stdout.split()]
+    if not left:
+        return
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for pid in left:
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+        time.sleep(5)
+        left = [pid for pid in left if Path(f'/proc/{pid}').exists()]
+        if not left:
+            break
+    print('MPS processes of this user ended' + (f' except {left}' if left else ''))
 
 
 def mps_state():
@@ -730,6 +752,9 @@ def checks(py, node, jobs):
                 print(f'  the data cache of an earlier round is still here: {folder_gb(p):.0f} GB in {p} '
                       f'(not needed by this round; rm -rf it when that round is over)')
         die('too little free disk (free some, link output/ucae/b300_fit/cache to a larger disk, or --force)')
+    if os.name != 'nt' and Path('/tmp/nvidia-mps/control').exists() and not os.environ.get('CUDA_MPS_PIPE_DIRECTORY'):
+        print('  WARNING: a system MPS daemon answers at /tmp/nvidia-mps (not started by this round): CUDA programs of '
+              'this user may run through it. Ask the node admin, or end it if it is yours')
     print('4. cards (the first CUDA start on a node can take minutes)')
     r = tools(py, 'count', timeout=900)
     n = next((int(x) for x in r.stdout.strip().splitlines() if x.strip().isdigit()), 0)
@@ -867,7 +892,8 @@ def main():
     ap.add_argument('--jobs')
     ap.add_argument('--cache-workers', type=int, default=max(1, min(48, (os.cpu_count() or 2) * 3 // 8)))
     ap.add_argument('--keep-cache', action='store_true', help='keep the data cache when every job is done')
-    ap.add_argument('--no-mps', action='store_true', help='without NVIDIA MPS (jobs of one card take turns)')
+    ap.add_argument('--mps', action='store_true', help='with NVIDIA MPS (off by default)')
+    ap.add_argument('--no-mps', action='store_true', help='without NVIDIA MPS (the default)')
     for f in ('check', 'stop', 'kill', 'foreground', 'force'):
         ap.add_argument(f'--{f}', action='store_true')
     ap.add_argument('--queue', help=argparse.SUPPRESS)   # internal: the detached second start
@@ -896,9 +922,11 @@ def main():
         py = interpreter()
         gpus = checks(py, node, jobs)
         print('7. MPS')
-        if ARGS.no_mps:
+        if ARGS.no_mps or not ARGS.mps:
             mps_on = False
-            print('  not used (--no-mps): jobs of one card take turns')
+            print('  not used (the default; --mps turns it on): jobs of one card take turns')
+            if not runner_pid():
+                stop_mps()                     # a daemon left by an earlier start with MPS
         elif runner_pid():                     # --check beside a running round: its daemon is not touched
             mps_on = mps_state() == 'on'
             print(f'  the running round has MPS {mps_state()}')
@@ -907,7 +935,7 @@ def main():
         if ARGS.check:
             if mps_on and not runner_pid():
                 stop_mps()
-            print('\nall checks passed; nothing was started' + ('' if mps_on or ARGS.no_mps else
+            print('\nall checks passed; nothing was started' + ('' if mps_on or not ARGS.mps else
                                                                  ' (MPS is off: the round would run without it)')
                   + missing_warning())
             return None

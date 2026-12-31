@@ -176,7 +176,7 @@ again, and every finished job is scored on it.
 ## Run
 
 ```bash
-bash configs/UCAE/b300_fit/run_136.sh --check   # checks only (also tries MPS), nothing started
+bash configs/UCAE/b300_fit/run_136.sh --check   # checks only, nothing started
 bash configs/UCAE/b300_fit/run_135.sh           # node 135: checks, data cache, base + ref, then stage 2 on base
 bash configs/UCAE/b300_fit/run_136.sh           # node 136: checks, data cache, ep + size, then d256_* stage 2
 bash configs/UCAE/b300_fit/run_137.sh           # node 137: checks, data cache, all + all_d256 + bat, then all_* stage 2
@@ -186,7 +186,8 @@ python3 configs/UCAE/b300_fit/brief.py          # first a report for people (pro
 python3 configs/UCAE/b300_fit/brief.py --jobs   # on the screen: state, card, epoch, min/epoch, hours, GiB, errors
 ```
 
-**MPS.** Without NVIDIA MPS the processes on one card take turns, so several small jobs leave a 288 GB card mostly
+**MPS: off by default** (user 12-31: under MPS a job hung for an hour at its first CUDA call, the MPS server at
+70 MiB; `--mps` turns it on). What follows describes `--mps`. Without NVIDIA MPS the processes on one card take turns, so several small jobs leave a 288 GB card mostly
 idle although it shows ~100 % "in use" (measured 12-30 in `b300_hp`: SM occupancy 35 %, tensor cores 5 %). The run
 command starts the MPS daemon of this user and proves that a test process runs through it; then the jobs of a card
 run at the same time. No computed value changes. When MPS cannot be started the command says `MPS OFF: <reason>` and
@@ -203,31 +204,24 @@ nothing new; `--jobs base,e400` runs a part. Logs: `output/ucae/b300_fit/_runner
 
 ## What to type back
 
-```
-UCAE fit 136 01-03 10:00 | done 14/14 run 0 F0 | mps on | left ~0h | g dabc st hw own cad thi djb sh ben
-ep: base g1.1 1.2 .58 .91 1.4 1.3 1.6 1.9 - - 9.1h 41G | s1 ... | s2 ... | e50 ... | e200 ... | e400 ...
-size: d64 ... | d256 ... | L4 ... | L12 ...
-d256 s2: ab_w128b1 ... | ab_w256b1 ... | tr_b1 ... | hm_b1 ...
-```
+`brief.py` prints a report for people first (progress, what needs a look, each training's epoch, loss and error
+trend, the result tables with titles), then the block to type back: numbers only, one line per job in start order.
 
 ```
-UCAE fit 137 01-03 10:00 | done 10/10 run 0 F0 | mps on | left ~0h | g dabc st hw own cad thi djb sh ben
-bat: b32 ... | b64 ... | b64lr1 ... | b64lr4 ...
-all: all ... | all_d256 ...
-all s2: ab_w128b1 ... | ab_w256b1 ... | tr_b1 ... | hm_b1 ...
+==== TYPE THIS BACK ====
+fit 136 01-03 10:00 d14/14 r0 f0 left0h mps off cache done
+cols: job gap dabc st hw own cad thi djb sh ben floor h G
+d256 1.1 .41 .45 .5 .9 1.1 .8 1.9 - 2.8 - 31.2 61
+e50 1.2 .62 .6 .7 1.1 1.3 1.0 2.3 - 3.4 - 9.1 41
+...
+d256_tr_b1 1.0 40 41 44 50 52 47 60 - 70 .5 70.1 90
+========================
 ```
 
-```
-UCAE fit 135 01-08 10:00 | done 22/22 run 0 F0 | mps on | left ~0h | g dabc st hw own cad thi djb sh ben
-base: base g1.1 ...
-ref: ell1 ... | ell100 ... | kl10 ... | kl4 ... | c.3 ... | c3 ... | n2k ...
-ab: w128b1 ... | w128b8 ... | w128b32 ... | w256b1 ... | w256b8 ... | w256b32 ...
-tr: b1 ... | b8 ... | b32 ... | sl32 ... | sl128 ...
-hm: b1 ... | b8 ... | b32 ...
-```
-
-Per job: `g`, one number per test set in the order of the head line (%, two significant digits, `.58` = 0.58), then
-training hours and peak GPU memory. An unfinished job shows its state instead: `q` queued, `e30/100 4m 41G` epoch,
-minutes per epoch and peak memory so far, `s<set>` scoring, `F:T` / `F:S<set>` training / scoring failed, `F:W` a
-job whose encoder failed, `-` a set not scored. `!n` after a name: n training checks failed (loss not finite, hardly
-fell, jumps, validation rose after its best epoch); that number needs a look before it is believed.
+Per job, in the `cols` order: `gap` (error on new / on training analyses at the last validation), one number per
+test set (%, two significant digits, `.58` = 0.58), `floor` (stage 2: the encoder-decoder alone on Deformed-ABC),
+training hours and peak GPU GiB. A job not trained yet shows its state instead: `q` queued, `e30/100 4m 41G` epoch,
+minutes per epoch and peak memory so far, `F:T` training failed. In a set column: `s<set>` scoring, `F:S<set>`
+scoring failed, `w` its test file is not copied yet, `-` not scored. A `nofile` line lists missing test files. `!n`
+after a name: n training checks failed (loss not finite, hardly fell, jumps, validation rose after its best epoch);
+that number needs a look before it is believed.

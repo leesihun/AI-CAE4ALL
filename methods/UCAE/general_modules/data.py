@@ -492,19 +492,35 @@ def _kept_groups(name, folder, split, cache_dir, limit=0):
         if os.path.exists(cache):
             with open(cache, encoding="utf-8") as fh:
                 return json.load(fh)
+    # Reads every analysis of both files once (hours for the largest files, CPU and disk only, GPU idle); the list is
+    # cached, so this happens once per file. A progress line every minute, so a waiting run is not silent.
+    t0 = last = time.time()
+
+    def progress(i, n, what):
+        nonlocal last
+        if time.time() - last >= 60:
+            last = time.time()
+            print(f"  {name}: checking for repeated analyses, {what} {i}/{n} ({time.time() - t0:.0f} s)", flush=True)
+    print(f"{name}: checking {len(groups)} training analyses for repeats of each other and of the test file "
+          f"(once; CPU and disk only, the GPU waits) ...", flush=True)
     seen = set()
     if os.path.exists(infer):
         with h5py.File(infer, "r") as f:
-            seen = {_digest(f["data"][g]["nodal_data"][()]) for g in _sorted_groups(f)}
+            tg = _sorted_groups(f)
+            for i, g in enumerate(tg):
+                seen.add(_digest(f["data"][g]["nodal_data"][()]))
+                progress(i + 1, len(tg), "test file")
     kept = []
     with h5py.File(path, "r") as f:
-        for g in groups:
+        for i, g in enumerate(groups):
             h = _digest(f["data"][g]["nodal_data"][()])
             if h not in seen:
                 seen.add(h)
                 kept.append(g)
                 if len(kept) == limit:
                     break
+            progress(i + 1, len(groups), "training file")
+    print(f"{name}: {len(kept)} of {len(groups)} training analyses kept ({time.time() - t0:.0f} s)", flush=True)
     if cache:
         os.makedirs(cache_dir, exist_ok=True)
         with open(cache + ".tmp", "w", encoding="utf-8") as fh:

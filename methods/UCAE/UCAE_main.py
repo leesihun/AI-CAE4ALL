@@ -1,5 +1,6 @@
 # UCAE
 import os
+import sys
 
 os.environ['HDF5_USE_FILE_LOCKING'] = 'FALSE'
 
@@ -32,6 +33,10 @@ def main():
     print(f'           gpu_ids       : {config["gpu_ids"]} (-1 = CPU)')
     print('\n' * 2)
     print(f"Current absolute path: {os.path.abspath('.')}")
+    try:                     # every line at once, also when the output goes to a file or a pipe (B300 runner logs)
+        sys.stdout.reconfigure(line_buffering=True)
+    except (AttributeError, ValueError):
+        pass
 
     if run_mode == 'inference':
         from inference_profiles.reconstruction import run_inference
