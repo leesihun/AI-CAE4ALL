@@ -181,7 +181,8 @@ bash configs/UCAE/b300_fit/run_135.sh           # node 135: checks, data cache, 
 bash configs/UCAE/b300_fit/run_136.sh           # node 136: checks, data cache, ep + size, then d256_* stage 2
 bash configs/UCAE/b300_fit/run_137.sh           # node 137: checks, data cache, all + all_d256 + bat, then all_* stage 2
 bash configs/UCAE/b300_fit/kill_all.sh          # any node: ends everything of this round (and of b300_hp) there
-python3 configs/UCAE/b300_fit/brief.py          # the block to type back, at any time
+python3 configs/UCAE/b300_fit/brief.py          # first a report for people (progress, what needs a look,
+                                                # each training's epoch, loss and error trend, results with titles), then the numbers-only block to type back
 python3 configs/UCAE/b300_fit/brief.py --jobs   # on the screen: state, card, epoch, min/epoch, hours, GiB, errors
 ```
 
